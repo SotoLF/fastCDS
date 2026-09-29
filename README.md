@@ -3,8 +3,8 @@
        src="https://raw.githubusercontent.com/SotoLF/fastCDS/main/wiki/images/fastcds_icon.png">
 </p>
 
-<h3 align="center">Fast, exact protein-to-genome coordinate mapping</h3>
-<p align="center"><em>map a protein feature's amino-acid range onto its genomic exon and CDS structure</em></p>
+<h3 align="center">Fast protein-to-genome coordinate mapping</h3>
+<p align="center"><em>Map protein features to their genomic CDS, exon, and intron structure.</em></p>
 
 <p align="center">
   <a href="https://pypi.org/project/fastCDS/"><img alt="PyPI"
@@ -27,16 +27,24 @@
   <em>The TP53 DNA-binding domain mapped across four isoforms on a shared genomic axis (self-contained interactive viewer).</em>
 </p>
 
-Map protein-domain amino-acid coordinates to their underlying genomic CDS / UTR / intron structure, using any Ensembl, GENCODE, or NCBI RefSeq GTF.
+Map protein-domain amino-acid coordinates to genomic CDS, UTR, and intron structure from Ensembl, GENCODE, or NCBI RefSeq GTFs.
 
-For each input query (a `protein_id` **or** a `transcript_id`, optionally with an aa range), fastCDS answers two related but distinct questions:
+For each query, you can provide a `protein_id` or `transcript_id`, with an optional amino-acid range. fastCDS reports:
 
 1. **Mapping** - *which exact genomic bases code this domain?*
 2. **Structure** - *how is the whole transcript organised in 5'UTR / CDS / 3'UTR / intron, and where does the domain fall on it?*
 
-A C++17 binary does the heavy lifting: once the index is loaded, the mapping itself is ~1 us per query, so end-to-end throughput is dominated by output formatting (~5,800 queries/s for a single-isoform TSV, ~2,800 q/s writing the full `--output all` set). fastCDS produces three kinds of output: a **BED12 track** for genome browsers, a **static figure** (matplotlib PDF/PNG/SVG), and an **interactive HTML viewer**. A Python wrapper adds pandas DataFrames; for the viewer you pick the engine (self-contained vanilla JS by default, or plotly).
+The core mapper is written in C++17. Once the index is loaded, mapping takes about 1 µs per query. In practice, end-to-end performance is therefore dominated by output generation: ~5,800 queries/s for a single-isoform TSV and ~2,800 queries/s for `--output all`. 
 
-📖 **[Full documentation lives in the wiki](https://github.com/SotoLF/fastCDS/wiki)**
+Output includes:
+
+- BED12 tracks for IGV and UCSC
+- Static figures in PDF, PNG, or SVG
+- Interactive HTML viewers using vanilla JavaScript or Plotly
+
+The Python API also returns pandas DataFrames.
+
+**[Full documentation](https://github.com/SotoLF/fastCDS/wiki)**
 
 ## Install
 
@@ -46,11 +54,14 @@ mamba install -c bioconda -c conda-forge fastCDS    # or via conda/mamba
 pixi add -c bioconda -c conda-forge fastCDS         # or via pixi
 ```
 
-The pip wheel bundles the compiled binary, so all four commands work immediately. On platforms without a wheel (e.g. Windows) pip builds from source - see [Installation](https://github.com/SotoLF/fastCDS/wiki/Installation) for the toolchain and a from-source build.
+The PyPI package includes the compiled binary on supported Linux/macOS platforms. On platforms without a pre-built wheel, such as Windows, pip builds from source. See [Installation](https://github.com/SotoLF/fastCDS/wiki/Installation) for requirements and build instructions.
 
 ## Quickstart
 
-The workflow is three steps - get an index (`index` from a GTF, or `fetch` a pre-built one), `map` your domain queries onto it, then `plot`:
+The basic workflow is:
+- Build an index from a GTF or download a pre-built one.
+- Map your domain queries.
+- Plot the results.
 
 ```mermaid
 flowchart TB
@@ -76,12 +87,12 @@ flowchart TB
 ```
 
 ```bash
-# 1. Get an index (one-time per annotation)
+# 1. Build an index (once per annotation)
 fastCDS index --gtf my.gtf --out human.idx   # build from a GTF you already have
-# or skip the GTF - grab a pre-built index from Zenodo:
+# Or download a pre-built index from Zenodo
 fastCDS fetch human --out human.idx
 
-# 2. Map a BED of domain queries
+# 2. Map your domain queries
 fastCDS map \
     --index human.idx \
     --bed queries.bed --out-dir results --output all --threads 8
@@ -124,9 +135,9 @@ Full reference: [Building an index](https://github.com/SotoLF/fastCDS/wiki/Index
 
 ## Validation + benchmarks
 
-- **100.00 % exact match vs ensembldb** on 5,000 stratified queries (9 strata covering single/multi-exon, both strands, codon-split, selenoproteins, incomplete CDS) - zero off-by-ones, zero structural mismatches.
-- **~980x faster than ensembldb** (also ~4,560x Ensembl REST) - measured *end-to-end*: total wall time from process start to all results written, including the one-time index load, over N = 10,000 queries on one thread (fastCDS 5,886 q/s vs ensembldb 6.0 q/s; REST at N = 1,000, the largest it finishes). The gap grows with N because fastCDS amortizes its ~1.5 s index load; the per-query mapping itself, once loaded, is faster still.
-- Full design, numbers, and scaling curves: [Performance and benchmarking](https://github.com/SotoLF/fastCDS/wiki/Performance-and-Benchmarking). Reproduce via [`reproduce_benchmarking_figures/benchmarks/README.md`](reproduce_benchmarking_figures/benchmarks/README.md).
+- **100% agreement with ensembldb** on 5,000 stratified queries (9 strata covering single/multi-exon, both strands, codon-split, selenoproteins, incomplete CDS) - zero off-by-ones, zero structural mismatches.
+- **~980x faster than ensembldb and ~4,560× faster than Ensembl REST** - measured *end-to-end*: total wall time from process start to all results written, including the one-time index load, over N = 10,000 queries on one thread (fastCDS 5,886 q/s vs ensembldb 6.0 q/s; REST at N = 1,000, the largest it finishes). The gap grows with N because fastCDS amortizes its ~1.5 s index load; the per-query mapping itself, once loaded, is faster still.
+- See [Performance and benchmarking](https://github.com/SotoLF/fastCDS/wiki/Performance-and-Benchmarking) for the full benchmark details and scaling results. Reproduce via [`reproduce_benchmarking_figures/benchmarks/README.md`](reproduce_benchmarking_figures/benchmarks/README.md).
 
 ## Notebooks
 
@@ -135,7 +146,7 @@ Worked examples under [`tutorial/`](tutorial/) - each opens in [Colab](https://c
 | Notebook | What it covers |
 |---|---|
 | [`walkthrough_end_to_end.ipynb`](tutorial/walkthrough_end_to_end.ipynb) ([view on nbviewer](https://nbviewer.org/github/SotoLF/fastCDS/blob/main/tutorial/walkthrough_end_to_end.ipynb)) | Zero-to-figure tour: `fetch_index` -> BED prep -> `map_batch` -> all plot styles. The interactive HTML viewers only render on **nbviewer**, not GitHub. |
-| [`reproduce_isoform_figures/`](reproduce_isoform_figures/) | Projects every source-isoform Pfam domain onto a gene's alternative isoforms and scores retention (intact / skipped / trimmed) - the analysis behind **Figure 1C-F**. |
+| [`reproduce_isoform_figures/`](reproduce_isoform_figures/) | Maps Pfam domains from each source isoform onto alternative isoforms and measures domain retention (intact, skipped, or trimmed). This reproduces **Figure 1C-F**. |
 | [`software_comparison.ipynb`](reproduce_benchmarking_figures/notebooks/software_comparison.ipynb) | **Accuracy + speed**: per-category agreement vs `ensembldb` / GenomicFeatures / TransVar / Ensembl REST (Table S1), and throughput + RSS vs ensembldb / GenomicFeatures / geneplot / REST (Table S2), on the same human set. |
 | [`scaling_and_ram.ipynb`](reproduce_benchmarking_figures/notebooks/scaling_and_ram.ipynb) | fastCDS measured against itself (not other tools): wall-clock + peak-RSS scaling curves, OpenMP speedup, and the `--batch-size` RAM cap at N = 1 M. |
 
