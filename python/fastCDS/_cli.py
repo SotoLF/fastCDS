@@ -8,6 +8,7 @@ Linux / macOS / Windows:
     fastCDS map   ...   -> C++ binary
     fastCDS fetch ...   -> Python (fastCDS.fetch)
     fastCDS plot  ...   -> Python (fastCDS.plot)
+    fastCDS validate ... -> Python (fastCDS.validate)
     fastCDS --version | --help | <anything else>  -> C++ binary
 """
 
@@ -29,6 +30,9 @@ def main(argv: list[str] | None = None) -> int:
         if argv[0] == "fetch":
             from .fetch import main as fetch_main
             return fetch_main(argv[1:])
+        if argv[0] == "validate":
+            from .validate import main as validate_main
+            return validate_main(argv[1:])
 
     # index / map / --version / --help / no args -> the C++ binary.
     binary = find_binary()

@@ -44,6 +44,7 @@ void print_usage(const char* program_name) {
 << "                          [--output KIND] [--bed12]\n"
 << "  " << program_name << " fetch ...   (download/build a stock index)\n"
 << "  " << program_name << " plot  ...   (render isoform_structure.tsv)\n"
+<< "  " << program_name << " validate ... (check a map run against the genome + protein/mRNA FASTA)\n"
 << "\n"
 << "COMMANDS\n"
 << "  index   Build a binary index from a GTF (one-time per annotation).\n"
@@ -52,6 +53,10 @@ void print_usage(const char* program_name) {
 << "          pre-built index from Zenodo. Run `" << program_name << " fetch --help`.\n"
 << "  plot    Render a static (PDF/PNG) or interactive (HTML) figure from\n"
 << "          isoform_structure.tsv. Run `" << program_name << " plot --help`.\n"
+<< "  validate  Check a `map` run against the genome: compare the translated\n"
+<< "          bases with the source proteins (--proteins) and/or align the\n"
+<< "          real mRNAs to correct the coordinates (--transcripts). Run\n"
+<< "          `" << program_name << " validate --help`.\n"
 << "\n"
 << "OPTIONS\n"
 << "  index:\n"
@@ -498,7 +503,7 @@ int main(int argc, char* argv[]) {
         else if (sub == "map")   { config.subcommand = Subcommand::MAP;   shift = 1; }
         else {
             std::cerr << "Error: unknown command '" << sub
-                      << "'. Expected one of: index, map, fetch, plot.\n"
+                      << "'. Expected one of: index, map, fetch, plot, validate.\n"
                       << "Run `" << argv[0] << " --help` for usage.\n";
             return 1;
         }

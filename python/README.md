@@ -2,7 +2,9 @@
 
 Python wrapper around the [fastCDS](https://github.com/SotoLF/fastCDS)
 C++ mapper. Provides a friendly Python API plus the `fastCDS plot`
-subcommand for rendering domain-overlay isoform figures.
+subcommand for rendering domain-overlay isoform figures and
+`fastCDS validate` for checking a run against the genome and the
+protein or mRNA sequences.
 
 ```python
 import fastCDS as fc

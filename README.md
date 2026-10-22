@@ -133,6 +133,36 @@ fc.plot(result, input_id="TP53_DBD", out="tp53_dbd.html", engine="plotly")  # in
 
 Full reference: [Building an index](https://github.com/SotoLF/fastCDS/wiki/Index), [Mapping](https://github.com/SotoLF/fastCDS/wiki/Mapping), [Plotting](https://github.com/SotoLF/fastCDS/wiki/Plotting), [Python API](https://github.com/SotoLF/fastCDS/wiki/Python-API).
 
+## Checking a run against sequence
+
+fastCDS places residues using only the annotation. That is exact when the domain coordinates come from the same annotation's proteins (Ensembl/GENCODE ENSPs of the same release), because those proteins are translated from the reference genome. With other sources (RefSeq, whose transcripts follow the mRNA, or UniProt) the reference genome can disagree with the protein. `fastCDS validate` checks a finished run (any `--output`) against the genome plus the sequences you have:
+
+```bash
+# proteins: detect and report
+fastCDS validate --results results/ --genome GRCh38.fa --proteins protein.faa.gz
+
+# transcripts: detect, report and correct the coordinates
+fastCDS validate --results results/ --genome GRCh38.fa --transcripts rna.fna.gz
+
+# both: also check that each protein matches its transcript's translation
+fastCDS validate --results results/ --genome GRCh38.fa --proteins protein.faa.gz --transcripts rna.fna.gz
+```
+
+| Input | Tables | What they say |
+|---|---|---|
+| `--proteins` | `validation_proteins.tsv`, `validation_domains.tsv` | translation of the reported bases vs the protein: `ok`, `substitution` (`R175W` = reference residue, position, genome residue), `frameshift`, `indel` (`diff_window_*` brackets it) |
+| `--transcripts` | `validation_transcripts.tsv`, `transcript_differences.tsv`, `adjusted_domains.tsv`, `adjusted_domains.bed` | each mRNA aligned to its exons: every nucleotide difference placed on the genome (position, + strand genome and mRNA alleles, CDS/UTR, residue), and each domain's genomic blocks recomputed through the alignment (`ok`, `ok_substitutions`, `corrected`), with residues the genome encodes differently. With `--proteins` too, `corrected_vs_protein` checks the corrected coordinates against the protein |
+
+The original outputs are never modified; corrected coordinates go to the `adjusted_*` files. Indels inside a repeat are placed at the 3'-most position (HGVS) and flagged `ambiguous_repeat`. Alternative start codons, selenocysteine and `X` residues are tolerated and noted.
+
+For `--transcripts`, use the real mRNA sequences (RefSeq `rna.fna`, MANE `refseq_rna.fna`). `*_rna_from_genomic.fna` and Ensembl `cdna.all` are derived from the genome and will always agree with it. Runs made with `--output isoform` or `all` align whole transcripts (UTRs included); with `--output coding` only the CDS is aligned; with `introns`, `span` or `bed12`, pass `--index` and the structure is regenerated.
+
+Inputs from different sources are checked before anything runs. If none of the run's chromosomes are in the genome (`chr1` vs `NC_000001.11`), pass `--chrom-alias` with NCBI's `*_assembly_report.txt` or a two-column name map. If none of the protein or transcript ids are in the FASTA, map them with `--id-map` / `--transcript-id-map`. A disagreement rate far above what real annotations show triggers a warning that the genome, GTF and sequences are probably from different assemblies or releases. The genome must be uncompressed (a `samtools faidx` index is used if present). For millions of domains, run `map` with `--batch-size` to bound its memory; `validate` writes its tables as it goes.
+
+`fastCDS map` also explains queries it cannot resolve: when most query ids are missing from the index it reports what kind of ids the BED and the index contain (Ensembl, RefSeq, UniProt), and it exits with status 3 when nothing maps because the ids come from another annotation.
+
+The summary also reports `cds_start_phase`, `cds_incomplete` (from `cds_start_NF`/`cds_end_NF` tags) and `n_short_introns`. The last one counts spaces between exons shorter than `--short-intron-nt` (default 30). In RefSeq these are genome bases missing from the mRNA (alignment gaps), so the structure tables report them as `feature_type` `gap`, not `intron`, and leave them out of `domain_introns.tsv` and the intron counts.
+
 ## Validation + benchmarks
 
 - **100% agreement with ensembldb** on 5,000 stratified queries (9 strata covering single/multi-exon, both strands, codon-split, selenoproteins, incomplete CDS) - zero off-by-ones, zero structural mismatches.

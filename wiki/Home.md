@@ -51,6 +51,7 @@ fastCDS plot  --isoform results/isoform_structure.tsv \   # 3. plot -> see Plott
 | `fetch` | Download a pre-built index from Zenodo. | [Building an index](Index) |
 | `map`   | Map protein/domain queries to genomic structure. | [Mapping](Mapping) |
 | `plot`  | Render a static (PDF/PNG) or interactive (HTML) figure. | [Plotting](Plotting) |
+| `validate` | Check a finished run against the genome and the protein or mRNA sequences; correct the coordinates from the mRNA. | [README](https://github.com/SotoLF/fastCDS#checking-a-run-against-sequence) |
 
 The same workflow from Python:
 
