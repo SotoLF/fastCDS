@@ -17,7 +17,7 @@ ENSP00000418960
 
 | # | Required | Meaning |
 |---|---|---|
-| 1 | yes | `id` - `ENSP*` (protein) or `ENST*` (transcript). Versioned or unversioned; the version suffix is stripped on both sides before lookup. RefSeq (`NP_*`, `NM_*`) and custom IDs also work as long as the GTF/index has them. |
+| 1 | yes | `id` - `ENSP*` (protein) or `ENST*` (transcript). Versioned or unversioned; a numeric `.N` version is stripped on both sides before lookup and anything after it is kept (`NM_000009.2_1` -> `NM_000009_1`, `ENST00000381192.10_PAR_Y` -> `ENST00000381192_PAR_Y`). RefSeq (`NP_*`, `NM_*`) and custom IDs also work as long as the GTF/index has them. |
 | 2 | no  | `aa_start` - 1-based inclusive. Omit (or set to 0) for no-domain mode. |
 | 3 | no  | `aa_end` - 1-based inclusive. |
 | 4 | no  | `domain_id` (used as `input_id` for tracking through the outputs). |
@@ -26,6 +26,8 @@ ENSP00000418960
 Without column 4, `input_id` falls back to `id:aa_start-aa_end` (or just `id` in no-domain mode).
 
 An ENST resolves to the same intervals as its matching ENSP, so the two produce identical mapping output; the summary's `input_id_type` column records which form you supplied. A *non-coding* ENST (no CDS in the GTF) is reported in `unmapped_domains.tsv` with `reason = no_CDS_for_protein`. A row that is just an id with no aa range is processed in **no-domain (structure-only) mode**: the overlap columns are `NA` and the companion BEDs are empty, but `isoform_structure.tsv` is still fully populated so the transcript can be plotted as-is.
+
+Because the suffix is kept, the copies RefSeq places on chrY PAR and alt/fix scaffolds (`NM_x.2_1`, `NM_x.2_2`, ...) and GENCODE's `_PAR_Y` transcripts stay separate from the primary transcript; query one by its own transcript id. These copies share one `protein_id`, which resolves to the first transcript in the GTF (the primary assembly).
 
 The index that `map` reads is built with `fastCDS index` - see [[Index]]. (Building a query BED from a domain database such as Pfam or InterProScan? See the [[FAQ]].)
 
@@ -140,7 +142,7 @@ Field-by-field meaning in [Output description](#output-description).
 
 ## Get the transcript structure (`--output isoform`)
 
-`--output isoform` writes the plot-ready `isoform_structure.tsv`: one row per structural feature of the transcript - `five_prime_UTR`, `CDS`, `three_prime_UTR`, and inferred `intron` rows. CDS exons that the domain only partially covers are *split* into separate rows (the overlapping and non-overlapping portions), and every row carries a `plot_group` string for direct colour mapping.
+`--output isoform` writes the plot-ready `isoform_structure.tsv`: one row per structural feature of the transcript - `five_prime_UTR`, `CDS`, `three_prime_UTR`, and inferred `intron` rows, plus `gap` rows for spaces between exons too short to be introns (see [Short gaps between exons](#short-gaps-between-exons-gap)). CDS exons that the domain only partially covers are *split* into separate rows (the overlapping and non-overlapping portions), and every row carries a `plot_group` string for direct colour mapping.
 
 <p align="center"><img alt="isoform output: the whole transcript structure with the domain marked" src="images/output_isoform.png" width="560"></p>
 
@@ -201,7 +203,7 @@ One row per input query, written for every `--output` mode.
 | `aa_start`, `aa_end` | int / NA | Input domain bounds; `NA` in no-domain mode |
 | `domain_length_aa` | int / NA | `aa_end - aa_start + 1` |
 | `domain_length_nt` | int / NA | `domain_length_aa x 3` |
-| `protein_length_aa` | int | Total CDS length / 3 for this protein |
+| `protein_length_aa` | int | CDS length in whole codons; on a 5'-incomplete CDS the partial first codon counts as residue 1 |
 | `domain_genomic_start` / `_end` | int / NA | Genomic envelope of the domain |
 | `n_coding_segments` | int / NA | Number of CDS exon slices the domain spans |
 | `fully_mapped` | bool | `true` if the entire aa range fits inside the CDS |
@@ -209,10 +211,13 @@ One row per input query, written for every `--output` mode.
 | `input_id_type` | `ENSP` / `ENST` / `NA` | Which kind of id the user supplied |
 | `is_mane_select` | `true` / `false` / `NA` | MANE Select transcript? `NA` if the GTF lacks `tag` attributes. |
 | `is_ensembl_canonical` | `true` / `false` / `NA` | Ensembl_canonical transcript? `NA` if the GTF lacks `tag` attributes. |
-| `cds_length_mismatch` | bool | `true` if `sum(CDS_nt) % 3 != 0` (Sec, readthrough, incomplete) |
-| `cds_nt_remainder` | int (0, 1, 2) | `sum(CDS_nt) % 3` |
+| `cds_length_mismatch` | bool | `true` if the CDS does not end on a codon boundary and the transcript is not tagged `cds_end_NF` (Sec, readthrough) |
+| `cds_nt_remainder` | int (0, 1, 2) | Leftover nt after the last full codon, counted from the first CDS's frame |
+| `cds_start_phase` | int (0, 1, 2) | GTF frame of the first CDS; non-zero on 5'-incomplete models, where residue 1 is a partial codon |
+| `cds_incomplete` | `no` / `start` / `end` / `both` / `NA` | From the `cds_start_NF` / `cds_end_NF` tags and the first-CDS frame. `NA` if the GTF (or an index older than format v4) carries no tags and the first CDS has frame 0 |
+| `n_short_introns` | int | Spaces between exons of the transcript shorter than `--short-intron-nt` (written as `gap` rows) |
 | `n_coding_exons_touched` | int / NA | Distinct CDS exons the domain overlaps (split CDS rows count once) |
-| `n_introns_spanned` | int / NA | Introns between two domain-coding CDS rows |
+| `n_introns_spanned` | int / NA | Introns between two domain-coding CDS rows (gaps not counted) |
 | `is_single_exon_domain` | bool / NA | `n_coding_exons_touched == 1` |
 | `fraction_domain_in_largest_exon` | float / NA | Max over CDS exons of summed `domain_overlap_fraction_of_domain`; in [0, 1] |
 | `intron_burden_nt` | int / NA | Sum of lengths of the introns counted in `n_introns_spanned` |
@@ -220,23 +225,23 @@ One row per input query, written for every `--output` mode.
 
 ### Feature TSVs (`domain_cds_segments.tsv`, `domain_introns.tsv`, `isoform_structure.tsv`)
 
-All three share one column layout; they differ only in which feature rows they hold - `domain_cds_segments.tsv` the CDS rows, `domain_introns.tsv` the introns, `isoform_structure.tsv` every 5'UTR / CDS / 3'UTR / intron row.
+All three share one column layout; they differ only in which feature rows they hold - `domain_cds_segments.tsv` the CDS rows, `domain_introns.tsv` the introns, `isoform_structure.tsv` every 5'UTR / CDS / 3'UTR / intron / gap row.
 
 | Column(s) | Meaning |
 |---|---|
 | `input_id`, `gene_id`, `gene_name`, `transcript_id`, `protein_id`, `domain_id` | the query and its IDs |
 | `chrom`, `strand` | chromosome and `+` / `-` |
 | `feature_genomic_start` / `_end`, `feature_length_nt` | genomic span (1-based inclusive) and its length (`end - start + 1`) |
-| `feature_type` | `five_prime_UTR`, `CDS`, `three_prime_UTR`, or `intron` |
-| `feature_id` | stable id in translation order (`CDS_1` = most 5' CDS; UTRs/introns numbered separately). **Unchanged when a CDS is split** |
+| `feature_type` | `five_prime_UTR`, `CDS`, `three_prime_UTR`, `intron`, or `gap` (space between exons shorter than `--short-intron-nt`) |
+| `feature_id` | stable id in translation order (`CDS_1` = most 5' CDS; UTRs/introns/gaps numbered separately, e.g. `gap_1`). **Unchanged when a CDS is split** |
 | `feature_part` | `1..K` for the pieces of a CDS split by partial domain overlap (same `feature_id`); always `1` otherwise |
-| `exon_number` | source GTF `exon_number` (UTR / CDS rows); `NA` for introns |
+| `exon_number` | source GTF `exon_number` (UTR / CDS rows); `NA` for introns and gaps |
 | `feature_order_genomic` / `feature_order_transcript` | position `1..N` along the chromosome / in translation order (equal on `+` strand, reversed on `-`) |
-| `cds_nt_start` / `_end`, `aa_start_encoded` / `aa_end_encoded` | this slice's CDS-relative nt offsets and the aa it encodes (`aa = ceil(cds_nt / 3)`); `NA` on UTR / intron rows |
-| `overlaps_domain` | `coding_overlap` (CDS interval codes the domain), `inside_domain_genomic_span` (intron between two coding rows), `no` (outside the domain; UTRs are always `no`), or `NA` (no-domain query) |
+| `cds_nt_start` / `_end`, `aa_start_encoded` / `aa_end_encoded` | this slice's CDS-relative nt offsets and the aa it encodes (`aa = ceil((cds_nt + lead) / 3)`, where `lead` is 0 unless the CDS is 5'-incomplete, see [Incomplete CDS](#incomplete-cds-and-cds-length-mismatch)); `NA` on UTR / intron / gap rows |
+| `overlaps_domain` | `coding_overlap` (CDS interval codes the domain), `inside_domain_genomic_span` (intron or gap between two coding rows), `no` (outside the domain; UTRs are always `no`), or `NA` (no-domain query) |
 | `domain_overlap_genomic_start` / `_end`, `domain_overlap_cds_nt_start` / `_end`, `domain_overlap_aa_start` / `_end` | the sub-interval of this row that codes the domain, in genomic / CDS-nt / aa coordinates (filled only on `coding_overlap` rows) |
 | `domain_overlap_fraction_of_feature` / `_of_domain` | overlap / feature length, and overlap / domain length (the latter sums to `1.0` across a domain's coding rows) |
-| `plot_group` | single string for colour mapping: `CDS_domain`, `CDS_no_domain`, `intron_domain_span`, `five_prime_UTR`, `three_prime_UTR`, `intron` (just the feature type in no-domain mode) |
+| `plot_group` | single string for colour mapping: `CDS_domain`, `CDS_no_domain`, `intron_domain_span`, `five_prime_UTR`, `three_prime_UTR`, `intron`, `gap` (just the feature type in no-domain mode) |
 
 A CDS exon that a domain only partially covers is split into rows that share a `feature_id` and differ by `feature_part` (e.g. a domain ending mid-`CDS_2` gives `CDS_2` part 1 = `coding_overlap`, part 2 = `no`). Group by `(input_id, feature_id)` to re-aggregate the original exon. For `-` strand genes, plot on `feature_genomic_start/end` but read 5'->3' order from `feature_order_transcript`.
 
@@ -247,7 +252,7 @@ All three are 6-column standard BED (`chrom`, `start_0based`, `end`, `name`, `sc
 | File | Rows |
 |---|---|
 | `domain_cds_segments.bed` | CDS rows with `overlaps_domain == coding_overlap` |
-| `domain_introns.bed` | intron rows with `overlaps_domain == inside_domain_genomic_span` |
+| `domain_introns.bed` | intron rows with `overlaps_domain == inside_domain_genomic_span` (gap rows are not included) |
 | `domain_span_with_introns.bed` | one row per domain (genomic envelope, introns included) |
 
 `name` is `protein_id[_domain_id]_<aa_start>-<aa_end>`. No-domain queries contribute zero rows to any companion BED.
@@ -277,6 +282,14 @@ Written only when at least one query failed.
 | `input_id`, `protein_id`, `aa_start`, `aa_end`, `domain_id` | identity (`protein_id = NA` for non-coding ENST queries) |
 | `reason` | one of: `protein_not_in_index`, `no_CDS_for_protein`, `domain_beyond_protein_length`, `no_overlap` |
 
+When half or more of the query ids are not in the index, or they come from another annotation, `map` also prints to stderr which kind of ids the BED and the index hold (Ensembl, RefSeq, UniProt, other), with a few examples. If nothing maps because the ids belong to another annotation (UniProt accessions or RefSeq ids against an Ensembl index, for example), the outputs are still written but `map` exits with status 3. UniProt accessions must first be converted to the index's protein ids, e.g. with `parsing/prepare_from_uniprot_features.py`.
+
+| Exit status | Meaning |
+|---|---|
+| `0` | success (unresolved queries are listed in `unmapped_domains.tsv`) |
+| `1` | bad arguments or unreadable input |
+| `3` | nothing mapped because the query ids belong to another annotation |
+
 ### `run_metadata.json`
 
 Written only with `--output all`. Records `tool` / `version` / `timestamp_utc`, `output_kind`, `annotation_source` (the GTF or index used), `index_format_version`, `coordinate_conventions`, `query_counts` (`{ total, mapped, unmapped, no_domain_mode }`), and `cli` (the full invocation).
@@ -289,9 +302,26 @@ GENCODE GTFs (since v34) carry `tag "MANE_Select"` and `tag "Ensembl_canonical"`
 awk -F'\t' 'NR==1 || $20=="true"' domain_mapping_summary.tsv   # col 20 = is_mane_select
 ```
 
-### CDS-length mismatch (Sec, readthrough, incomplete CDS)
+### Incomplete CDS and CDS-length mismatch
 
-The tool maps every query but flags the rare cases where the CDS isn't a multiple of 3: `cds_length_mismatch` (`true` if `sum(CDS_nt) % 3 != 0`), `cds_nt_remainder` (`0`/`1`/`2`), and a `_cds_mismatch` suffix on `status`. This catches selenoproteins (internal `TGA` re-coded as Sec, plus a C-terminal extension), stop-codon readthrough, and incomplete `cds_start_NF` / `cds_end_NF` transcripts. The aa<->nt math uses ceiling division (`aa = ceil(cds_nt / 3)`), so a domain at the very C-terminus of an incomplete CDS may be clipped by 1-2 aa; the flag is your hint to check.
+GENCODE and Ensembl tag models whose CDS is cut short: `cds_start_NF` (5' end missing) and `cds_end_NF` (3' end missing). `cds_incomplete` reports which end is missing (`no` / `start` / `end` / `both`).
+
+- **5'-incomplete.** The first CDS has a GTF frame of 1 or 2 (`cds_start_phase`): its first bases finish a codon that started upstream. fastCDS counts that partial codon as residue 1, as Ensembl does when it translates these models (the residue is usually `X` in the peptide), so residue 2 starts at CDS nt `frame + 1`. Domain coordinates taken from those Ensembl peptides land on the right bases.
+- **3'-incomplete.** The CDS can stop mid-codon. The trailing 1-2 nt are not a whole residue and are not counted in `protein_length_aa`. Models tagged `cds_end_NF` are not flagged as a mismatch.
+
+Any other CDS that does not end on a codon boundary is mapped but flagged: `cds_length_mismatch = true`, `cds_nt_remainder` (`1`/`2`), and a `_cds_mismatch` suffix on `status`. This catches selenoproteins (internal `TGA` re-coded as Sec, plus a C-terminal extension) and stop-codon readthrough.
+
+The tags are stored from index format v4 on. An older (v3) index still loads: the frame is known, so 5'-incomplete models are numbered correctly, but `cds_end_NF` is not, so 3'-incomplete models are still flagged as mismatches. Rebuild the index to get the tags.
+
+### Short gaps between exons (`gap`)
+
+NCBI RefSeq models follow the mRNA. Where the mRNA lacks a few bases of the reference genome, the GTF splits the exon around them, and the space left between the two pieces is not an intron. fastCDS writes any space between exons shorter than `--short-intron-nt` (default 30 nt; spliceosomal introns are rarely shorter) as a `gap` row instead of an `intron` row:
+
+- `feature_type = gap`, `feature_id = gap_1`, `gap_2`, ..., `plot_group = gap`.
+- Gap rows appear in `isoform_structure.tsv` only. They are left out of `domain_introns.tsv` / `domain_introns.bed` and of `n_introns_spanned` / `intron_burden_nt`; the summary counts them in `n_short_introns`.
+- Plots draw them like introns.
+
+A few real introns are also this short. Lower the threshold to keep them as introns, or pass `--short-intron-nt 0` to report every space between exons as an intron. To see what the mRNA has at a gap, run `fastCDS validate --transcripts` (below).
 
 ### Codons split across exons
 
@@ -317,3 +347,14 @@ ENSP00000306245    5    100    RD1    TF2
 | three_prime_UTR | three_prime_UTR_1 | 1 | 75281422 | 75282230 | NA | NA | no | three_prime_UTR |
 
 To plot, fill by `plot_group`; to highlight the domain, take `plot_group  in  {CDS_domain, intron_domain_span}`; to get just the domain-coding bases, take `domain_cds_segments.bed`. The same id on its own line (no aa columns) emits the whole-transcript rows with `overlaps_domain = NA`.
+
+## Checking a run against sequence (`fastCDS validate`)
+
+`map` places residues from the annotation alone. That is exact when the domain coordinates come from the proteins of the same annotation (Ensembl/GENCODE ENSPs of the same release), which are translated from the reference genome. RefSeq and UniProt sequences follow the mRNA and can disagree with the genome. `fastCDS validate` reads a finished run (any `--output`) and checks it against the genome:
+
+```bash
+fastCDS validate --results results/ --genome GRCh38.fa --proteins protein.faa.gz       # report
+fastCDS validate --results results/ --genome GRCh38.fa --transcripts rna.fna.gz        # report and correct
+```
+
+`--proteins` translates the bases `map` reported and compares them with the source proteins (`validation_proteins.tsv`, `validation_domains.tsv`). `--transcripts` aligns each mRNA to its exons, lists every genome/mRNA difference (`transcript_differences.tsv`) and writes corrected domain coordinates to `adjusted_domains.tsv` / `adjusted_domains.bed`. The run's own files are not modified. Options and table columns are in the [README](https://github.com/SotoLF/fastCDS#checking-a-run-against-sequence) and `fastCDS validate --help`.

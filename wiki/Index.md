@@ -75,7 +75,7 @@ fastCDS index --gtf gencode.v49.primary_assembly.annotation.gtf --out human.idx
 | **Input** | a GTF file - `--gtf your.gtf` |
 | **Output** | a binary index - `--out your.idx` (`--index` is an accepted alias) |
 
-The `.idx` is a binary serialisation of the parsed GTF (chromosome names, transcript records, CDS / exon vectors, attribute lookups). The format is versioned (`INDEX_FORMAT_VERSION = 3`); loading an index built by an older fastCDS returns an explicit error asking you to rebuild, so rebuild after upgrading.
+The `.idx` is a binary serialisation of the parsed GTF (chromosome names, transcript records, CDS / exon vectors, attribute lookups). The format is versioned (`INDEX_FORMAT_VERSION = 4`). Version 4 adds the `cds_start_NF` / `cds_end_NF` tags. A v3 index still loads, but those tags come back as `NA`, so `cds_incomplete` can only report 5'-incomplete models (from the CDS frame) and 3'-incomplete ones are still flagged as `cds_length_mismatch` (see [[Mapping]]); rebuild it to get the tags. Loading anything older returns an explicit error asking you to rebuild.
 
 From Python, `build_index` is the mirror of `fastCDS index` - it indexes a local GTF and returns the `Path` to the `.idx`:
 
