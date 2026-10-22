@@ -31,9 +31,30 @@ If you have a tiny project-specific mapping (a 2-column `uniprot \t ensp`) you c
 
 ## Multiple ENSPs per UniProt
 
-Default behavior: emit one BED row per (UniProt, ENSP) pair. That gives you a domain mapped against every transcript that codes for the protein. Pair the output with `--output isoform` and you'll see how a single domain looks across all of the protein's isoforms.
+UniProt feature coordinates refer to the entry's canonical ("Displayed") isoform. Its `DR Ensembl;` lines, though, list ENSPs for every isoform, and tag the non-canonical ones with the isoform id:
 
-If you only want the canonical mapping, post-filter on `is_mane_select` or `is_ensembl_canonical` in `domain_mapping_summary.tsv` after running `fastCDS`.
+```
+DR   Ensembl; ENST00000269305.9; ENSP00000269305.4; ENSG00000141510.18. [P04637-1]
+DR   Ensembl; ENST00000413465.6; ENSP00000410739.2; ENSG00000141510.18. [P04637-8]
+```
+
+`prepare_from_uniprot_features.py` gives the features only to ENSPs of the canonical isoform (untagged xrefs count as canonical). Projecting canonical coordinates onto another isoform's ENSP would place them on the wrong residues. Skipped xrefs show up in `--keep-unmapped`.
+
+An isoform entry (e.g. `https://rest.uniprot.org/uniprotkb/P04637-2.json`) holds coordinates on that isoform's own sequence, so its features go to the ENSPs tagged `[P04637-2]` and you get that isoform's exons.
+
+ENSPs that are the same isoform can still differ from the UniProt sequence, either because a different reference allele is used or because the ENSP comes from an older release. Pass the Ensembl peptide FASTA of the release you map against to check each assignment:
+
+```bash
+python3 parsing/prepare_from_uniprot_features.py \
+    --in uniprot_human.dat.gz \
+    --ensembl-pep Homo_sapiens.GRCh38.pep.all.fa.gz \
+    --sequence-report uniprot_vs_ensp.tsv \
+    --out uniprot_features.bed
+```
+
+ENSPs whose length differs from UniProt are dropped. Same-length ENSPs with substitutions are kept and listed in the report. This check is the only safeguard for assignments made through `--mapping` / `--simple-mapping`, which carry no isoform information.
+
+To see a domain across all isoforms of a gene, map a domain database computed on each isoform's own sequence (e.g. InterProScan on Ensembl `pep.all`) rather than UniProt coordinates.
 
 ## Examples
 
@@ -129,5 +150,5 @@ The mapper ignores `#` lines and the 5th column, so the file is immediately cons
 |---|---|---|
 | Most rows say `protein_not_in_index` | Your BED contains UniProt accessions but the parser was run with `--id-type ensp` | Re-run with `--id-type uniprot` and a mapping file |
 | BED is empty after parsing | All hits filtered by `--min-length` / `--min-score` or wrong `--mode` | Try lowering thresholds, or check `--keep-unmapped FILE` for the rejection reasons |
-| Several ENSPs per query in the summary | One UniProt accession maps to multiple Ensembl proteins (alt. isoforms) | Expected. Filter on `is_mane_select=true` post-mapping if you want only the canonical |
+| Several ENSPs per query in the summary | Several Ensembl transcripts encode the same isoform sequence | Expected. Filter on `is_mane_select=true` post-mapping if you want only one |
 | `no ENSP for P0DTC2` | UniProt accession isn't in the Ensembl mapping (newer than your TSV, or non-human) | Update the mapping file, or use a different mapping for non-human species |

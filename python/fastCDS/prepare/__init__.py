@@ -152,6 +152,7 @@ def from_uniprot_features(path: str,
                           feature_types: set[str] | None = None,
                           min_length: int = 5,
                           fallback_mapping: UniProtToEnsp | None = None,
+                          ensembl_pep: str | dict[str, str] | None = None,
                           dedup: bool = True,
                           return_rejected: bool = False,
                           ) -> pd.DataFrame | tuple[pd.DataFrame, list]:
@@ -159,7 +160,8 @@ def from_uniprot_features(path: str,
 
     UniProt entries usually carry their own Ensembl cross-references in
     ``DR Ensembl;`` lines — those are used first, with ``fallback_mapping``
-    consulted only for entries that lack an Ensembl xref.
+    consulted only for entries that lack an Ensembl xref. Features are on the
+    canonical isoform, so xrefs UniProt tags with another isoform are skipped.
 
     Parameters
     ----------
@@ -174,6 +176,10 @@ def from_uniprot_features(path: str,
         Drop features shorter than this many amino acids.
     fallback_mapping : UniProtToEnsp, optional
         Used only when an entry has no inline Ensembl xref.
+    ensembl_pep : str or dict, optional
+        Ensembl peptide FASTA path (or ``{ENSP: sequence}``). Each assigned
+        ENSP is compared with the UniProt sequence; ENSPs of a different
+        length are dropped (reported in ``rejected``).
     dedup : bool
         Drop exact-duplicate rows and sort. Default True.
     return_rejected : bool
@@ -185,26 +191,21 @@ def from_uniprot_features(path: str,
     feat_types = feature_types if feature_types is not None else _uniprot.DEFAULT_FEATURE_TYPES
 
     if format == "dat":
-        raw, dr_by_acc, rejected = _uniprot.parse_dat(
+        raw, entries, rejected = _uniprot.parse_dat(
             path, feature_types=feat_types)
     elif format == "json":
-        raw, dr_by_acc, rejected = _uniprot.parse_json(
+        raw, entries, rejected = _uniprot.parse_json(
             path, feature_types=feat_types)
     else:
         raise ValueError(f"unknown format: {format!r}")
 
-    rows: list[tuple[str, int, int, str, str]] = []
-    for acc, s, e, did, desc in raw:
-        if (e - s + 1) < min_length:
-            continue
-        ensps = dr_by_acc.get(acc, [])
-        if not ensps and fallback_mapping is not None:
-            ensps = fallback_mapping.lookup(acc)
-        if not ensps:
-            rejected.append((f"{acc} {s}-{e} {did}", "no ENSP"))
-            continue
-        for ensp in ensps:
-            rows.append((ensp, s, e, did, desc))
+    if isinstance(ensembl_pep, str):
+        from ..validate import read_proteins
+        ensembl_pep = read_proteins(ensembl_pep)
+    rows, dropped, _ = _uniprot.assign_ensps(
+        raw, entries, fallback=fallback_mapping, ensembl_pep=ensembl_pep,
+        min_length=min_length)
+    rejected += dropped
 
     if dedup:
         rows = dedup_and_sort_rows(rows)

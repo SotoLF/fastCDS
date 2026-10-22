@@ -28,6 +28,12 @@ typically carry their own Ensembl cross-references in `DR Ensembl;` lines —
 the parser will use those *first* (no external mapping needed) and only fall
 back to the Ensembl xref TSV / `--simple-mapping` for entries that don't
 carry an Ensembl xref.
+
+Feature coordinates are on the canonical isoform, so only the ENSPs that
+UniProt ties to that isoform get them; xrefs tagged with another isoform
+(`[P04637-2]`) are skipped. With `--ensembl-pep` every assigned ENSP is also
+compared with the UniProt sequence: different lengths are dropped, same-length
+substitutions are kept and listed in `--sequence-report`.
 """
 
 from __future__ import annotations
@@ -45,8 +51,10 @@ from fastCDS.prepare._mapping import (
     open_text, dedup_and_sort_rows, write_bed_row, strip_version,
 )
 from fastCDS.prepare._uniprot import (
-    parse_dat, parse_json, DEFAULT_FEATURE_TYPES,
+    parse_dat, parse_json, assign_ensps, DEFAULT_FEATURE_TYPES,
+    SEQUENCE_REPORT_HEADER,
 )
+from fastCDS.validate import read_proteins
 
 
 # --------------------------------------------------------------------------- #
@@ -71,6 +79,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--min-length", type=int, default=5)
     p.add_argument("--keep-unmapped",
                    help="Write rejected/unmapped rows here.")
+    p.add_argument("--ensembl-pep",
+                   help="Ensembl peptide FASTA (pep.all.fa[.gz]) of the release "
+                        "you will map against. Each ENSP is checked against "
+                        "the UniProt sequence; recommended, and the only check "
+                        "available for --mapping/--simple-mapping assignments.")
+    p.add_argument("--sequence-report",
+                   help="TSV with the per-ENSP outcome of the isoform and "
+                        "sequence checks.")
     args = p.parse_args(argv)
 
     feat_types = (set(s.strip().upper() for s in args.feature_types.split(","))
@@ -83,11 +99,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[uniprot] auto-detected format = {fmt}", file=sys.stderr)
 
     if fmt == "dat":
-        raw, dr_by_acc, rejected = parse_dat(args.in_path,
-                                             feature_types=feat_types)
+        raw, entries, rejected = parse_dat(args.in_path,
+                                           feature_types=feat_types)
     else:
-        raw, dr_by_acc, rejected = parse_json(args.in_path,
-                                              feature_types=feat_types)
+        raw, entries, rejected = parse_json(args.in_path,
+                                            feature_types=feat_types)
 
     # Optional fallback mapping for entries with no DR Ensembl.
     fallback = None
@@ -96,21 +112,12 @@ def main(argv: list[str] | None = None) -> int:
     elif args.simple_mapping:
         fallback = UniProtToEnsp.from_simple_tsv(args.simple_mapping)
 
-    out_rows: list[tuple[str, int, int, str, str]] = []
-    unresolved = 0
-    for acc, s, e, did, desc in raw:
-        if (e - s + 1) < args.min_length:
-            continue
-        ensps = dr_by_acc.get(acc, [])
-        if not ensps and fallback is not None:
-            ensps = fallback.lookup(acc)
-        if not ensps:
-            unresolved += 1
-            rejected.append((f"{acc} {s}-{e} {did}", "no ENSP"))
-            continue
-        for ensp in ensps:
-            out_rows.append((ensp, s, e, did, desc))
-
+    pep = read_proteins(args.ensembl_pep) if args.ensembl_pep else None
+    out_rows, dropped, report = assign_ensps(
+        raw, entries, fallback=fallback, ensembl_pep=pep,
+        min_length=args.min_length)
+    unresolved = sum(1 for _, why in dropped if why == "no ENSP")
+    rejected += dropped
     out_rows = dedup_and_sort_rows(out_rows)
 
     out_fh = sys.stdout if args.out == "-" else open(args.out, "w")
@@ -130,6 +137,22 @@ def main(argv: list[str] | None = None) -> int:
             f.write("raw\treason\n")
             for raw, why in rejected:
                 f.write(f"{raw}\t{why}\n")
+    if args.sequence_report:
+        with open(args.sequence_report, "w") as f:
+            f.write("\t".join(SEQUENCE_REPORT_HEADER) + "\n")
+            for row in report:
+                f.write("\t".join(str(x) for x in row) + "\n")
+    n_other = sum(1 for r in report if r[3] == "other_isoform")
+    n_len = sum(1 for r in report if r[3] == "length_differs")
+    n_sub = sum(1 for r in report if r[3] == "substitutions")
+    if n_other or n_len or n_sub:
+        print(f"[uniprot] skipped {n_other} ENSP xrefs of non-canonical isoforms"
+              + (f", {n_len} ENSPs whose length differs from UniProt, kept "
+                 f"{n_sub} with substitutions" if pep is not None else ""),
+              file=sys.stderr)
+    if pep is None:
+        print("[uniprot] tip: pass --ensembl-pep to check every ENSP against "
+              "the UniProt sequence", file=sys.stderr)
     return 0
 
 
