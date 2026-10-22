@@ -110,7 +110,7 @@ const char* kSummaryHeader =
 "aa_start\taa_end\tdomain_length_aa\tdomain_length_nt\tprotein_length_aa\t"
 "domain_genomic_start\tdomain_genomic_end\tn_coding_segments\tfully_mapped\tno_domain_mode\t"
 "input_id_type\tis_mane_select\tis_ensembl_canonical\t"
-"cds_length_mismatch\tcds_nt_remainder\t"
+"cds_length_mismatch\tcds_nt_remainder\tcds_start_phase\tcds_incomplete\tn_short_introns\t"
 "n_coding_exons_touched\tn_introns_spanned\tis_single_exon_domain\t"
 "fraction_domain_in_largest_exon\tintron_burden_nt\tstatus\n";
 
@@ -153,7 +153,7 @@ void append_summary_row(std::ostream& f, const DomainResult& r) {
         }
         f << "\tNA\tNA\tNA\t0\tfalse\t"
           << (r.no_domain_mode ? "true" : "false")
-          << "\tNA\tNA\tNA\tNA\tNA"
+          << "\tNA\tNA\tNA\tNA\tNA\tNA\tNA\tNA"
           // Phase 7 derived columns — NA for unmapped queries.
           << "\tNA\tNA\tNA\tNA\tNA"
           << "\t" << r.unmapped.reason << "\n";
@@ -188,6 +188,9 @@ void append_summary_row(std::ostream& f, const DomainResult& r) {
       << "\t" << tribool_to_string(s.is_ensembl_canonical)
       << "\t" << (s.cds_length_mismatch ? "true" : "false")
       << "\t" << static_cast<int>(s.cds_nt_remainder)
+      << "\t" << static_cast<int>(s.cds_start_phase)
+      << "\t"; w_str_or_na(f, s.cds_incomplete);
+    f << "\t" << s.n_short_introns
       << "\t";
     // Phase 7 derived metrics. NA for no-domain queries (nothing to count).
     if (s.no_domain_mode) {

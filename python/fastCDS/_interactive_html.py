@@ -42,6 +42,7 @@ def _segments_to_payload(segs) -> dict:
         ft_map = {
             "CDS": "cds",
             "intron": "intron",
+            "gap": "intron",          # alignment gap: drawn like a tiny intron
             "five_prime_UTR": "5utr",
             "three_prime_UTR": "3utr",
         }

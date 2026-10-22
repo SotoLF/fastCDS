@@ -41,7 +41,8 @@ def _read_tsv(path: str) -> pd.DataFrame:
 _INT_COLS = {
     "aa_start", "aa_end", "domain_length_aa", "domain_length_nt",
     "protein_length_aa", "domain_genomic_start", "domain_genomic_end",
-    "n_coding_segments", "cds_nt_remainder",
+    "n_coding_segments", "cds_nt_remainder", "cds_start_phase",
+    "n_short_introns",
     "feature_part", "exon_number",
     "feature_genomic_start", "feature_genomic_end", "feature_length_nt",
     "feature_order_genomic", "feature_order_transcript",

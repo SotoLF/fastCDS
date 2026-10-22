@@ -81,6 +81,8 @@ struct GTFRecord {
 struct TranscriptFlags {
     bool is_mane_select = false;
     bool is_ensembl_canonical = false;
+    bool cds_start_nf = false;
+    bool cds_end_nf = false;
 };
 
 class GTFParser {
@@ -98,6 +100,8 @@ private:
     // when intervals are finalized. Used for the cds_length_mismatch flag.
     std::unordered_map<std::string, uint32_t> protein_cds_total_nt_;
     bool gtf_has_tags_ = false;
+    // False for v3 indices, which predate the cds_start_NF / cds_end_NF bits.
+    bool nf_tags_stored_ = true;
     std::string current_file_;
     size_t lines_processed_;
 
@@ -147,10 +151,23 @@ public:
     // at all, returns TriBool::NA; otherwise true/false.
     TriBool is_mane_select(const std::string& transcript_id) const;
     TriBool is_ensembl_canonical(const std::string& transcript_id) const;
+    // GENCODE/Ensembl incomplete-CDS tags. NA when the GTF has no tags or the
+    // index is older than v4.
+    TriBool cds_start_nf(const std::string& transcript_id) const;
+    TriBool cds_end_nf(const std::string& transcript_id) const;
     bool gtf_has_tags() const { return gtf_has_tags_; }
 
     // CDS total length (nt) for this protein. 0 if not found / no CDS.
     uint32_t cds_total_nt_for_protein(const std::string& protein_id) const;
+
+    // Up to n protein ids and n transcript ids, for diagnostics.
+    std::vector<std::string> sample_ids(size_t n) const;
+    bool has_id(const std::string& id) const {
+        auto p = get_protein_intervals(id);
+        if (p && !p->empty()) return true;
+        auto t = get_transcript_intervals(id);
+        return t && !t->empty();
+    }
 
     size_t get_protein_count() const { return protein_index_.size(); }
     size_t get_transcript_count() const { return transcript_index_.size(); }
@@ -168,6 +185,7 @@ public:
         transcript_flags_.clear();
         protein_cds_total_nt_.clear();
         gtf_has_tags_ = false;
+        nf_tags_stored_ = true;
     }
     size_t estimate_memory_usage() const;
 };

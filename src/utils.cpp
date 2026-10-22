@@ -77,4 +77,62 @@ std::string error_code_to_string(ErrorCode code) {
     }
 }
 
+std::string strip_version(const std::string& id) {
+    size_t dot = id.find('.');
+    if (dot == std::string::npos) return id;
+    size_t end = dot + 1;
+    while (end < id.size() && id[end] >= '0' && id[end] <= '9') ++end;
+    if (end == dot + 1) return id;
+    return id.substr(0, dot) + id.substr(end);
+}
+
+namespace {
+bool is_upper(char c) { return c >= 'A' && c <= 'Z'; }
+bool is_digit(char c) { return c >= '0' && c <= '9'; }
+bool is_alnum_upper(char c) { return is_upper(c) || is_digit(c); }
+
+// UniProt accession, optionally with an isoform suffix (P04637, A0A024R161, P04637-2).
+bool is_uniprot(const std::string& id) {
+    std::string a = id.substr(0, id.find('-'));
+    auto block = [&](size_t i) {   // [A-Z][A-Z0-9]{2}[0-9]
+        return is_upper(a[i]) && is_alnum_upper(a[i + 1]) && is_alnum_upper(a[i + 2])
+            && is_digit(a[i + 3]);
+    };
+    if (a.size() == 6 && (a[0] == 'O' || a[0] == 'P' || a[0] == 'Q')) {
+        return is_digit(a[1]) && is_alnum_upper(a[2]) && is_alnum_upper(a[3])
+            && is_alnum_upper(a[4]) && is_digit(a[5]);
+    }
+    if ((a.size() == 6 || a.size() == 10) && is_upper(a[0]) && is_digit(a[1])) {
+        return block(2) && (a.size() == 6 || block(6));
+    }
+    return false;
+}
+} // namespace
+
+std::string id_kind(const std::string& raw) {
+    std::string id = strip_version(raw);
+    if (id.rfind("ENS", 0) == 0) {
+        size_t i = 3;
+        while (i < id.size() && is_upper(id[i])) ++i;
+        if (i > 3 && i < id.size() && is_digit(id[i])) {
+            if (id[i - 1] == 'P') return "Ensembl protein";
+            if (id[i - 1] == 'T') return "Ensembl transcript";
+        }
+    }
+    if (id.size() > 3 && id[2] == '_') {
+        std::string p = id.substr(0, 2);
+        if (p == "NP" || p == "XP" || p == "YP" || p == "WP" || p == "AP") return "RefSeq protein";
+        if (p == "NM" || p == "NR" || p == "XM" || p == "XR") return "RefSeq transcript";
+    }
+    if (is_uniprot(id)) return "UniProt accession";
+    return "other";
+}
+
+std::string id_family(const std::string& kind) {
+    if (kind.rfind("Ensembl", 0) == 0) return "Ensembl";
+    if (kind.rfind("RefSeq", 0) == 0) return "RefSeq";
+    if (kind.rfind("UniProt", 0) == 0) return "UniProt";
+    return "other";
+}
+
 } // namespace utils

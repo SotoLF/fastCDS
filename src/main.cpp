@@ -4,6 +4,9 @@
 #include "output_writer.hpp"
 #include "utils.hpp"
 #include <iostream>
+#include <map>
+#include <set>
+#include <unordered_set>
 #include <getopt.h>
 
 #ifdef USE_OPENMP
@@ -27,6 +30,7 @@ struct Config {
     // 0 = process all queries at once (current default; lowest overhead,
     // highest peak RAM). > 0 = stream results to disk in chunks of N queries.
     size_t batch_size = 0;
+    uint32_t short_intron_nt = 30;
 };
 
 void print_usage(const char* program_name) {
@@ -78,6 +82,11 @@ void print_usage(const char* program_name) {
 << "                     of holding the full result set in RAM. Bounds peak\n"
 << "                     memory at roughly O(N * per-query result size).\n"
 << "                     0 (default) = process all queries at once.\n"
+<< "    --short-intron-nt N\n"
+<< "                     Spaces between exons shorter than N nt are reported as\n"
+<< "                     feature_type gap (not intron) and counted in the\n"
+<< "                     summary column n_short_introns. Default: 30. Such gaps\n"
+<< "                     are transcript/genome alignment indels, not splicing.\n"
 << "    --verbose        Log progress to stderr.\n"
 << "    --version        Print version and exit.\n"
 << "    --help           This message.\n"
@@ -169,6 +178,15 @@ void print_usage(const char* program_name) {
 << "    fully_mapped          true if the full aa range fits inside the CDS\n"
 << "                          (always true in no-domain mode)\n"
 << "    no_domain_mode        true when the BED row had no aa range\n"
+<< "    cds_length_mismatch   CDS does not end on a codon boundary and the\n"
+<< "                          transcript is not tagged cds_end_NF\n"
+<< "    cds_nt_remainder      leftover nt after the last full codon (0-2)\n"
+<< "    cds_start_phase       GTF frame of the first CDS (non-zero on\n"
+<< "                          5'-incomplete models; residue 1 is then partial)\n"
+<< "    cds_incomplete        no | start | end | both, from the cds_start_NF /\n"
+<< "                          cds_end_NF tags and the first-CDS frame; NA if the\n"
+<< "                          GTF (or a pre-v4 index) carries no tags\n"
+<< "    n_short_introns       introns shorter than --short-intron-nt\n"
 << "    status                ok | partial | structure_only | <unmapped reason>\n"
 << "\n"
 << "SCHEMA: feature TSV files (domain_cds_segments.tsv, domain_introns.tsv,\n"
@@ -177,7 +195,7 @@ void print_usage(const char* program_name) {
 << "  types they include:\n"
 << "    domain_cds_segments.tsv  -> CDS rows only\n"
 << "    domain_introns.tsv       -> intron rows only\n"
-<< "    isoform_structure.tsv    -> 5'UTR + CDS + 3'UTR + intron rows\n"
+<< "    isoform_structure.tsv    -> 5'UTR + CDS + 3'UTR + intron + gap rows\n"
 << "\n"
 << "  Identity:\n"
 << "    input_id, gene_id, gene_name, transcript_id, protein_id, domain_id\n"
@@ -186,7 +204,11 @@ void print_usage(const char* program_name) {
 << "    feature_genomic_start, feature_genomic_end   1-based inclusive\n"
 << "    feature_length_nt                            end - start + 1\n"
 << "  Feature type:\n"
-<< "    feature_type    five_prime_UTR | CDS | three_prime_UTR | intron\n"
+<< "    feature_type    five_prime_UTR | CDS | three_prime_UTR | intron | gap\n"
+<< "                    gap: space between exons shorter than --short-intron-nt;\n"
+<< "                    in RefSeq these are genome bases missing from the mRNA\n"
+<< "                    (alignment gaps), not introns, and are left out of\n"
+<< "                    domain_introns.tsv and the intron counts\n"
 << "    feature_id      stable across CDS splits, e.g. CDS_3 for all sub-parts of\n"
 << "                    GTF CDS #3 (translation-order numbering)\n"
 << "    feature_part    1..K within rows sharing the same feature_id (CDS splits),\n"
@@ -215,9 +237,9 @@ void print_usage(const char* program_name) {
 << "      With a domain:\n"
 << "        five_prime_UTR | three_prime_UTR\n"
 << "        CDS_no_domain | CDS_domain\n"
-<< "        intron | intron_domain_span\n"
+<< "        intron | intron_domain_span | gap\n"
 << "      No-domain mode (just the feature type, no overlap info):\n"
-<< "        five_prime_UTR | three_prime_UTR | CDS | intron\n"
+<< "        five_prime_UTR | three_prime_UTR | CDS | intron | gap\n"
 << "\n"
 << "SCHEMA: companion BED files\n"
 << "  domain_cds_segments.bed     CDS rows with overlaps_domain == coding_overlap\n"
@@ -261,6 +283,12 @@ void print_usage(const char* program_name) {
 << "  Non-coding ENST queries surface as 'no_CDS_for_protein' in\n"
 << "  unmapped_domains.tsv.\n"
 << "\n"
+<< "EXIT STATUS\n"
+<< "  0  success (unresolved queries are listed in unmapped_domains.tsv)\n"
+<< "  1  bad arguments or unreadable input\n"
+<< "  3  nothing mapped because the query ids belong to another annotation\n"
+<< "     (e.g. UniProt or RefSeq ids against an Ensembl index)\n"
+<< "\n"
 << "EXAMPLES\n"
 << "  Build the index once:\n"
 << "    " << program_name << " index --gtf gencode.v49.basic.annotation.gtf \\\n"
@@ -279,6 +307,67 @@ void print_usage(const char* program_name) {
 << "    " << program_name << " map --index human.idx --bed proteins.txt \\\n"
 << "                          --out-dir results --output isoform\n"
         ;
+}
+
+// Explain query ids that resolve to nothing in the index. Returns true when
+// nothing mapped and the ids come from another annotation family (UniProt
+// accessions against an Ensembl index, RefSeq against Ensembl, ...): that is a
+// setup error, not a set of missing proteins.
+bool report_unresolved_ids(const GTFParser& parser, const DomainMapper& mapper) {
+    std::unordered_set<std::string> seen;
+    std::map<std::string, size_t> missing_kinds;
+    std::vector<std::string> examples;
+    size_t missing = 0;
+    for (const auto& d : mapper.domains()) {
+        if (!seen.insert(d.protein_id).second || parser.has_id(d.protein_id)) continue;
+        ++missing;
+        ++missing_kinds[utils::id_kind(d.protein_id)];
+        if (examples.size() < 3) examples.push_back(d.protein_id);
+    }
+    if (missing == 0) return false;
+
+    std::map<std::string, size_t> index_kinds;
+    std::set<std::string> index_families;
+    for (const auto& id : parser.sample_ids(2000)) {
+        std::string k = utils::id_kind(id);
+        ++index_kinds[k];
+        index_families.insert(utils::id_family(k));
+    }
+    std::string top = std::max_element(missing_kinds.begin(), missing_kinds.end(),
+        [](const auto& a, const auto& b) { return a.second < b.second; })->first;
+    std::string family = utils::id_family(top);
+    // "other" ids may be custom proteins on purpose: warn, never fail on them.
+    bool foreign = family != "other" && index_families.count(family) == 0;
+    double frac = static_cast<double>(missing) / seen.size();
+
+    if (frac < 0.5 && !foreign) {
+        std::cerr << "Note: " << missing << " of " << seen.size()
+                  << " query ids are not in the index (see unmapped_domains.tsv)\n";
+        return false;
+    }
+    std::string index_desc;
+    for (const auto& [k, n] : index_kinds) {
+        if (!index_desc.empty()) index_desc += ", ";
+        index_desc += k;
+    }
+    std::cerr << "Warning: " << missing << " of " << seen.size()
+              << " query ids are not in the index (e.g.";
+    for (const auto& e : examples) std::cerr << " " << e;
+    std::cerr << ").\n  Query ids look like: " << top
+              << "\n  Index ids look like: " << index_desc << "\n  ";
+    if (family == "UniProt") {
+        std::cerr << "UniProt accessions must first be converted to the index's protein ids,\n"
+                     "  e.g. with parsing/prepare_from_uniprot_features.py.\n";
+    } else if (family == "other") {
+        std::cerr << "These do not look like protein or transcript ids (gene symbols?).\n"
+                     "  Use the protein_id / transcript_id of the GTF the index was built from.\n";
+    } else if (foreign) {
+        std::cerr << "The queries and the index come from different annotations.\n"
+                     "  Map against an index built from the matching GTF.\n";
+    } else {
+        std::cerr << "Same kind of ids but absent: probably another release or species.\n";
+    }
+    return foreign && mapper.mapped_count() == 0;
 }
 
 void print_version() {
@@ -307,6 +396,7 @@ int parse_arguments(int argc, char* argv[], Config& config) {
         {"bed12",       no_argument,       0, 'Z'},
         {"threads",     required_argument, 0, 't'},
         {"batch-size",  required_argument, 0, 'B'},
+        {"short-intron-nt", required_argument, 0, 'S'},
         {"verbose",     no_argument,       0, 'v'},
         {"help",        no_argument,       0, 'h'},
         {"version",     no_argument,       0, 'V'},
@@ -314,7 +404,7 @@ int parse_arguments(int argc, char* argv[], Config& config) {
     };
     int option_index = 0;
     int c;
-    while ((c = getopt_long(argc, argv, "g:b:O:o:ix:U:Zt:B:vhV", long_options, &option_index)) != -1) {
+    while ((c = getopt_long(argc, argv, "g:b:O:o:ix:U:Zt:B:S:vhV", long_options, &option_index)) != -1) {
         switch (c) {
             case 'g': config.gtf_file = optarg; break;
             case 'b': config.bed_file = optarg; break;
@@ -339,6 +429,12 @@ int parse_arguments(int argc, char* argv[], Config& config) {
                 long long b = std::stoll(optarg);
                 if (b < 0) { std::cerr << "Error: --batch-size must be >= 0\n"; return 1; }
                 config.batch_size = static_cast<size_t>(b);
+                break;
+            }
+            case 'S': {
+                long long n = std::stoll(optarg);
+                if (n < 0) { std::cerr << "Error: --short-intron-nt must be >= 0\n"; return 1; }
+                config.short_intron_nt = static_cast<uint32_t>(n);
                 break;
             }
             case 'v': config.verbose = true; break;
@@ -460,6 +556,7 @@ int main(int argc, char* argv[]) {
         }
 
         DomainMapper mapper(parser, config.output_kind);
+        mapper.set_short_intron_nt(config.short_intron_nt);
         {
             Timer t("Domain loading");
             ErrorCode rc = mapper.load_domains(config.bed_file);
@@ -494,6 +591,11 @@ int main(int argc, char* argv[]) {
             if (rc != ErrorCode::SUCCESS) return 1;
             rc = writer.finalize(source, cli_args);
             if (rc != ErrorCode::SUCCESS) return 1;
+        }
+
+        if (report_unresolved_ids(parser, mapper)) {
+            MemoryTracker::print_memory_stats();
+            return 3;
         }
 
         if (config.verbose) {

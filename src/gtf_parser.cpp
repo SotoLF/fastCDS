@@ -165,14 +165,9 @@ void GTFParser::process_record(const GTFRecord& record) {
 
     if (gene_id.empty() || transcript_id.empty()) return;
 
-    auto remove_version = [](const std::string& id) -> std::string {
-        size_t dot_pos = id.find('.');
-        return (dot_pos != std::string::npos) ? id.substr(0, dot_pos) : id;
-    };
-
-    gene_id = remove_version(gene_id);
-    transcript_id = remove_version(transcript_id);
-    if (!protein_id.empty()) protein_id = remove_version(protein_id);
+    gene_id = utils::strip_version(gene_id);
+    transcript_id = utils::strip_version(transcript_id);
+    if (!protein_id.empty()) protein_id = utils::strip_version(protein_id);
 
     uint32_t exon_number = 0;
     if (!exon_number_str.empty()) {
@@ -190,10 +185,13 @@ void GTFParser::process_record(const GTFRecord& record) {
     transcript_to_gene_id_[transcript_id] = gene_id;
 
     if (!protein_id.empty()) {
-        protein_to_transcript_[protein_id] = transcript_id;
+        // RefSeq reuses one protein_id for the copies of a transcript on chrY
+        // PAR and alt/fix scaffolds (NM_x.2, NM_x.2_1, ...). The primary
+        // assembly comes first in the file, so the first transcript wins.
+        protein_to_transcript_.emplace(protein_id, transcript_id);
         transcript_to_protein_[transcript_id] = protein_id;
-        if (!gene_name.empty()) protein_to_gene_name_[protein_id] = gene_name;
-        protein_to_gene_id_[protein_id] = gene_id;
+        if (!gene_name.empty()) protein_to_gene_name_.emplace(protein_id, gene_name);
+        protein_to_gene_id_.emplace(protein_id, gene_id);
     }
 
     // MANE/canonical tags. These propagate to every child feature in GENCODE,
@@ -209,6 +207,8 @@ void GTFParser::process_record(const GTFRecord& record) {
             for (const auto& t : tags) {
                 if (t == "MANE_Select") tf.is_mane_select = true;
                 else if (t == "Ensembl_canonical") tf.is_ensembl_canonical = true;
+                else if (t == "cds_start_NF") tf.cds_start_nf = true;
+                else if (t == "cds_end_NF") tf.cds_end_nf = true;
             }
         }
     }
@@ -218,12 +218,15 @@ bool GTFParser::is_relevant_feature(const std::string& feature) const {
     return feature == "exon" || feature == "CDS";
 }
 
-namespace {
-inline std::string strip_version(const std::string& id) {
-    size_t dot = id.find('.');
-    return (dot != std::string::npos) ? id.substr(0, dot) : id;
+using utils::strip_version;
+
+std::vector<std::string> GTFParser::sample_ids(size_t n) const {
+    std::vector<std::string> out;
+    for (const auto& kv : protein_index_) { if (out.size() >= n) break; out.push_back(kv.first); }
+    size_t m = out.size() + n;
+    for (const auto& kv : transcript_index_) { if (out.size() >= m) break; out.push_back(kv.first); }
+    return out;
 }
-} // namespace
 
 const std::vector<GenomicInterval>* GTFParser::get_protein_intervals(const std::string& protein_id) const {
     auto it = protein_index_.find(strip_version(protein_id));
@@ -279,6 +282,20 @@ TriBool GTFParser::is_ensembl_canonical(const std::string& transcript_id) const 
     auto it = transcript_flags_.find(strip_version(transcript_id));
     if (it == transcript_flags_.end()) return TriBool::FALSE_;
     return it->second.is_ensembl_canonical ? TriBool::TRUE_ : TriBool::FALSE_;
+}
+
+TriBool GTFParser::cds_start_nf(const std::string& transcript_id) const {
+    if (!gtf_has_tags_ || !nf_tags_stored_) return TriBool::NA;
+    auto it = transcript_flags_.find(strip_version(transcript_id));
+    if (it == transcript_flags_.end()) return TriBool::FALSE_;
+    return it->second.cds_start_nf ? TriBool::TRUE_ : TriBool::FALSE_;
+}
+
+TriBool GTFParser::cds_end_nf(const std::string& transcript_id) const {
+    if (!gtf_has_tags_ || !nf_tags_stored_) return TriBool::NA;
+    auto it = transcript_flags_.find(strip_version(transcript_id));
+    if (it == transcript_flags_.end()) return TriBool::FALSE_;
+    return it->second.cds_end_nf ? TriBool::TRUE_ : TriBool::FALSE_;
 }
 
 uint32_t GTFParser::cds_total_nt_for_protein(const std::string& protein_id) const {
@@ -411,13 +428,18 @@ ErrorCode GTFParser::save_index(const std::string& filename) const {
         auto gi_it = transcript_to_gene_id_.find(transcript_id);
         write_str(gi_it != transcript_to_gene_id_.end() ? gi_it->second : "");
 
-        // Per-transcript flags: 1 byte each (0/1). Only meaningful when
-        // gtf_has_tags_=1; reader returns NA otherwise.
+        // Per-transcript flags, 2 bytes. Only meaningful when gtf_has_tags_=1;
+        // reader returns NA otherwise. First byte: bit 0 MANE_Select,
+        // bit 1 cds_start_NF, bit 2 cds_end_NF (bits 1-2 since v4).
+        // Second byte: Ensembl_canonical.
         uint8_t mane = 0, canon = 0;
         auto tf_it = transcript_flags_.find(transcript_id);
         if (tf_it != transcript_flags_.end()) {
-            mane  = tf_it->second.is_mane_select       ? 1u : 0u;
-            canon = tf_it->second.is_ensembl_canonical ? 1u : 0u;
+            const auto& tf = tf_it->second;
+            mane  = (tf.is_mane_select ? 1u : 0u)
+                  | (tf.cds_start_nf   ? 2u : 0u)
+                  | (tf.cds_end_nf     ? 4u : 0u);
+            canon = tf.is_ensembl_canonical ? 1u : 0u;
         }
         file.write(reinterpret_cast<const char*>(&mane),  sizeof(mane));
         file.write(reinterpret_cast<const char*>(&canon), sizeof(canon));
@@ -437,11 +459,13 @@ ErrorCode GTFParser::load_index(const std::string& filename) {
     uint32_t magic = 0, version = 0;
     file.read(reinterpret_cast<char*>(&magic), sizeof(magic));
     file.read(reinterpret_cast<char*>(&version), sizeof(version));
-    if (magic != INDEX_FORMAT_MAGIC || version != INDEX_FORMAT_VERSION) {
+    if (magic != INDEX_FORMAT_MAGIC || version < INDEX_FORMAT_MIN_READABLE
+            || version > INDEX_FORMAT_VERSION) {
         std::cerr << "Error: index file '" << filename
                   << "' is not in the expected format (magic=" << std::hex << magic
                   << " version=" << std::dec << version
-                  << ", expected version " << INDEX_FORMAT_VERSION
+                  << ", expected version " << INDEX_FORMAT_MIN_READABLE
+                  << "-" << INDEX_FORMAT_VERSION
                   << "). Rebuild with --build-index." << std::endl;
         return ErrorCode::INDEX_VERSION_MISMATCH;
     }
@@ -449,6 +473,7 @@ ErrorCode GTFParser::load_index(const std::string& filename) {
     uint8_t has_tags = 0;
     file.read(reinterpret_cast<char*>(&has_tags), sizeof(has_tags));
     gtf_has_tags_ = (has_tags != 0);
+    nf_tags_stored_ = (version >= 4);
 
     auto read_str = [&]() {
         uint16_t len = 0;
@@ -525,7 +550,9 @@ ErrorCode GTFParser::load_index(const std::string& filename) {
         file.read(reinterpret_cast<char*>(&canon), sizeof(canon));
         if (!transcript_id.empty()) {
             TranscriptFlags tf;
-            tf.is_mane_select       = (mane  != 0);
+            tf.is_mane_select       = (mane & 1u) != 0;
+            tf.cds_start_nf         = (mane & 2u) != 0;
+            tf.cds_end_nf           = (mane & 4u) != 0;
             tf.is_ensembl_canonical = (canon != 0);
             transcript_flags_[transcript_id] = tf;
         }
@@ -590,6 +617,7 @@ std::string plot_feature_to_string(PlotFeatureType t) {
         case PlotFeatureType::CDS:             return "CDS";
         case PlotFeatureType::THREE_PRIME_UTR: return "three_prime_UTR";
         case PlotFeatureType::INTRON:          return "intron";
+        case PlotFeatureType::GAP:             return "gap";
     }
     return "unknown";
 }
@@ -612,6 +640,8 @@ std::string plot_group_for(PlotFeatureType t, DomainOverlapKind k) {
         case PlotFeatureType::INTRON:
             return (k == DomainOverlapKind::INSIDE_DOMAIN_GENOMIC_SPAN)
                 ? "intron_domain_span" : "intron";
+        case PlotFeatureType::GAP:
+            return "gap";
     }
     return "unknown";
 }

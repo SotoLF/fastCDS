@@ -67,6 +67,11 @@ from matplotlib.backends.backend_pdf import PdfPages
 # Row parsing
 # --------------------------------------------------------------------------- #
 
+def _as_intron(kind: str) -> str:
+    """Alignment gaps (a few nt between exons) are drawn like introns."""
+    return "intron" if kind == "gap" else kind
+
+
 # A single row of isoform_structure.tsv. We only keep the columns the plotter
 # actually uses. NA-able numerics become `None`.
 @dataclass
@@ -122,7 +127,7 @@ def load_isoform_tsv(path: str) -> dict[str, list[Segment]]:
                 domain_id=row.get("domain_id", "") or "",
                 chrom=row.get("chrom", "") or "",
                 strand=row.get("strand", "+") or "+",
-                feature_type=row.get("feature_type", "") or "",
+                feature_type=_as_intron(row.get("feature_type", "") or ""),
                 feature_id=row.get("feature_id", "") or "",
                 feature_part=_i_or_none(row.get("feature_part", "1")) or 1,
                 feature_genomic_start=int(row["feature_genomic_start"]),
@@ -131,7 +136,7 @@ def load_isoform_tsv(path: str) -> dict[str, list[Segment]]:
                     _i_or_none(row.get("feature_order_transcript", "0")) or 0
                 ),
                 overlaps_domain=row.get("overlaps_domain", "NA") or "NA",
-                plot_group=row.get("plot_group", "") or "",
+                plot_group=_as_intron(row.get("plot_group", "") or ""),
                 is_mane_select=row.get("is_mane_select", "NA") or "NA",
                 is_ensembl_canonical=row.get("is_ensembl_canonical", "NA") or "NA",
             )
@@ -821,14 +826,14 @@ def _segments_from_dataframe(df) -> dict[str, list[Segment]]:
                 domain_id=str(_get(r, "domain_id")),
                 chrom=str(_get(r, "chrom")),
                 strand=str(_get(r, "strand") or "+"),
-                feature_type=str(_get(r, "feature_type")),
+                feature_type=_as_intron(str(_get(r, "feature_type"))),
                 feature_id=str(_get(r, "feature_id")),
                 feature_part=int(_get(r, "feature_part", 1) or 1),
                 feature_genomic_start=int(r["feature_genomic_start"]),
                 feature_genomic_end=int(r["feature_genomic_end"]),
                 feature_order_transcript=int(_get(r, "feature_order_transcript", 0) or 0),
                 overlaps_domain=str(_get(r, "overlaps_domain", "NA")),
-                plot_group=str(_get(r, "plot_group")),
+                plot_group=_as_intron(str(_get(r, "plot_group"))),
                 is_mane_select=str(_get(r, "is_mane_select", "NA")),
                 is_ensembl_canonical=str(_get(r, "is_ensembl_canonical", "NA")),
             )

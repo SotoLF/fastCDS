@@ -129,6 +129,9 @@ struct MappingSummaryRow {
     TriBool is_ensembl_canonical = TriBool::NA;
     bool cds_length_mismatch = false;
     uint8_t cds_nt_remainder = 0;     // 0, 1 or 2
+    uint8_t cds_start_phase = 0;      // GTF frame of the first CDS
+    std::string cds_incomplete;       // no | start | end | both | NA
+    uint32_t n_short_introns = 0;     // introns shorter than --short-intron-nt
     // "ENSP" if the input id matched a protein, "ENST" if it matched a
     // transcript directly. Written to summary so users can audit.
     std::string input_id_type;        // "ENSP" | "ENST" | ""
@@ -161,6 +164,11 @@ class DomainMapper {
 public:
     DomainMapper(const GTFParser& parser, OutputKind output_kind);
 
+    // Introns shorter than this are counted in n_short_introns. Real
+    // spliceosomal introns are rarely below ~30 nt; shorter gaps usually come
+    // from transcript-to-genome alignment indels (RefSeq).
+    void set_short_intron_nt(uint32_t nt) { short_intron_nt_ = nt; }
+
     ErrorCode load_domains(const std::string& bed_filename);
     ErrorCode process_domains();
 
@@ -178,6 +186,7 @@ public:
         const std::function<void(std::vector<DomainResult>&)>& on_chunk);
 
     const std::vector<DomainResult>& results() const { return results_; }
+    const std::vector<ProteinDomain>& domains() const { return domains_; }
     size_t domain_count() const { return domains_.size(); }
     size_t mapped_count() const;
     size_t unmapped_count() const { return domain_count() - mapped_count(); }
@@ -187,6 +196,7 @@ private:
     OutputKind output_kind_;
     std::vector<ProteinDomain> domains_;
     std::vector<DomainResult> results_;
+    uint32_t short_intron_nt_ = 30;
     // Tracked separately so the streaming path (which never populates
     // results_) can still answer mapped_count() / unmapped_count().
     size_t streamed_mapped_ = 0;

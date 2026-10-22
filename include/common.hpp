@@ -75,7 +75,10 @@ enum class PlotFeatureType {
     FIVE_PRIME_UTR,
     CDS,
     THREE_PRIME_UTR,
-    INTRON
+    INTRON,
+    // Space between exons shorter than --short-intron-nt: in RefSeq these
+    // are genome-only bases of the transcript/genome alignment, not introns.
+    GAP
 };
 
 // Domain-overlap classification for a feature in isoform_structure.tsv.
@@ -95,8 +98,12 @@ constexpr size_t MAX_LINE_LENGTH = 8192;
 // indices will be rejected with an explicit "rebuild" message.
 // Magic is "P2E8" (project renamed fastCDS, May 2026). Indices built under
 // the old "P2G8" magic must be rebuilt.
+// v4: the per-transcript MANE byte is now a bit field that also carries the
+// cds_start_NF / cds_end_NF tags. v3 indices are still readable; those two
+// flags come back as NA.
 constexpr uint32_t INDEX_FORMAT_MAGIC = 0x50324538; // "P2E8"
-constexpr uint32_t INDEX_FORMAT_VERSION = 3;
+constexpr uint32_t INDEX_FORMAT_VERSION = 4;
+constexpr uint32_t INDEX_FORMAT_MIN_READABLE = 3;
 
 enum class ErrorCode {
     SUCCESS = 0,

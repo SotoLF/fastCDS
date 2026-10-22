@@ -94,3 +94,33 @@ def test_custom_protein_injection(binary, synthetic_gtfs, tmp_path):
     assert cu["chrom"] == "chrSYN"
     assert cu["strand"] == "-"
     assert cu["status"] == "ok"
+
+
+def test_refseq_par_copies_stay_separate(binary, tmp_path):
+    """RefSeq annotates PAR / alt-locus copies as NM_x.2_1 with the same
+    protein_id. Stripping the version must not merge them with NM_x.2, and the
+    protein id must resolve to the first (primary assembly) copy."""
+    def rows(chrom, tx, offset):
+        attrs = f'gene_id "PARG"; transcript_id "{tx}"; gene "PARG";'
+        cds = attrs + ' protein_id "NP_000009.1";'
+        return (
+            f'{chrom}\tRefSeq\texon\t{100 + offset}\t{199 + offset}\t.\t+\t.\t{attrs}\n'
+            f'{chrom}\tRefSeq\tCDS\t{100 + offset}\t{189 + offset}\t.\t+\t0\t{cds}\n'
+        )
+    gtf = tmp_path / "par.gtf"
+    gtf.write_text(rows("NC_000023.11", "NM_000009.2", 0)
+                   + rows("NC_000024.10", "NM_000009.2_1", 5000))
+    idx = tmp_path / "par.idx"
+    subprocess.run([str(binary), "index", "--gtf", str(gtf), "--out", str(idx)],
+                   check=True, capture_output=True, text=True)
+
+    run_mapping(binary, idx,
+                "NP_000009.1\t1\t10\tBY_PROTEIN\n"
+                "NM_000009.2_1\t1\t10\tY_COPY\n", tmp_path)
+    s = summary_by_id(tmp_path)
+    assert s["BY_PROTEIN"]["chrom"] == "NC_000023.11"
+    assert s["BY_PROTEIN"]["protein_length_aa"] == "30"
+    assert s["BY_PROTEIN"]["domain_genomic_start"] == "100"
+    assert s["Y_COPY"]["chrom"] == "NC_000024.10"
+    assert s["Y_COPY"]["transcript_id"] == "NM_000009_1"
+    assert s["Y_COPY"]["domain_genomic_start"] == "5100"
