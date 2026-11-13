@@ -376,7 +376,7 @@ bool report_unresolved_ids(const GTFParser& parser, const DomainMapper& mapper) 
 }
 
 void print_version() {
-    std::cout << "fastCDS 2.3.0 (index format v" << INDEX_FORMAT_VERSION << ")\n";
+    std::cout << "fastCDS 2.4.0 (index format v" << INDEX_FORMAT_VERSION << ")\n";
 }
 
 bool parse_output_kind(const std::string& s, OutputKind& out) {

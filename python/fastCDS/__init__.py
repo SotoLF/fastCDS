@@ -41,7 +41,7 @@ from .fetch import fetch_index
 from . import prepare
 
 
-__version__ = "2.3.0"
+__version__ = "2.4.0"
 __all__ = [
     "Mapper",
     "MappingResult",

@@ -8,6 +8,9 @@ directly.
 from __future__ import annotations
 
 import csv
+import gzip
+import re
+import struct
 import subprocess
 import sys
 
@@ -428,3 +431,361 @@ def test_map_explains_foreign_ids(binary, with_tags_index, tmp_path):
     assert proc.returncode == 3
     assert "UniProt accession" in proc.stderr
     assert "prepare_from_uniprot_features" in proc.stderr
+
+
+# --------------------------------------------------------------------------- #
+# Discordant stretches, equivalent placements, --alignments
+# --------------------------------------------------------------------------- #
+
+def test_discordant_stretch_is_aligned_not_paired_off():
+    """SHANK3 exon 12 on GRCh38 (NM_001372044.2): 39 mRNA-only bases, then
+    CCCGG where the genome has CTCGGTT. NCBI aligns 39I 1= 1X 3= 2D. Pairing
+    the first 7 bases off would report 6 false substitutions and count the
+    genome-only TT as coding."""
+    left = "ATGAAACCCGGGTTTAAACCCGGGTTT"
+    right = "GATTACAGATTACAGATTACAGATTACA"
+    n = len(left)
+    _, events = fv.align(left + "CTCGGTT" + right, left + "A" * 39 + "CCCGG" + right)
+    assert [(e.kind, e.g, e.t, e.n) for e in events] == [
+        ("ins", n, n, 39), ("sub", n + 1, n + 40, 1), ("del", n + 5, n + 44, 2)]
+    assert not any(e.ambiguous for e in events)
+
+
+def test_nearby_substitutions_stay_separate():
+    """Two SNVs 4 bases apart are two 1-nt substitutions, not one 5-nt block."""
+    G = "ATGGCTCGTAAAGATTGTTGGAAACAGGAAGGTCATATTCTGAAG"
+    T = list(G)
+    T[10], T[14] = "C", "A"
+    _, events = fv.align(G, "".join(T))
+    assert [(e.kind, e.g, e.n) for e in events] == [("sub", 10, 1), ("sub", 14, 1)]
+
+
+def test_tied_alignments_put_the_gap_3prime():
+    """RXRB on an MHC alt haplotype (NM_001270401.2): genome CC where the
+    mRNA has T. "Mismatch then deletion" and "deletion then mismatch" score
+    the same; NCBI (and HGVS) put the gap 3'."""
+    G = "CGCCGCCCCCCCCC" + "ATCTCTTCCTGTGACGGATTACAGG"
+    T = "CGCCGCCCCCCCT" + "ATCTCTTCCTGTGACGGATTACAGG"
+    _, events = fv.align(G, T)
+    assert [(e.kind, e.g, e.t, e.n) for e in events] == [("sub", 12, 12, 1), ("del", 13, 13, 1)]
+
+
+def test_indel_in_repeat_reports_every_equivalent_placement():
+    left, right = "ATGCTCAAAGATTGT", "CTCGTAAAGATTGTTGGAAACAG"
+    n = len(left)
+    _, events = fv.align(left + "GGA" * 4 + right, left + "GGA" * 3 + right)
+    (e,) = events
+    assert (e.kind, e.g, e.n) == ("del", n + 9, 3)          # 3'-most (HGVS)
+    assert (e.lo, e.hi, e.ambiguous) == (n, n + 9, True)    # any of the 4 copies
+
+
+def write_bam(path, contigs, records):
+    """Minimal BAM: a header naming `contigs` [(name, length)], then records
+    (name, flag, contig index, 1-based pos, CIGAR, SEQ). Plain gzip is
+    enough: the reader decompresses the stream, it needs no BGZF index."""
+    out = bytearray(b"BAM\x01" + struct.pack("<ii", 0, len(contigs)))
+    for name, length in contigs:
+        raw = name.encode() + b"\0"
+        out += struct.pack("<i", len(raw)) + raw + struct.pack("<i", length)
+    codes = "=ACMGRSVTWYHKDBN"
+    for name, flag, ref, pos, cigar, seq in records:
+        ops = [(int(n), "MIDNSHP=X".index(op)) for n, op in re.findall(r"(\d+)(\D)", cigar)]
+        raw = name.encode() + b"\0"
+        packed = bytes((codes.index(seq[k]) << 4)
+                       | (codes.index(seq[k + 1]) if k + 1 < len(seq) else 0)
+                       for k in range(0, len(seq), 2))
+        body = (struct.pack("<iiBBHHHiiii", ref, pos - 1, len(raw), 255, 0, len(ops),
+                            flag, len(seq), -1, -1, 0)
+                + raw + b"".join(struct.pack("<I", n << 4 | op) for n, op in ops)
+                + packed + b"\xff" * len(seq))
+        out += struct.pack("<i", len(body)) + body
+    path.write_bytes(gzip.compress(bytes(out)))
+
+
+def diff_rows(out, *keys):
+    return [tuple(d[k] for k in keys) for d in read_tsv(out / "transcript_differences.tsv")]
+
+
+def test_alignments_file_placement_is_kept(binary, tmp_path):
+    """The genome has four GGA codons where the mRNA has three, so any copy
+    can be the deleted one (ALMS1-like). validate's own alignment deletes
+    the last copy (HGVS); NCBI's BAM deletes the first. With --alignments the
+    record's placement is used, and both report the same equivalent span."""
+    cds_seq = "ATG" + "GGA" * 4 + "".join(CODONS[:10])
+    exons = [(11, 90)]
+    gtf, fa = build(tmp_path, chrom="chrR", strand="+", exons=exons,
+                    cds=[(21, 65)], cds_seq=cds_seq)
+    ex = exon_seq(genome_seq(fa), exons)
+    mrna = ex[:13] + ex[16:]                       # drop genome 24-26
+    out = tmp_path / "out"
+    run_mapping(binary, index(binary, gtf, tmp_path),
+                "ENSPT\t2\t4\tD_REP\nENSPT\t6\t10\tD_DOWN\n", out)
+    rna = transcript_fasta(tmp_path, mrna)
+    bam = tmp_path / "alns.bam"
+    write_bam(bam, [("chrR", 400)], [("ENSTT.1", 0, 0, 11, "13=3D64=", mrna)])
+    keys = ("kind", "genomic_start", "genomic_end", "genome_allele",
+            "equivalent_start", "equivalent_end", "ambiguous_repeat")
+
+    tx, adj = run_tx(out, fa, rna)
+    assert tx[0]["alignment_source"] == "internal"
+    assert diff_rows(out, *keys) == [
+        ("transcript_deletion", "34", "36", "GAG", "24", "36", "true")]
+    assert adj["D_REP"]["corrected_blocks"] == "24-32"
+    assert adj["D_DOWN"]["corrected_blocks"] == "39-53"
+
+    tx, adj = run_tx(out, fa, rna, "--alignments", bam)
+    assert tx[0]["alignment_source"] == "file"
+    assert diff_rows(out, *keys) == [
+        ("transcript_deletion", "24", "26", "GGA", "24", "36", "true")]
+    assert adj["D_REP"]["corrected_blocks"] == "27-35"
+    assert adj["D_REP"]["status"] == "corrected"
+    assert adj["D_DOWN"]["corrected_blocks"] == "39-53"
+
+    # Without --transcripts the mRNA is read from the records.
+    fv.main(["--results", str(out), "--genome", str(fa), "--alignments", str(bam)])
+    assert read_tsv(out / "validation_transcripts.tsv")[0]["alignment_source"] == "file"
+    adj = {r["input_id"]: r for r in read_tsv(out / "adjusted_domains.tsv")}
+    assert adj["D_REP"]["corrected_blocks"] == "27-35"
+
+
+def test_alignments_sam_minus_strand_and_fallbacks(binary, tmp_path):
+    """Minus-strand transcript with one extra mRNA base, given as SAM with M
+    operations. A record on another contig is ignored; a record whose SEQ is
+    not the --transcripts sequence, or no record, falls back to validate's
+    own alignment and says why."""
+    cds_seq = "ATG" + "".join(CODONS[:19])
+    gtf, fa = build(tmp_path, chrom="chrN", strand="-", exons=[(101, 140), (201, 260)],
+                    cds=[(201, 250), (131, 140)], cds_seq=cds_seq)
+    g = genome_seq(fa)
+    ex = fv.revcomp(g[200:260]) + fv.revcomp(g[100:140])
+    extra = next(b for b in "ACGT" if b not in (ex[29], ex[30]))
+    mrna = ex[:30] + extra + ex[30:]               # between genome 231 and 230
+    out = tmp_path / "out"
+    run_mapping(binary, index(binary, gtf, tmp_path), "ENSPT\t9\t12\tD\n", out)
+    rna = transcript_fasta(tmp_path, mrna)
+
+    tx, adj = run_tx(out, fa, rna)
+    assert adj["D"]["status"] == "corrected"
+    internal = adj["D"]["corrected_blocks"]
+
+    sam = tmp_path / "alns.sam"
+    rec = "{name}\t16\t{contig}\t101\t60\t40M60N30M1I30M\t*\t0\t0\t{seq}\t*\n"
+    sam.write_text("@HD\tVN:1.6\n"
+                   + rec.format(name="ENSTT.1", contig="chrOther", seq=fv.revcomp(mrna))
+                   + rec.format(name="ENSTT.1", contig="chrN", seq=fv.revcomp(mrna)))
+    tx, adj = run_tx(out, fa, rna, "--alignments", sam)
+    assert tx[0]["alignment_source"] == "file"
+    assert adj["D"]["corrected_blocks"] == internal
+    assert diff_rows(out, "kind", "genomic_start", "genomic_end", "transcript_allele",
+                     "residue", "ambiguous_repeat") == [
+        ("transcript_insertion", "230", "231", fv.revcomp(extra), "7", "false")]
+
+    other = mrna[:50] + ("A" if mrna[50] != "A" else "C") + mrna[51:]
+    sam.write_text(rec.format(name="ENSTT.1", contig="chrN", seq=fv.revcomp(other)))
+    tx, adj = run_tx(out, fa, rna, "--alignments", sam)
+    assert tx[0]["alignment_source"] == "internal:sequence_differs"
+    assert adj["D"]["corrected_blocks"] == internal
+
+    sam.write_text(rec.format(name="ENSTX.1", contig="chrN", seq=fv.revcomp(mrna)))
+    tx, _ = run_tx(out, fa, rna, "--alignments", sam)
+    assert tx[0]["alignment_source"] == "internal:not_in_file"
+
+
+def test_refseq_copy_uses_the_sequence_of_its_accession(tmp_path):
+    assert fv.base_transcript_id("NM_001372044_1") == "NM_001372044"
+    assert fv.base_transcript_id("NM_001372044") == "NM_001372044"
+    assert fv.base_transcript_id("ENST00000381192_PAR_Y") == "ENST00000381192_PAR_Y"
+    assert fv.resolve_transcript_id("NM_1_1", {"NM_1": "ACGT"}) == "NM_1"
+    assert fv.resolve_transcript_id("NM_1_1", {"NM_1_1": "ACGT"}) == "NM_1_1"
+
+
+def test_refseq_copy_on_another_contig_is_aligned(binary, tmp_path):
+    """NM_x.2 on chrA and its copy NM_x.2_1 on a patch (chrB) share the
+    protein id and the mRNA (rna.fna has NM_x.2 only). Both are aligned,
+    each with its own exon structure."""
+    cds = "ATG" + "".join(CODONS[:9])                        # 30 nt
+    region = "C" * 10 + cds + "C" * 20                        # exon 11..70
+    seq = "C" * 10 + region + "C" * 130                       # 200 nt contigs
+    fa = tmp_path / "genome.fa"
+    fa.write_text(f">chrA\n{seq}\n>chrB\nGGGGG{seq}\n")
+    lines = []
+    for chrom, tid, off in (("chrA", "NM_000009.2", 0), ("chrB", "NM_000009.2_1", 5)):
+        attrs = (f'gene_id "TST"; transcript_id "{tid}"; gene_name "TST"; '
+                 'protein_id "NP_000009.1";')
+        lines += [f"{chrom}\tt\ttranscript\t{11 + off}\t{70 + off}\t.\t+\t.\t{attrs}",
+                  f"{chrom}\tt\texon\t{11 + off}\t{70 + off}\t.\t+\t.\t{attrs}",
+                  f"{chrom}\tt\tCDS\t{21 + off}\t{50 + off}\t.\t+\t0\t{attrs}"]
+    gtf = tmp_path / "t.gtf"
+    gtf.write_text("\n".join(lines) + "\n")
+    out = tmp_path / "out"
+    run_mapping(binary, index(binary, gtf, tmp_path),
+                "NP_000009.1\t2\t5\tPRIMARY\nNM_000009.2_1\t2\t5\tCOPY\n", out)
+    rna = transcript_fasta(tmp_path, region, tid="NM_000009")
+    tx, adj = run_tx(out, fa, rna)
+    assert {(t["transcript_id"], t["chrom"], t["fasta_id"], t["status"]) for t in tx} == {
+        ("NM_000009", "chrA", "NM_000009", "identical"),
+        ("NM_000009_1", "chrB", "NM_000009", "identical")}
+    assert adj["COPY"]["corrected_blocks"] == "29-40"
+    assert adj["PRIMARY"]["corrected_blocks"] == "24-35"
+
+
+def copies_case(binary, tmp_path):
+    """NM_000010.1 on chrA, where the reference carries another allele in
+    codon 5 (GAT -> GAA, D5E), and its copy NM_000010.1_1 on a fix patch
+    (chrP) that carries the mRNA's allele. The query names the protein, so
+    `map` places it on chrA (the first copy in the annotation)."""
+    cds = "ATG" + "".join(CODONS[:9])                        # MARKDCWKQE
+    region = "C" * 10 + cds + "C" * 20                        # exon 11..70, CDS 21..50
+    good = "C" * 10 + region + "C" * 130
+    bad = good[:34] + "A" + good[35:]                         # genome 35: GAT -> GAA
+    fa = tmp_path / "genome.fa"
+    fa.write_text(f">chrA\n{bad}\n>chrP\nGGGGG{good}\n")
+    lines = []
+    for chrom, tid, off in (("chrA", "NM_000010.1", 0), ("chrP", "NM_000010.1_1", 5)):
+        attrs = (f'gene_id "TST"; transcript_id "{tid}"; gene_name "TST"; '
+                 'protein_id "NP_000010.1";')
+        lines += [f"{chrom}\tt\ttranscript\t{11 + off}\t{70 + off}\t.\t+\t.\t{attrs}",
+                  f"{chrom}\tt\texon\t{11 + off}\t{70 + off}\t.\t+\t.\t{attrs}",
+                  f"{chrom}\tt\tCDS\t{21 + off}\t{50 + off}\t.\t+\t0\t{attrs}"]
+    gtf = tmp_path / "t.gtf"
+    gtf.write_text("\n".join(lines) + "\n")
+    out = tmp_path / "out"
+    run_mapping(binary, index(binary, gtf, tmp_path), "NP_000010.1\t3\t6\tD\n", out)
+    rna = transcript_fasta(tmp_path, region, tid="NM_000010")
+    pep = protein_fasta(tmp_path, fv.translate(cds), pid="NP_000010")
+    return out, fa, rna, pep, gtf
+
+
+def test_copies_on_other_contigs_are_checked(binary, tmp_path):
+    out, fa, rna, pep, _ = copies_case(binary, tmp_path)
+    fv.main(["--results", str(out), "--genome", str(fa), "--transcripts", str(rna),
+             "--proteins", str(pep)])
+    tx = read_tsv(out / "validation_transcripts.tsv")
+    assert [(t["transcript_id"], t["chrom"], t["status"], t["copies"]) for t in tx] == [
+        ("NM_000010", "chrA", "cds_substitution", "chrP:identical")]
+    prot = read_tsv(out / "validation_proteins.tsv")
+    assert [(p["chrom"], p["status"], p["copies"]) for p in prot] == [
+        ("chrA", "substitution", "chrP:ok")]
+    copies = read_tsv(out / "transcript_copies.tsv")
+    assert len(copies) == 1
+    c = copies[0]
+    assert (c["transcript_id"], c["copy_transcript_id"], c["copy_chrom"]) == (
+        "NM_000010", "NM_000010_1", "chrP")
+    assert (c["status"], c["genome_vs_protein"]) == ("cds_substitution", "substitution")
+    assert (c["copy_status"], c["copy_genome_vs_protein"]) == ("identical", "ok")
+    # Residues 3-6: chrA 27-38 (genome encodes E5), chrP 32-43, nothing to correct.
+    adj = {r["input_id"]: r for r in read_tsv(out / "adjusted_domains.tsv")}
+    assert (adj["D"]["status"], adj["D"]["corrected_blocks"]) == ("ok_substitutions", "27-38")
+    on_copy = read_tsv(out / "adjusted_domains_copies.tsv")
+    assert [(r["input_id"], r["chrom"], r["status"], r["corrected_blocks"])
+            for r in on_copy] == [("D", "chrP", "ok", "32-43")]
+
+
+def test_copy_on_a_contig_missing_from_the_genome(binary, tmp_path, capsys):
+    """Index with the patch, genome FASTA without it (primary assembly)."""
+    out, fa, rna, pep, _ = copies_case(binary, tmp_path)
+    primary = tmp_path / "primary.fa"
+    primary.write_text(fa.read_text().split(">chrP")[0])
+    fv.main(["--results", str(out), "--genome", str(primary), "--transcripts", str(rna),
+             "--proteins", str(pep), "--out-dir", str(tmp_path / "v")])
+    c = read_tsv(tmp_path / "v" / "transcript_copies.tsv")[0]
+    assert (c["copy_status"], c["copy_genome_vs_protein"]) == (
+        "contig_not_in_genome", "contig_not_in_genome")
+    assert "on contigs missing from the genome FASTA" in capsys.readouterr().err
+
+
+def test_no_copies_flag_and_annotation_listing(binary, tmp_path):
+    out, fa, rna, _, gtf = copies_case(binary, tmp_path)
+    fv.main(["--results", str(out), "--genome", str(fa), "--transcripts", str(rna),
+             "--no-copies", "--out-dir", str(tmp_path / "v")])
+    assert not (tmp_path / "v" / "transcript_copies.tsv").exists()
+    assert read_tsv(tmp_path / "v" / "validation_transcripts.tsv")[0]["copies"] == "NA"
+    # The index and the GTF list the same placements.
+    expected = {"NM_000010": ("chrA", "NM_000010.1"), "NM_000010_1": ("chrP", "NM_000010.1_1")}
+    assert fv.annotation_transcripts(str(gtf)) == expected
+    from_index = fv.annotation_transcripts(str(tmp_path / "t.idx"))
+    assert {k: v[0] for k, v in from_index.items()} == {k: v[0] for k, v in expected.items()}
+
+
+def test_copy_cut_by_the_end_of_its_contig_is_partial(binary, tmp_path):
+    """A copy whose contig ends inside the gene: what it covers matches the
+    mRNA, but the mRNA continues past the copy's last exon (an alt locus
+    that holds only part of the gene)."""
+    cds = "ATG" + "".join(CODONS[:9])
+    region = "C" * 10 + cds + "C" * 20 + "AAAAA"             # mRNA with a poly(A) tail
+    seq = "C" * 10 + region[:-5] + "C" * 130
+    cut = "C" * 10 + region[:45]                              # copy contig ends in the 3' UTR
+    fa = tmp_path / "genome.fa"
+    fa.write_text(f">chrA\n{seq}\n>chrP\n{cut}\n")
+    lines = []
+    for chrom, tid, exon, cdsr in (("chrA", "NM_000011.1", (11, 70), (21, 50)),
+                                   ("chrP", "NM_000011.1_1", (11, 55), (21, 50))):
+        attrs = (f'gene_id "TST"; transcript_id "{tid}"; gene_name "TST"; '
+                 'protein_id "NP_000011.1";')
+        lines += [f"{chrom}\tt\texon\t{exon[0]}\t{exon[1]}\t.\t+\t.\t{attrs}",
+                  f"{chrom}\tt\tCDS\t{cdsr[0]}\t{cdsr[1]}\t.\t+\t0\t{attrs}"]
+    gtf = tmp_path / "t.gtf"
+    gtf.write_text("\n".join(lines) + "\n")
+    out = tmp_path / "out"
+    run_mapping(binary, index(binary, gtf, tmp_path), "NP_000011.1\t2\t5\tD\n", out)
+    rna = transcript_fasta(tmp_path, region, tid="NM_000011")
+    fv.main(["--results", str(out), "--genome", str(fa), "--transcripts", str(rna)])
+    tx = read_tsv(out / "validation_transcripts.tsv")[0]
+    assert (tx["status"], tx["mrna_outside_exons_nt"]) == ("identical", "0")   # poly(A) only
+    c = read_tsv(out / "transcript_copies.tsv")[0]
+    assert (c["copy_status"], c["copy_mrna_outside_exons_nt"]) == ("partial", "15")
+    assert tx["copies"] == "chrP:partial"
+
+
+def test_correction_the_protein_does_not_confirm_is_unverified(binary, tmp_path):
+    """The coordinates move through the alignment, but the genome at the new
+    place does not encode the protein (here the protein disagrees on every
+    residue of the domain): corrected_unverified, orange in the BED."""
+    idx, fa, rna = insertion_case(binary, tmp_path)
+    out = tmp_path / "out"
+    run_mapping(binary, idx, "ENSPT\t2\t5\tD_UP\nENSPT\t9\t14\tD_DOWN\n", out)
+    protein = fv.translate("ATG" + "".join(CODONS[:14]))
+    pep = protein_fasta(tmp_path, protein[:8] + "WWWWWW" + protein[14:])
+    _, adj = run_tx(out, fa, rna, "--proteins", pep)
+    assert (adj["D_DOWN"]["status"], adj["D_DOWN"]["corrected_vs_protein"]) == (
+        "corrected_unverified", "frameshift")
+    assert adj["D_UP"]["status"] == "ok"
+    bed = {f[3]: f[8] for f in (line.split("\t") for line in
+                                (out / "adjusted_domains.bed").read_text().splitlines())}
+    assert bed["D_DOWN"] == "230,145,56"
+    # Not moved, but the protein disagrees there too: unverified.
+    pep = protein_fasta(tmp_path, protein[:1] + "WWWW" + protein[5:])
+    _, adj = run_tx(out, fa, rna, "--proteins", pep)
+    assert (adj["D_UP"]["status"], adj["D_UP"]["corrected_vs_protein"]) == (
+        "unverified", "frameshift")
+    assert adj["D_DOWN"]["status"] == "corrected"
+
+
+def test_copy_group():
+    assert fv.copy_group("NM_000010.1_1") == fv.copy_group("NM_000010.1") == "NM_000010"
+    assert fv.copy_group("ENST00000381192.10_PAR_Y") == "ENST00000381192"
+    assert fv.copy_group("ENST00000381192.10") == "ENST00000381192"
+    assert fv.copy_group("XM_000001.3") == "XM_000001"
+
+
+def test_minus1_frameshift_base_is_in_the_exon_once(tmp_path):
+    """PEG10-like -1 ribosomal frameshift: CDS pieces 6-15 and 15-31 share
+    the slippery A (GGGAAAC, genome 15). The mRNA matches the genome exactly
+    (NCBI: 267= ... 10S). Taking the A from both pieces would give a false
+    1-nt deletion, and the correction a frameshift."""
+    S = "CCCCC" + "ATGGCTGGGAAACTCCCCGGCTAAGG" + "CCCCC"     # 36 nt, slippery A = 15
+    fa = tmp_path / "genome.fa"
+    fa.write_text(f">chrF\n{S}\n")
+    q = fv.Query("D", "NP_1", "NM_1", "TST", "chrF", "+", 2, 6, 0,
+                 rows=[fv.CdsRow(6, 15, 1, 10, True, 9, 15),
+                       fv.CdsRow(15, 31, 11, 27, True, 15, 23)],
+                 exons=[(1, 5, "five_prime_UTR"), (6, 15, "CDS"), (15, 31, "CDS"),
+                        (32, 36, "three_prime_UTR")])
+    genome = fv.Genome(str(fa))
+    T = S + "A" * 10                                           # poly(A) tail
+    tx = fv.align_transcript(q, genome, "chrF", T, True)
+    assert tx.events == []
+    aln = fv.Alignment("chrF", 1, 36, False, [("=", 36), ("S", 10)], 46)
+    tx = fv.align_transcript(q, genome, "chrF", T, True, aln)
+    assert (tx.source, tx.events) == ("file", [])
+    assert fv.adjust_domain(q, tx, T, "chrF")["status"] == "ok"

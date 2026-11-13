@@ -135,7 +135,25 @@ Full reference: [Building an index](https://github.com/SotoLF/fastCDS/wiki/Index
 
 ## Checking a run against sequence
 
-fastCDS places residues using only the annotation. That is exact when the domain coordinates come from the same annotation's proteins (Ensembl/GENCODE ENSPs of the same release), because those proteins are translated from the reference genome. With other sources (RefSeq, whose transcripts follow the mRNA, or UniProt) the reference genome can disagree with the protein. `fastCDS validate` checks a finished run (any `--output`) against the genome plus the sequences you have:
+fastCDS places residues using only the annotation. That is exact when the domain coordinates come from the same annotation's proteins (Ensembl/GENCODE ENSPs of the same release), because those proteins are translated from the reference genome. With other sources (RefSeq, whose transcripts follow the mRNA, or UniProt) the reference genome can disagree with the protein. `fastCDS validate` checks a finished run (any `--output`) against the genome plus the sequences you have.
+
+Which inputs do what:
+
+```
+fastCDS validate --results RUN --genome genome.fa             (always)
+├── + --proteins ................. detect: does the genome at map's coordinates encode the protein?
+├── + --transcripts .............. detect and correct: align each mRNA to its exons
+│   └── + --alignments ........... use NCBI's alignment (validate's own when a record does not fit)
+├── + --alignments only .......... NCBI's alignment, mRNA sequences read from the BAM
+├── proteins + transcripts/BAM ... verify each correction: corrected / corrected_unverified
+└── annotation known (--index) ... also check copies on patches, alternate loci and PAR
+```
+
+| Annotation | Inputs |
+|---|---|
+| Ensembl / GENCODE | genome + proteins |
+| RefSeq | genome + proteins + transcripts (+ NCBI BAMs for NCBI-identical coordinates) |
+| UniProt | genome + proteins, with `--id-map` |
 
 ```bash
 # proteins: detect and report
@@ -146,14 +164,25 @@ fastCDS validate --results results/ --genome GRCh38.fa --transcripts rna.fna.gz
 
 # both: also check that each protein matches its transcript's translation
 fastCDS validate --results results/ --genome GRCh38.fa --proteins protein.faa.gz --transcripts rna.fna.gz
+
+# RefSeq: use NCBI's own transcript-genome alignments instead of validate's
+fastCDS validate --results results/ --genome GRCh38.fa --transcripts rna.fna.gz \
+    --alignments GCF_000001405.40_GRCh38.p14_knownrefseq_alns.bam GCF_000001405.40_GRCh38.p14_modelrefseq_alns.bam
 ```
 
 | Input | Tables | What they say |
 |---|---|---|
 | `--proteins` | `validation_proteins.tsv`, `validation_domains.tsv` | translation of the reported bases vs the protein: `ok`, `substitution` (`R175W` = reference residue, position, genome residue), `frameshift`, `indel` (`diff_window_*` brackets it) |
-| `--transcripts` | `validation_transcripts.tsv`, `transcript_differences.tsv`, `adjusted_domains.tsv`, `adjusted_domains.bed` | each mRNA aligned to its exons: every nucleotide difference placed on the genome (position, + strand genome and mRNA alleles, CDS/UTR, residue), and each domain's genomic blocks recomputed through the alignment (`ok`, `ok_substitutions`, `corrected`), with residues the genome encodes differently. With `--proteins` too, `corrected_vs_protein` checks the corrected coordinates against the protein |
+| `--transcripts` | `validation_transcripts.tsv`, `transcript_differences.tsv`, `adjusted_domains.tsv`, `adjusted_domains.bed` | each mRNA aligned to its exons: every nucleotide difference placed on the genome (position, + strand genome and mRNA alleles, CDS/UTR, residue), and each domain's genomic blocks recomputed through the alignment (`ok`, `ok_substitutions`, `corrected`), with residues the genome encodes differently. With `--proteins` too, `corrected_vs_protein` translates the genome at the corrected coordinates and compares it with the protein: a correction is `corrected` (red in the BED) when the genome encodes the protein except for residues it lacks and at most 10 isolated substitutions, and `corrected_unverified` (orange) otherwise, to be checked before use; a domain whose coordinates did not move but where the genome does not encode the protein is `unverified` (orange) |
+| either, with the annotation known | `transcript_copies.tsv`, `adjusted_domains_copies.tsv`, column `copies` | the same checks on every other placement of the run's transcripts (see below) |
 
-The original outputs are never modified; corrected coordinates go to the `adjusted_*` files. Indels inside a repeat are placed at the 3'-most position (HGVS) and flagged `ambiguous_repeat`. Alternative start codons, selenocysteine and `X` residues are tolerated and noted.
+The original outputs are never modified; corrected coordinates go to the `adjusted_*` files. Alternative start codons, selenocysteine and `X` residues are tolerated and noted.
+
+**Copies on other contigs.** RefSeq places some transcripts on more than one contig: PAR genes on chrX and chrY, genes on alternate loci, and genes whose region the GRC corrected in a fix patch (SHANK3 is on chr22 and on `NW_015148969.2`; NCBI names the copies `NM_x.2_1`, `NM_x.2_2`, ...). A query by protein id is mapped to the first placement, the one on the primary chromosome. When validate knows the annotation of the run (`--index` / `--gtf`, or the one recorded in `run_metadata.json`), it lists the other placements of each transcript of the run, maps the same queries onto them and checks them like the run's own: `copies` in `validation_transcripts.tsv` / `validation_proteins.tsv` gives `contig:status` per copy, `transcript_copies.tsv` puts the run's placement next to each copy, and `adjusted_domains_copies.tsv` has the domain coordinates on each copy. A transcript that differs from chr22 but matches the patch shows `cds_indel` with `copies` = `NW_015148969.2:identical`. A copy on a contig missing from the genome FASTA (a primary-assembly FASTA with an annotation that has patches) is reported as `contig_not_in_genome`. Copies are linked by accession (RefSeq `_1`, `_2` suffixes, GENCODE `_PAR_Y`); Ensembl gives patch and alternate-locus transcripts their own ids, so those are not linked. `--no-copies` skips the check.
+
+How a transcript is aligned to its exons: identical stretches are extended as far as they go; where the sequences stop agreeing, the next 20 bases they share again anchor the alignment, and the stretch in between is aligned with affine gap costs (match +1, mismatch -3, gap open -10, gap extend -1; `--align-scoring`; chosen against NCBI's own alignments of the RefSeq transcripts, and among equally good alignments gaps go 3', as in NCBI's). A block of unrelated bases is therefore described by the insertion, deletion and substitutions that explain it, as NCBI does (SHANK3 exon 12 on GRCh38: 39 mRNA-only bases, 1 substitution, 2 genome-only bases), not paired off base by base. A lone indel inside a repeat is placed at its 3'-most position (HGVS) and flagged `ambiguous_repeat`; `equivalent_start` / `equivalent_end` in `transcript_differences.tsv` span every placement that gives the same sequences, so a placement chosen by another aligner can be recognised as the same event.
+
+`--alignments` takes precomputed transcript-genome alignments (BAM, SAM or gzipped SAM; no index or samtools needed) and uses them instead of validate's own. NCBI publishes the alignments behind each RefSeq annotation release, for every placement including patches and alternate loci, in `RefSeq_transcripts_alignments/` of the release directory (for human GRCh38.p14: `https://ftp.ncbi.nlm.nih.gov/genomes/all/annotation_releases/9606/<release>/RefSeq_transcripts_alignments/`, `*_knownrefseq_alns.bam` for NM_/NR_ and `*_modelrefseq_alns.bam` for XM_/XR_); use the release of your GTF and `rna.fna`. Any spliced aligner's output works too (for example `minimap2 -ax splice --eqx`). For each transcript validate takes the record on the run's contig that overlaps the annotated exons; it falls back to its own alignment, and says why in `alignment_source` (`internal:not_in_file`, `other_contig`, `sequence_differs`, `exon_mismatch`, ...), when there is no record, when the record's sequence is not the `--transcripts` sequence (another version), or when the record aligns bases outside the annotated exons. Without `--transcripts`, the mRNA sequences are read from the records. RefSeq patch and PAR copies (`NM_x.2_1`) are matched to the sequence and alignments of `NM_x.2`.
 
 For `--transcripts`, use the real mRNA sequences (RefSeq `rna.fna`, MANE `refseq_rna.fna`). `*_rna_from_genomic.fna` and Ensembl `cdna.all` are derived from the genome and will always agree with it. Runs made with `--output isoform` or `all` align whole transcripts (UTRs included); with `--output coding` only the CDS is aligned; with `introns`, `span` or `bed12`, pass `--index` and the structure is regenerated.
 
