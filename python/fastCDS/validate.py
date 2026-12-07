@@ -1075,13 +1075,17 @@ def _resync(G: str, T: str, gi: int, tj: int) -> tuple[int, int] | None:
     return best
 
 
-def _window_ops(gs: str, ts: str, scoring=SCORING) -> str:
+def _window_ops(gs: str, ts: str, scoring=SCORING, t_end_free: bool = False) -> str:
     """Global alignment of a genome stretch and a transcript stretch with
     affine gap costs (Gotoh). One letter per column: M (aligned, the bases
     may differ), D (genome only), I (transcript only). Among equally good
     alignments, gaps go as far 3' as possible (the traceback, which runs
     from the 3' end, takes a gap whenever it ties): a mismatch next to an
-    indel then comes before it, as in NCBI's alignments and HGVS."""
+    indel then comes before it, as in NCBI's alignments and HGVS.
+
+    t_end_free: the transcript's end is free, so the alignment covers all of
+    gs and the start of ts, up to the end column that scores best (the
+    first one on ties); the rest of ts is left out of the ops."""
     match, mismatch, gopen, gext = scoring
     n, m = len(gs), len(ts)
     W = m + 1
@@ -1128,6 +1132,8 @@ def _window_ops(gs: str, ts: str, scoring=SCORING) -> str:
                 I[j], tb_i[row + j] = c, 1
             else:
                 I[j], tb_i[row + j] = b, 0
+    if t_end_free:
+        m = max(range(W), key=lambda j: max(M[j], D[j], I[j]))   # first best column
     end = (M[m], D[m], I[m])
     state = 1 if end[1] >= end[0] and end[1] >= end[2] else (2 if end[2] >= end[0] else 0)
     ops = []
@@ -1148,6 +1154,49 @@ def _window_ops(gs: str, ts: str, scoring=SCORING) -> str:
             state = tb_i[k]
             j -= 1
     return "".join(reversed(ops))
+
+
+def _ops_score(ops: str, gs: str, ts: str, scoring=SCORING) -> int:
+    """Score of the alignment ops of gs against the start of ts."""
+    match, mismatch, gopen, gext = scoring
+    score, i, j, prev = 0, 0, 0, ""
+    for op in ops:
+        if op == "M":
+            score += match if gs[i] == ts[j] else mismatch
+            i += 1
+            j += 1
+        else:
+            score += gext + (gopen if op != prev else 0)
+            i += op == "D"
+            j += op == "I"
+        prev = op
+    return score
+
+
+def _extend_tail(G: str, T: str, gi: int, tj: int, scoring,
+                 blocks: list[tuple[int, int, int]], events: list[Event]) -> None:
+    """The alignment stopped at G[gi] / T[tj] with no ANCHOR bases left in
+    common (a difference near the 3' end of G). The rest of G is aligned with
+    the start of the rest of T (_window_ops, the end of T free) and kept only
+    if that scores above 0, the score of leaving both unaligned: substitutions
+    and indels then explain the bases they can, and bases nothing supports
+    stay unaligned (unplaced, cds_unaligned_nt). Genome-only bases at the end
+    of G are not evidence of a deletion: they stay unaligned too.
+
+    Only the start of the rest of T can take part in an alignment that scores
+    above 0: each aligned column scores at most `match` and each inserted
+    base costs at least -`gap extend`, so with g genome bases fewer than
+    g * match / -gap_extend transcript bases can be inserted."""
+    match, _, _, gext = scoring
+    gs = G[gi:]
+    reach = len(gs) + int(len(gs) * match // -gext) if gext < 0 else len(T) - tj
+    ts = T[tj:tj + reach]
+    if len(gs) * len(ts) > MAX_DP_CELLS:
+        return
+    ops = _window_ops(gs, ts, scoring, t_end_free=True)
+    if _ops_score(ops, gs, ts, scoring) <= 0:
+        return
+    _apply_ops(ops.rstrip("D"), gi, tj, G, T, blocks, events)
 
 
 def _apply_ops(ops: str, gi: int, tj: int, G: str, T: str,
@@ -1256,7 +1305,11 @@ def align(G: str, T: str, gi: int = 0, tj: int = 0, scoring=None
     scores better than keeping the run: an unaligned mRNA end is free,
     so the k matches of the run must outweigh the gap they avoid (k * match <
     -(gap open + n * gap extend)). Otherwise (a substitution or an indel near
-    the start, genome-only bases, a repeat) the run is kept, as before."""
+    the start, genome-only bases, a repeat) the run is kept, as before.
+
+    The 3' end likewise: when the sequences share no ANCHOR bases after a
+    difference (one near the end of G, or a divergent tail), _extend_tail
+    aligns the rest of G if that scores above 0."""
     scoring = scoring or SCORING
     blocks: list[tuple[int, int, int]] = []
     events: list[Event] = []
@@ -1281,6 +1334,7 @@ def align(G: str, T: str, gi: int = 0, tj: int = 0, scoring=None
             break
         step = _resync(G, T, gi, tj)
         if step is None:
+            _extend_tail(G, T, gi, tj, scoring, blocks, events)
             break
         a, b = step
         if a and b and a * b <= MAX_DP_CELLS:
@@ -1569,7 +1623,8 @@ class TxAlignment:
     stop_ok: bool = False
     # Annotated coding bases with no mRNA base and no event that explains it
     # (not a genome-only base): the alignment stops before them (a BAM record
-    # ending inside the CDS, validate's own alignment failing to re-anchor).
+    # ending inside the CDS, validate's own alignment failing to re-anchor or
+    # to align the rest with a score above 0).
     # They are left unplaced in cds_bases. None: not assessed (no alignment).
     cds_unaligned_nt: int | None = None
 
@@ -3032,8 +3087,9 @@ def main(argv: list[str] | None = None) -> int:
                "renumbered), bam_unaligned "
                "(bases the --alignments record leaves unplaced, including coding bases "
                "past the end of the record), internal_unaligned (bases validate's own "
-               "alignment leaves unplaced, including coding bases after the point where "
-               "it cannot re-anchor; no event explains them, so they get no coordinate "
+               "alignment leaves unplaced, including coding bases after a difference it "
+               "can neither re-anchor after nor align to the end with a score above 0; "
+               "no event explains them, so they get no coordinate "
                "and their residues are in unresolved_aa_positions), no_transcript (the "
                "transcript is not in --transcripts / --alignments), "
                "contig_not_in_genome (its contig is not in --genome), unknown; for the "
