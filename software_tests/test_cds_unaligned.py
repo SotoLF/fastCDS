@@ -87,14 +87,14 @@ def test_genome_only_bases_are_not_unplaced(binary, tmp_path):
 
 
 def test_cds_unaligned_copy_does_not_match():
-    """A copy whose CDS is not wholly aligned is neither counted as matching
-    nor reported as matching by report_copies; matching_cds also keeps its own
-    coverage check."""
+    """A copy whose CDS is not wholly aligned (cds_unaligned) is neither
+    counted as matching nor reported as matching by report_copies. v14/06:
+    the status carries the coverage (identical / utr_only need the whole
+    reference CDS compared), so an identical copy counts."""
     res = fv.CopyChecks({"T1": [("T1_1", "chrP", "+"), ("T1_2", "chrQ", "+")]})
     row = lambda st: {"genome_vs_mrna": st, "mrna_outside_exons_nt": 0}
     res.transcript = {"T1_1": row("cds_unaligned"), "T1_2": row("identical")}
-    res.cds_aligned = {"T1_1": False, "T1_2": False}
-    assert fv.copy_counts(res, "transcript") == {"T1": (2, 0, 0)}
+    assert fv.copy_counts(res, "transcript") == {"T1": (2, 1, 0)}
 
 
 def test_cds_unaligned_nt_zero_and_na(binary, tmp_path):

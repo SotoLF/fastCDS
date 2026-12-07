@@ -721,7 +721,9 @@ def test_no_copies_flag_and_annotation_listing(binary, tmp_path):
 def test_copy_cut_by_the_end_of_its_contig_is_partial(binary, tmp_path):
     """A copy whose contig ends inside the gene: what it covers matches the
     mRNA, but the mRNA continues past the copy's last exon (an alt locus
-    that holds only part of the gene)."""
+    that holds only part of the gene). v14/06: no protein frame and no
+    annotated stop before the cut, so the end may be coding: cds_unaligned
+    (the `partial` copy status is gone)."""
     cds = "ATG" + "".join(CODONS[:9])
     region = "C" * 10 + cds + "C" * 20 + "AAAAA"             # mRNA with a poly(A) tail
     seq = "C" * 10 + region[:-5] + "C" * 130
@@ -744,8 +746,8 @@ def test_copy_cut_by_the_end_of_its_contig_is_partial(binary, tmp_path):
     tx = read_tsv(out / "validation_transcripts.tsv")[0]
     assert (tx["genome_vs_mrna"], tx["mrna_outside_exons_nt"]) == ("identical", "0")   # poly(A) only
     c = read_tsv(out / "transcript_copies.tsv")[0]
-    assert (c["copy_genome_vs_mrna"], c["copy_mrna_outside_exons_nt"]) == ("partial", "15")
-    assert (tx["n_copies"], tx["n_copies_matching_cds"], tx["n_copies_unchecked"]) == ("1", "0", "0")       # partial: neither matching nor unchecked
+    assert (c["copy_genome_vs_mrna"], c["copy_mrna_outside_exons_nt"]) == ("cds_unaligned", "15")
+    assert (tx["n_copies"], tx["n_copies_matching_cds"], tx["n_copies_unchecked"]) == ("1", "0", "0")       # neither matching nor unchecked
 
 
 def test_substitutions_against_the_protein_keep_the_coordinate_colour(binary, tmp_path):
@@ -839,16 +841,15 @@ def test_validate_table_layout(binary, tmp_path):
 
 def test_copy_counts_zero_and_cds_coverage():
     """copy_counts: a run transcript without copies gives (0, 0, 0); an
-    identical / utr_only copy counts as matching the CDS only when every coding
-    base is aligned."""
+    identical / utr_only copy counts as matching the CDS, a cds_unaligned one
+    (CDS not compared whole) does not (v14/06: no separate cds_aligned)."""
     res = fv.CopyChecks({"T1": [("T1_1", "chrP", "+"), ("T1_2", "chrQ", "+"),
                                 ("T1_3", "chrR", "+")]})
     row = lambda st: {"genome_vs_mrna": st, "mrna_outside_exons_nt": 0}
-    res.transcript = {"T1_1": row("identical"), "T1_2": row("utr_only"), "T1_3": row("unalignable")}
-    res.cds_aligned = {"T1_1": True, "T1_2": False, "T1_3": False}
+    res.transcript = {"T1_1": row("identical"), "T1_2": row("cds_unaligned"), "T1_3": row("unalignable")}
     res.protein = {"T1_1": "ok", "T1_2": "ok"}
     tx = fv.copy_counts(res, "transcript")
-    assert tx == {"T1": (3, 1, 1)}                 # T1_2: CDS not fully aligned
+    assert tx == {"T1": (3, 1, 1)}                 # T1_2: CDS not compared whole
     assert fv.copy_counts(res, "protein") == {"T1": (3, 2, 1)}   # T1_3: not_mapped
     assert fv._counts(tx, "T2") == (0, 0, 0) and fv._counts(None, "T1") == ("NA", "NA", "NA")
 

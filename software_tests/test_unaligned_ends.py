@@ -52,11 +52,13 @@ def _tx(t):
 def test_unaligned_ends_are_not_insertions(binary, tmp_path, cigar, source):
     """The annotation starts at the CDS (no 5' UTR: PECAM1's partial chr17
     model) and the mRNA has 30 extra bases before it and 20 after: no
-    difference (before: a CDS insertion with a negative residue, 5' only)."""
+    difference (before: a CDS insertion with a negative residue, 5' only).
+    v14/06: the protein's frame shows the whole CDS compared, but not the
+    whole mRNA: utr_only (identical needs mrna_outside_exons_nt 0)."""
     tx, d, diffs = run(binary, tmp_path, [(20, 94)], [(20, 94)],
                        lambda g: EXTRA5 + g[19:94] + EXTRA3, cigar)
     assert diffs == []
-    assert _tx(tx) == (source, "identical", "0", "0", "0", "50")
+    assert _tx(tx) == (source, "utr_only", "0", "0", "0", "50")
     assert (d["coordinate_status"], d["corrected_blocks"]) == ("unchanged", "26-37")
 
 
@@ -82,14 +84,15 @@ def test_insertion_before_the_cds_is_utr(binary, tmp_path):
 
 def test_insertion_reaching_a_partial_first_codon_is_cds(binary, tmp_path):
     """CDS with frame 2 (1 base of codon 1 missing): a 3-nt insertion right
-    before the first coding base supplies that base, so it reaches the CDS:
-    CDS, residue 1 (never below 1)."""
+    before the first coding base supplies that base, so it reaches the CDS.
+    v14/05: one event, 5'UTR+CDS, residue 1, and only the supplied base is
+    coding (cds_transcript_only_nt 1)."""
     cds = "GA" + "".join(tv.CODONS[:19])                         # 2 + 57 nt
     tx, d, diffs = run(binary, tmp_path, [(10, 78)], [(20, 78)],
                        lambda g: g[9:19] + "TTT" + g[19:78], "10=3I59=",
                        cds_seq=cds, phase=2, protein=False)
-    assert diffs == [("CDS", "transcript_insertion", "11", "1", 3)]
-    assert _tx(tx)[:3] == ("file", "cds_indel", "1")
+    assert diffs == [("5'UTR+CDS", "transcript_insertion", "11", "1", 3)]
+    assert _tx(tx)[:4] == ("file", "cds_indel", "1", "1")
 
 
 def test_event_in_cds_rule():
