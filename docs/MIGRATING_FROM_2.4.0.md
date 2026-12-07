@@ -1,10 +1,10 @@
 # Migrating from fastCDS 2.4.0
 
-What changes for a pipeline written against fastCDS 2.4.0 (GitHub `1ea540e`; PyPI still has 2.3.0). Coordinates of accepted queries do not change: for the same index and queries, the BED files and the genomic coordinates of every feature row are identical to 2.4.0, apart from the programmed -1 frameshift case below. What changes is the layout of the tables, some values, the index format and how invalid input is reported.
+What changes in fastCDS 2.5.0 for a pipeline written against fastCDS 2.4.0 (GitHub `1ea540e`; never on PyPI, where the previous release is 2.3.0: the 2.5.0 release notes list what 2.4.0 had already changed from 2.3.0). Coordinates of accepted queries do not change: for the same index and queries, the BED files and the genomic coordinates of every feature row are identical to 2.4.0, apart from the programmed -1 frameshift case below. What changes is the layout of the tables, some values, the index format and how invalid input is reported.
 
 ## Index
 
-- **Format v5.** Indexes now also store RefSeq's `partial "true"` and which `start_codon` / `stop_codon` lines each transcript has, so `cds_incomplete` can report RefSeq models (see below). **fastCDS 2.4.0 refuses a v5 index** with a "Rebuild" message. The new code still reads v4 indexes (2.4.0's, and the published Zenodo ones), but on a v4 RefSeq index `cds_incomplete` is `NA` except where the first-CDS frame shows a missing 5' end. Rebuild with `fastCDS index` to get the full result (about the same time as before, +1 byte).
+- **Format v5.** Indexes now also store RefSeq's `partial "true"` and which `start_codon` / `stop_codon` lines each transcript has, so `cds_incomplete` can report RefSeq models (see below). **fastCDS 2.4.0 refuses a v5 index** with a "Rebuild" message. The new code still reads v4 indexes (2.4.0's) and v3 ones (earlier releases and the first Zenodo deposit), with fewer `cds_incomplete` values: on a v4 RefSeq index it is `NA` except where the first-CDS frame shows a missing 5' end, and a v3 index has no `cds_*_NF` tags either. The 2.5.0 Zenodo indexes (`fastCDS fetch`) are v5. Rebuild with `fastCDS index` to get the full result (about the same time as before, +1 byte).
 - **MANE / canonical tags** are read per annotation vocabulary: RefSeq's `tag "MANE Select"` counts, and `is_ensembl_canonical` is `NA` (not `false`) in an annotation that never uses `Ensembl_canonical` (RefSeq). Indexes built by 2.4.0 still load with 2.4.0's rule; rebuild to get these flags.
 
 ## `map`

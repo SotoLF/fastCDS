@@ -63,7 +63,9 @@ Issues        = "https://github.com/SotoLF/fastCDS/issues"
 [tool.scikit-build]
 minimum-version = "0.8"
 wheel.packages = ["python/fastCDS"]
-sdist.include = ["src", "include", "CMakeLists.txt", "VERSION"]
+# Anchored to the top: an unanchored "src" would also pull in a local
+# build/CMakeFiles/.../src/*.o into an sdist built from a working copy.
+sdist.include = ["/src", "/include", "/CMakeLists.txt", "/VERSION"]
 cmake.version = ">=3.16"
 cmake.build-type = "Release"
 # Single source of the version: the VERSION file (CMake reads it too).

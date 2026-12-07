@@ -48,4 +48,4 @@ def test_pyproject_reads_version_file():
     assert re.search(r'^dynamic\s*=\s*\["version"\]', top, re.M)
     assert not re.search(r'^version\s*=', top, re.M)
     assert 'metadata.version.input = "VERSION"' in top
-    assert re.search(r'^sdist\.include = \[.*"VERSION"', top, re.M)
+    assert re.search(r'^sdist\.include = \[.*"/?VERSION"', top, re.M)

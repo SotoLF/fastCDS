@@ -180,6 +180,8 @@ This is the table you feed to a renderer; see [[Plotting]] for turning it into a
 
 `all` additionally writes `run_metadata.json`. The `--bed12` flag adds `domain_blocks.bed` to any of the first four modes. With `all`, `domain_cds_segments.tsv` and `domain_introns.tsv` repeat the CDS and intron rows of `isoform_structure.tsv` (same rows, same order: about half of the output); this keeps each mode's files the same whatever the mode, and for large runs `--output isoform` (or `coding`) writes them once. Regardless of mode, `domain_mapping_summary.tsv` is always written and `unmapped_domains.tsv` is written on any failure.
 
+`--verbose` prints the thread count (builds with OpenMP) and, at the end, the proteins in the index and the queries processed, mapped and unmapped to stderr; it does not change any output file.
+
 ### Coordinate conventions
 
 | Output | System |
@@ -323,11 +325,11 @@ How each value is decided (the vocabulary is judged for the whole GTF: a missing
 
 When a model lacks an end **and** has an internal gap, the end wins (`start` / `end` / `both`). `internal` does not change the coordinates, `gtf_protein_length_aa`, `map_completeness` or refusals: like the other values, it describes the annotation.
 
-`partial`, `start_codon` and `stop_codon` are stored from index format v5 on. A v4 index (fastCDS 2.4.0, including the published indexes) still loads: GENCODE results are unchanged; a RefSeq or generic one reports `start` from the frame and `NA` otherwise (instead of `no`). Rebuild it to get `end` / `both` / `internal` for RefSeq.
+`partial`, `start_codon` and `stop_codon` are stored from index format v5 on. A v4 index (written by fastCDS 2.4.0) still loads: GENCODE results are unchanged; a RefSeq or generic one reports `start` from the frame and `NA` otherwise (instead of `no`). Rebuild it to get `end` / `both` / `internal` for RefSeq.
 
 Any other CDS that does not end on a codon boundary is mapped but flagged: `cds_length_mismatch = true` and `cds_nt_remainder` (`1`/`2`), independently of `map_completeness`. This catches selenoproteins (internal `TGA` re-coded as Sec, plus a C-terminal extension) and stop-codon readthrough.
 
-The tags are stored from index format v4 on. An older (v3) index still loads: the frame is known, so 5'-incomplete models are numbered correctly, but `cds_end_NF` is not, so 3'-incomplete models are still flagged as mismatches. Rebuild the index to get the tags.
+The tags are stored from index format v4 on. An older (v3) index, such as those of the first Zenodo deposit, still loads: the frame is known, so 5'-incomplete models are numbered correctly, but `cds_end_NF` is not, so 3'-incomplete models are still flagged as mismatches. Rebuild the index to get the tags.
 
 ### Short introns, split exons and programmed frameshifts
 
@@ -336,7 +338,7 @@ The tags are stored from index format v4 on. An older (v3) index still loads: th
 - **A transcript/genome indel.** NCBI RefSeq models follow the mRNA: where the mRNA lacks a few bases of the reference genome, the GTF splits the exon around them (POLR2A `NM_000937.5`: 2 nt). GENCODE does the same where the reference has an error.
 - **A real short intron.** XBP1 `NM_001079539` has a 26-nt unconventional intron.
 
-NCBI's alignments tell them apart (`D` or an insertion next to it, against `N`), and so does `fastCDS validate --transcripts` / `--alignments`: it aligns the mRNA to the exons together with the spaces under 30 nt, so an indel shows up as a transcript difference. Without a usable `--alignments` record a real 26-nt intron shows up as a 26-nt deletion; with one, a space the record skips exactly with an `N` is an intron (XBP1 then comes out `identical`), and one it covers with a `D` stays a deletion (POLR2A). Without a record, a genome-only stretch of the same length near the space goes onto it when the mRNA aligns there no worse than where the alignment put it.
+NCBI's alignments tell them apart (`D` or an insertion next to it, against `N`), and so does `fastCDS validate --transcripts` / `--alignments`: it aligns the mRNA to the exons together with the spaces under 30 nt, so an indel shows up as a transcript difference. Without a usable `--alignments` record a real 26-nt intron shows up as a 26-nt deletion; with one, a space the record skips exactly with an `N` is an intron (XBP1 then comes out `identical`; only when the whole transcript is aligned through the record, `alignment_source` `file` and `aligned_on` `exons`, otherwise the 30-nt rule applies), and one it covers with a `D` stays a deletion (POLR2A). Without a record, a genome-only stretch of the same length near the space goes onto it when the mRNA aligns there no worse than where the alignment put it.
 
 **Programmed ribosomal frameshifts** are modelled differently by the two annotations. RefSeq writes two `CDS` lines in one `exon` line: OAZ1-3 skip 1 nt (+1), PEG10 reads 1 nt twice (the two CDS lines overlap by 1 nt; -1). GENCODE splits the exon instead (OAZ1 leaves 1 nt, PEG10 2 nt between two exon lines), which `map` reports as introns. At the PEG10 -1 frameshift the shared base belongs to both CDS lines: `mapped_length_nt` counts it twice (CDS coordinates), `domain_blocks.bed` merges the overlapping blocks, and `validate` reads that base twice, as the ribosome does.
 
@@ -376,7 +378,7 @@ fastCDS validate --results results/ --genome GRCh38.fa --proteins protein.faa.gz
 fastCDS validate --results results/ --genome GRCh38.fa --transcripts rna.fna.gz        # report and correct
 ```
 
-`--proteins` translates the bases `map` reported and compares them with the source proteins. `--transcripts` aligns each mRNA to its exons, lists every genome/mRNA difference (`validation_differences.tsv`) and corrects the domain coordinates. The results go to two tables: `validation_summary.tsv`, one row per query with a range (`map`'s coordinates, the protein check at them, `map_*`, and the corrected coordinates; `validation_summary.bed` draws them), and `validation_transcripts.tsv`, one row per placed transcript (its protein and its mRNA). Every column is always there, `NA` when the input that gives it was not passed. The run's own files are not modified; the `map` runs validate makes itself go to `validate_work/`. Options and table columns are in the [README](https://github.com/SotoLF/fastCDS#checking-a-run-against-sequence) and `fastCDS validate --help`.
+`--proteins` translates the bases `map` reported and compares them with the source proteins. `--transcripts` aligns each mRNA to its exons, lists every genome/mRNA difference (`validation_differences.tsv`) and corrects the domain coordinates. The results go to two tables: `validation_summary.tsv`, one row per query with a range (`map`'s coordinates, the protein check at them, `map_*`, and the corrected coordinates; `validation_summary.bed` draws them), and `validation_transcripts.tsv`, one row per placed transcript (its protein and its mRNA). Every column is always there, `NA` when the input that gives it was not passed. The run's own files are not modified; the `map` runs validate makes itself go to `validate_work/`. Options are in the [README](https://github.com/SotoLF/fastCDS#checking-a-run-against-sequence) and `fastCDS validate --help`; every table column is listed in [docs/VALIDATE_TABLES.md](https://github.com/SotoLF/fastCDS/blob/main/docs/VALIDATE_TABLES.md).
 
 For RefSeq, NCBI's own transcript-genome alignments can replace validate's: pass the BAMs of the annotation release (`RefSeq_transcripts_alignments/*_knownrefseq_alns.bam` and `*_modelrefseq_alns.bam`) with `--alignments`. Any spliced BAM/SAM works (`minimap2 -ax splice --eqx`). Transcripts without a usable record are aligned by validate, and `alignment_source` in `validation_transcripts.tsv` says which alignment was used.
 

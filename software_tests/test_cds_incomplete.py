@@ -181,7 +181,7 @@ def test_refseq_partial_without_codon_lines(binary, tmp_path):
 
 @pytest.mark.parametrize("style", list(STYLES))
 def test_old_index_versions(binary, tmp_path, style):
-    """v4 (fastCDS 2.4.0, also the published Zenodo indexes): NF tags as
+    """v4 (fastCDS 2.4.0; the first Zenodo deposit is v3): NF tags as
     before when the index shows them; otherwise NA unless the phase shows a
     missing start. v3: no NF bits either."""
     cases = STYLES[style]
