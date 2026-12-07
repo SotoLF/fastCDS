@@ -1481,6 +1481,12 @@ class TxAlignment:
     # numbering_ok False: 0-based mRNA index of residue 1 of the source protein
     # when the whole protein is encoded at exactly one position (else None).
     protein_start: int | None = None
+    # 0-based mRNA index where the mRNA encodes the whole source protein, as
+    # check_numbering found it (the annotated start when numbering_ok is True,
+    # else the first position _protein_starts finds); None: the mRNA does not
+    # encode it whole in one frame, or it was not checked. mrna_vs_protein
+    # translates the mRNA there.
+    protein_encoded_at: int | None = None
     # Per mRNA base, (genomic coordinate or -1, genome-side base or '-'): set
     # only to renumber a shifted CDS through an --alignments record.
     t2g: list[tuple[int, str]] | None = None
@@ -2009,6 +2015,7 @@ def check_numbering(q: Query, tx: TxAlignment, T: str, ref: str | None,
     e = tx.cds_t - _lead(q.cds_start_phase)
     if e >= 0 and _protein_matches(translate(T[e:e + 3 * len(ref)], table), ref):
         tx.numbering_ok = True
+        tx.protein_encoded_at = e
         return
     # Wrong only when the mRNA demonstrably encodes the whole protein elsewhere;
     # if it encodes it nowhere (mRNA differences, programmed frameshifts), the
@@ -2018,6 +2025,7 @@ def check_numbering(q: Query, tx: TxAlignment, T: str, ref: str | None,
     if starts:
         tx.numbering_ok = False
         tx.protein_start = starts[0] if len(starts) == 1 else None
+        tx.protein_encoded_at = starts[0]
 
 
 def _mrna_to_genome(q: Query, genome: Genome, contig: str, tx: TxAlignment,
@@ -2461,7 +2469,17 @@ def _transcript_row(q: Query, tid: str, tx: TxAlignment, T: str,
     vs_protein = "NA"
     if proteins is not None:
         ref = proteins.get((protein_map or {}).get(q.protein_id, q.protein_id))
-        if ref is not None:
+        if ref is not None and tx.protein_encoded_at is not None:
+            # The mRNA encodes the whole protein (check_numbering): compare it
+            # there, whatever the annotated CDS (truncated, or numbering the
+            # residues differently), the alignment or its coverage.
+            s = tx.protein_encoded_at
+            obs = _translate_cds(T[s:s + 3 * len(ref)], 0, len(ref), _table(q, None))
+            vs_protein = compare(obs, ref).status
+        elif ref is not None:
+            # The mRNA does not encode the whole protein in one frame (a
+            # difference from the protein, or a programmed frameshift the
+            # annotated CDS models): read the mRNA's annotated CDS.
             if tx.cds_unaligned_nt and tx.cds_t >= 0:
                 # Part of the CDS is not aligned: its mRNA bases exist but have
                 # no place in cds_bases (they would read N, translate to X and
@@ -2828,9 +2846,17 @@ def main(argv: list[str] | None = None) -> int:
                "start of the protein; a 3' end unless the annotated stop codon reads "
                "as a stop in the mRNA, in the frame of the annotated start, before "
                "it), so how much of the CDS is missing cannot be told; "
-               "mrna_vs_protein: the mRNA's translation (from the "
-               "start of its CDS when part of the CDS is not aligned) against "
-               "the protein. first_coordinate_shift_aa: the first residue, numbered on "
+               "mrna_vs_protein: whether the mRNA encodes the protein. Where the mRNA "
+               "encodes the whole protein in one frame (at the annotated start, or at "
+               "the position the numbering check finds), its translation there is "
+               "compared, whatever the annotated CDS (truncated, or numbering the "
+               "residues differently), the alignment or its coverage: ok. Otherwise (a "
+               "difference from the protein, or a programmed frameshift the annotated "
+               "CDS models) the mRNA's annotated CDS is compared: the mRNA from the "
+               "annotated start when part of the CDS is not aligned, else its bases "
+               "along the annotated CDS. A truncated or shifted annotation shows in "
+               "genome_vs_protein and coordinate_status, not here. "
+               "first_coordinate_shift_aa: the first residue, numbered on "
                "the annotated CDS as map numbers the queries, from which a genome/mRNA "
                "difference moves the coordinates of the annotated codons away from "
                "map's: an mRNA-only insertion entering the CDS, a deleted (genome-only) "
