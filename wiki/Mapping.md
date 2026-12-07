@@ -206,7 +206,7 @@ One row per input query, written for every `--output` mode.
 | `protein_length_aa` | int | CDS length in whole codons; on a 5'-incomplete CDS the partial first codon counts as residue 1 |
 | `domain_genomic_start` / `_end` | int / NA | Genomic envelope of the domain |
 | `n_coding_segments` | int / NA | Number of CDS exon slices the domain spans |
-| `fully_mapped` | bool | `true` if the entire aa range fits inside the CDS |
+| `fully_mapped` | bool | `true` if all 3 × n requested nt were projected onto the annotated CDS. `false` when the range runs past the CDS end, or when it covers residue 1 of a 5'-incomplete CDS (the partial first codon: its upstream bases are not in the annotation). It describes the projection from the GTF only, not whether those coordinates are biologically correct (see `validate`) |
 | `no_domain_mode` | bool | `true` if the BED row had no aa range |
 | `input_id_type` | `ENSP` / `ENST` / `NA` | Which kind of id the user supplied |
 | `is_mane_select` | `true` / `false` / `NA` | MANE Select transcript? `NA` if the GTF lacks `tag` attributes. |
@@ -221,7 +221,7 @@ One row per input query, written for every `--output` mode.
 | `is_single_exon_domain` | bool / NA | `n_coding_exons_touched == 1` |
 | `fraction_domain_in_largest_exon` | float / NA | Max over CDS exons of summed `domain_overlap_fraction_of_domain`; in [0, 1] |
 | `intron_burden_nt` | int / NA | Sum of lengths of the introns counted in `n_introns_spanned` |
-| `status` | string | `ok` / `ok_cds_mismatch` / `partial` / `partial_cds_mismatch` / `structure_only` / unmapped reason |
+| `status` | string | `ok` / `ok_cds_mismatch` (`fully_mapped` true) / `partial` / `partial_cds_mismatch` (`fully_mapped` false) / `structure_only` / unmapped reason |
 
 ### Feature TSVs (`domain_cds_segments.tsv`, `domain_introns.tsv`, `isoform_structure.tsv`)
 
@@ -306,7 +306,7 @@ awk -F'\t' 'NR==1 || $20=="true"' domain_mapping_summary.tsv   # col 20 = is_man
 
 GENCODE and Ensembl tag models whose CDS is cut short: `cds_start_NF` (5' end missing) and `cds_end_NF` (3' end missing). `cds_incomplete` reports which end is missing (`no` / `start` / `end` / `both`).
 
-- **5'-incomplete.** The first CDS has a GTF frame of 1 or 2 (`cds_start_phase`): its first bases finish a codon that started upstream. fastCDS counts that partial codon as residue 1, as Ensembl does when it translates these models (the residue is usually `X` in the peptide), so residue 2 starts at CDS nt `frame + 1`. Domain coordinates taken from those Ensembl peptides land on the right bases.
+- **5'-incomplete.** The first CDS has a GTF frame of 1 or 2 (`cds_start_phase`): its first bases finish a codon that started upstream. fastCDS counts that partial codon as residue 1, as Ensembl does when it translates these models (the residue is usually `X` in the peptide), so residue 2 starts at CDS nt `frame + 1`. Domain coordinates taken from those Ensembl peptides land on the right bases. A range that includes residue 1 of such a model gets only the 1-2 bases of that codon that lie in the CDS, so it is reported with `fully_mapped = false` and `status = partial` (fastCDS 2.4.0 reported it as `ok`); its coordinates do not change.
 - **3'-incomplete.** The CDS can stop mid-codon. The trailing 1-2 nt are not a whole residue and are not counted in `protein_length_aa`. Models tagged `cds_end_NF` are not flagged as a mismatch.
 
 Any other CDS that does not end on a codon boundary is mapped but flagged: `cds_length_mismatch = true`, `cds_nt_remainder` (`1`/`2`), and a `_cds_mismatch` suffix on `status`. This catches selenoproteins (internal `TGA` re-coded as Sec, plus a C-terminal extension) and stop-codon readthrough.

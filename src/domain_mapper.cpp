@@ -84,7 +84,12 @@ DomainGenomic map_domain_to_genomic(const ProteinDomain& d,
         if (domain_nt_start >= total_nt) return dg;
         domain_nt_end = total_nt - 1;
     } else {
-        dg.fully_mapped = true;
+        // fully_mapped: every requested nt was projected onto the annotated
+        // CDS. The end fits (this branch); the start fits unless the window
+        // begins on the partial first codon (residue 1 of a lead-padded CDS),
+        // whose `lead` upstream bases were clamped away above. Equivalent to
+        // comparing projected and requested nt, and cheaper.
+        dg.fully_mapped = grid_start >= lead;
     }
 
     for (size_t i = 0; i < cds_tx_order.size(); ++i) {

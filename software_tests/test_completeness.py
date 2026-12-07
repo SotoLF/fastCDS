@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import sys
 
-from conftest import REPO_ROOT
+import pytest
+
+from conftest import REPO_ROOT, read_tsv, run_mapping
 
 sys.path.insert(0, str(REPO_ROOT / "python"))
 from fastCDS import validate as fv  # noqa: E402
@@ -130,3 +132,207 @@ def test_correction_without_coordinates_is_not_corrected():
     q.rows = [fv.CdsRow(1000, 1017, 1, 18, True, 1003, 1011)]
     r = fv.adjust_domain(q, tx_with(bases_from(T, absent={6, 7, 8})), T, "chr1", PROT)
     assert r["corrected_blocks"] == [(1003, 1008)] and r["status"] == "corrected"
+
+
+# --------------------------------------------------------------------------- #
+# Renumbering a shifted CDS (check_numbering + an --alignments record)
+
+def test_protein_positions_unique_or_ambiguous():
+    utr_cds = "GGG" + "".join(CODONS)
+    tx = fv.TxAlignment("aligned", "exons", [], 0, 20, 6, source="file")
+    fv.check_numbering(query(1, 1), tx, utr_cds, PROT, fv.STANDARD_TABLE)
+    assert (tx.numbering_ok, tx.protein_start) == (False, 3)
+    # the whole protein encoded twice (3 frames searched): shifted, but no
+    # single position to renumber from
+    twice = "GGG" + "".join(CODONS) + "GC" + "".join(CODONS)
+    assert fv._protein_starts(twice, PROT, fv.STANDARD_TABLE) == [3, 23]
+    tx = fv.TxAlignment("aligned", "exons", [], 0, 20, 6, source="file")
+    fv.check_numbering(query(1, 1), tx, twice, PROT, fv.STANDARD_TABLE)
+    assert (tx.numbering_ok, tx.protein_start) == (False, None)
+    tx.cds_bases = bases_from(twice)
+    r = fv.adjust_domain(query(2, 3), tx, twice, "chr1", PROT)    # no t2g: v3 discard
+    assert r["corrected_blocks"] == [] and r["status"] == "unverified"
+    assert (r["completeness"], r["incomplete_reason"]) == ("unmapped", "gtf_incomplete")
+
+
+def test_renumbered_window_uses_the_alignment_and_counts_unplaced_bases():
+    utr_cds = "GGG" + "".join(CODONS)                  # protein starts at mRNA 3
+    tx = fv.TxAlignment("aligned", "exons", [], 0, 20, 9, source="file")
+    tx.numbering_ok, tx.protein_start = False, 3
+    # mRNA 0-5 unplaced (soft clip), the rest at 2000.. (one intron after mRNA 11)
+    tx.t2g = [(-1, "-")] * 6 + [(2000 + t - 6, utr_cds[t]) for t in range(6, 12)] \
+        + [(3000 + t - 12, utr_cds[t]) for t in range(12, len(utr_cds))]
+    q = query(1, 2)
+    q.rows = [fv.CdsRow(2000, 2011, 1, 12, True, 2003, 2008)]     # map's, shifted
+    r = fv.adjust_domain(q, tx, utr_cds, "chr1", PROT)
+    assert r["original_blocks"] == [(2003, 2008)]
+    assert r["corrected_blocks"] == [(2000, 2002)]                # residue 1 unplaced
+    assert (r["completeness"], r["incomplete_reason"]) == ("partial", "bam_unaligned")
+    assert r["absent_in_genome_nt"] == 3 and r["status"] == "corrected"
+    r = fv.adjust_domain(query(3, 4), tx, utr_cds, "chr1", PROT)
+    assert r["corrected_blocks"] == [(2003, 2005), (3000, 3002)]
+    assert (r["completeness"], r["vs_protein"]) == ("complete", "ok")
+
+
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_shifted_cds_is_renumbered_through_the_alignment(binary, tmp_path, strand):
+    """MOB2-like: the first 7 coding nt (and the 5'UTR) are not in the genome,
+    so the annotated CDS starts mid-codon (frame 2) at real residue 3 and
+    numbers every residue 2 too low. With an --alignments record (5' soft
+    clip) and the protein, each residue is read at its place in the mRNA."""
+    from test_validate import (CODONS as VCODONS, build, index, protein_fasta,
+                               run_tx, transcript_fasta)
+    real_cds = "ATG" + "".join(VCODONS[:19])            # 20 residues
+    prot = fv.translate(real_cds)
+    utr5, clip = "GGCCGGCCG", 7
+    if strand == "+":
+        cds = [(51, 70), (121, 153)]
+        cigar, flag = "16S20M50N33M", 0
+    else:
+        cds = [(121, 140), (51, 83)]
+        cigar, flag = "33M37N20M16S", 16
+    gtf, fa = build(tmp_path, chrom="chrR", strand=strand, exons=cds, cds=cds,
+                    cds_seq=real_cds[clip:], first_phase=2)
+    mrna = utr5 + real_cds
+    pos = [p for s, e in sorted(cds, reverse=(strand == "-"))
+           for p in (range(s, e + 1) if strand == "+" else range(e, s - 1, -1))]
+
+    def expected(a, b):          # genomic coordinates of real residues a..b
+        return {pos[c - clip] for c in range(3 * (a - 1), 3 * b) if c >= clip}
+
+    out = tmp_path / "out"
+    run_mapping(binary, index(binary, gtf, tmp_path),
+                "ENSPT\t1\t2\tR1\nENSPT\t3\t5\tR3\nENSPT\t6\t10\tR6\nENSPT\t14\t18\tR14\n", out)
+    original = {r["input_id"]: r for r in read_tsv(out / "domain_mapping_summary.tsv")}
+    rna = transcript_fasta(tmp_path, mrna)
+    pep = protein_fasta(tmp_path, prot)
+    sam = tmp_path / "alns.sam"
+    seq = mrna if strand == "+" else fv.revcomp(mrna)
+    sam.write_text(f"@HD\tVN:1.6\nENSTT.1\t{flag}\tchrR\t51\t60\t{cigar}\t*\t0\t0\t{seq}\t*\n")
+    tx, adj = run_tx(out, fa, rna, "--proteins", pep, "--alignments", sam)
+    assert tx[0]["alignment_source"] == "file"
+
+    def coords(r):
+        return set() if r["corrected_blocks"] == "NA" else {
+            p for b in r["corrected_blocks"].split(",")
+            for p in range(int(b.split("-")[0]), int(b.split("-")[1]) + 1)}
+
+    for qid, (a, b) in {"R1": (1, 2), "R3": (3, 5), "R6": (6, 10), "R14": (14, 18)}.items():
+        r = adj[qid]
+        assert coords(r) == expected(a, b), qid
+        assert r["original_blocks"] != r["corrected_blocks"], qid   # map's, kept
+        assert original[qid]["status"] in ("ok", "partial")
+    assert (adj["R1"]["status"], adj["R1"]["completeness"], adj["R1"]["incomplete_reason"]) \
+        == ("unverified", "unmapped", "bam_unaligned")
+    assert (adj["R3"]["status"], adj["R3"]["completeness"], adj["R3"]["incomplete_reason"]) \
+        == ("corrected", "partial", "bam_unaligned")
+    for qid in ("R6", "R14"):
+        assert (adj[qid]["status"], adj[qid]["completeness"],
+                adj[qid]["corrected_vs_protein"]) == ("corrected", "complete", "ok")
+
+    # validate's own alignment, without --alignments or as the fallback when
+    # the file has no record of the transcript: not renumbered (v3 discard)
+    nofile = tmp_path / "other.sam"
+    nofile.write_text(f"@HD\tVN:1.6\nENSTX.1\t{flag}\tchrR\t51\t60\t{cigar}\t*\t0\t0\t{seq}\t*\n")
+    for extra, source in (((), "internal"), (("--alignments", nofile), "internal:not_in_file")):
+        tx, adj = run_tx(out, fa, rna, "--proteins", pep, *extra)
+        assert tx[0]["alignment_source"] == source
+        for qid in ("R3", "R6", "R14"):
+            assert (adj[qid]["corrected_blocks"], adj[qid]["status"],
+                    adj[qid]["completeness"], adj[qid]["incomplete_reason"],
+                    adj[qid]["corrected_vs_protein"]) \
+                == ("NA", "unverified", "unmapped", "unknown", "not_compared"), qid
+
+
+# --------------------------------------------------------------------------- #
+# corrected_vs_protein: not_compared when no residue can be compared
+
+def rows_q(q, s, e):
+    q.rows = [fv.CdsRow(1000, 1017, 1, 18, True, s, e)]        # map's coordinates
+    return q
+
+
+def test_vs_protein_complete_and_partial_with_comparable_residues():
+    T = "".join(CODONS)
+    q = rows_q(query(1, 6), 1000, 1017)
+    r = fv.adjust_domain(q, tx_with(bases_from(T)), T, "chr1", PROT)
+    assert (r["vs_protein"], r["completeness"], r["status"]) == ("ok", "complete", "ok")
+    # codon 3 not in the genome: residues 2 and 4 are compared and match
+    q = rows_q(query(2, 4), 1003, 1011)
+    r = fv.adjust_domain(q, tx_with(bases_from(T, absent={6, 7, 8})), T, "chr1", PROT)
+    assert (r["vs_protein"], r["completeness"], r["status"]) == ("ok", "partial", "corrected")
+
+
+def test_vs_protein_partial_without_comparable_residues_is_not_compared():
+    # one base of every codon of residues 2-3 unplaced: coordinates move (4 of
+    # 6 nt placed) but no residue can be compared
+    T = "".join(CODONS)
+    q = rows_q(query(2, 3), 1003, 1008)
+    r = fv.adjust_domain(q, tx_with(bases_from(T, absent={4, 7})), T, "chr1", PROT)
+    assert r["corrected_blocks"] and r["corrected_blocks"] != r["original_blocks"]
+    assert (r["vs_protein"], r["completeness"], r["status"]) == \
+        ("not_compared", "partial", "corrected_unverified")
+    # without a reference protein: NA, and the correction keeps its status
+    r = fv.adjust_domain(q, tx_with(bases_from(T, absent={4, 7})), T, "chr1", None)
+    assert (r["vs_protein"], r["status"]) == ("NA", "corrected")
+
+
+def test_vs_protein_unmoved_but_not_comparable_is_unverified():
+    # coordinates unchanged, but the genome has N in every codon of the window
+    T = "".join(CODONS)
+    bases = [(1000 + t, t, "N" if t in (3, 6) else b) for t, b in enumerate(T)]
+    q = rows_q(query(2, 3), 1003, 1008)
+    r = fv.adjust_domain(q, tx_with(bases), T, "chr1", PROT)
+    assert r["corrected_blocks"] == r["original_blocks"] == [(1003, 1008)]
+    assert (r["vs_protein"], r["status"]) == ("not_compared", "unverified")
+    r = fv.adjust_domain(q, tx_with(bases), T, "chr1", None)
+    assert (r["vs_protein"], r["status"]) == ("NA", "ok_substitutions")
+
+
+def test_vs_protein_without_coordinates():
+    T = "".join(CODONS)
+    q = rows_q(query(2, 3), 1003, 1008)
+    r = fv.adjust_domain(q, tx_with(bases_from(T, absent=set(range(3, 9)))), T, "chr1", PROT)
+    assert (r["corrected_blocks"], r["vs_protein"], r["status"], r["completeness"]) == \
+        ([], "not_compared", "unverified", "unmapped")
+    r = fv.adjust_domain(q, tx_with(bases_from(T, absent=set(range(3, 9)))), T, "chr1", None)
+    assert (r["vs_protein"], r["status"]) == ("NA", "unverified")
+    # shifted numbering that is not renumbered: no coordinate, not compared
+    tx = tx_with(bases_from(T), numbering_ok=False)
+    r = fv.adjust_domain(q, tx, T, "chr1", PROT)
+    assert (r["corrected_blocks"], r["vs_protein"], r["status"]) == ([], "not_compared", "unverified")
+
+
+def test_vs_protein_end_to_end_unmoved_domains_and_missing_transcript(binary, tmp_path):
+    """No genome/mRNA difference in the CDS: map's coordinates stand and are
+    checked too (formerly NA). Residue 1 of a frame-2 CDS is its partial
+    codon (X): nothing to compare -> not_compared, unverified. A transcript
+    missing from --transcripts: not_compared with a protein, NA without."""
+    from test_validate import (CODONS as VCODONS, build, exon_seq, genome_seq, index,
+                               protein_fasta, run_tx, transcript_fasta)
+    cds_seq = "GA" + "".join(VCODONS[:19])
+    exons, cds = [(51, 80), (121, 170)], [(52, 80), (121, 150)]
+    gtf, fa = build(tmp_path, chrom="chrP", strand="+", exons=exons, cds=cds,
+                    cds_seq=cds_seq, first_phase=2, tags=' tag "cds_start_NF";')
+    out = tmp_path / "out"
+    run_mapping(binary, index(binary, gtf, tmp_path), "ENSPT\t1\t1\tR1\nENSPT\t2\t4\tR2\n", out)
+    rna = transcript_fasta(tmp_path, exon_seq(genome_seq(fa), exons))
+    pep = protein_fasta(tmp_path, "X" + fv.translate("".join(VCODONS[:19])))
+    tx, adj = run_tx(out, fa, rna, "--proteins", pep)
+    assert tx[0]["status"] in ("identical", "utr_only")
+    assert (adj["R2"]["corrected_vs_protein"], adj["R2"]["status"]) == ("ok", "ok")
+    assert (adj["R1"]["corrected_vs_protein"], adj["R1"]["status"]) == ("not_compared", "unverified")
+    assert adj["R1"]["corrected_blocks"] == adj["R1"]["original_blocks"]
+    tx, adj = run_tx(out, fa, rna)
+    assert {r["corrected_vs_protein"] for r in adj.values()} == {"NA"}
+    assert (adj["R1"]["status"], adj["R2"]["status"]) == ("ok", "ok")
+    # the transcript is missing from the transcripts given
+    queries, has_utr = fv.read_run(str(out))
+    genome = fv.Genome(str(fa))
+    prot = {"ENSPT": "X" + fv.translate("".join(VCODONS[:19]))}
+    for proteins, want in ((prot, "not_compared"), (None, "NA")):
+        _, dom, bed = fv.check_transcripts(queries, genome, {}, has_utr, None, proteins, None, 20)
+        h = fv.ADJUSTED_HEADER
+        rows = {d[0]: dict(zip(h, map(str, d))) for d in dom}
+        assert (rows["R2"]["status"], rows["R2"]["corrected_vs_protein"],
+                rows["R2"]["corrected_blocks"]) == ("no_transcript", want, "NA")
