@@ -88,9 +88,6 @@ def map_refused(r: dict) -> bool:
         return r["map_completeness"] == "unmapped"
     return r["status"] in UNMAPPED_STATUSES
 
-# More than this many isolated differences, or any premature stop, and we call
-# it a frame problem rather than substitutions.
-MAX_SUBSTITUTIONS = 10
 # Share of checked proteins/transcripts that may disagree before we suspect
 # the inputs (assembly or release mismatch) rather than the biology.
 SUSPICIOUS_SHARE = 0.2
@@ -643,7 +640,7 @@ def map_copies(queries: list[Query], copies: dict[str, list[tuple[str, str, str]
 
 @dataclass
 class Comparison:
-    status: str                      # ok | substitution | frameshift | indel
+    status: str                      # ok | substitution | indel
     diffs: list[tuple[int, str, str]]
     notes: set[str]
     window: tuple[int, int] | None   # residues of the reference affected
@@ -681,16 +678,13 @@ def compare(obs: str, ref: str, first: int = 1) -> Comparison:
     if len(obs) == len(ref):
         if not diffs:
             return Comparison("ok", [], notes, None)
-        # Reference-allele differences are isolated residues (a stop codon
-        # among them is a nonsense allele, like ACTN3 R577X). An out-of-frame
-        # stretch differs almost everywhere.
-        span = diffs[-1][0] - diffs[0][0] + 1
-        out_of_frame = (len(diffs) > MAX_SUBSTITUTIONS
-                        or (len(diffs) >= 3 and len(diffs) > span / 2))
-        if not out_of_frame and any(o == "*" for _, _, o in diffs):
+        # Same length: every difference is a substitution, however many and
+        # wherever they are; the residues alone do not say why they differ
+        # (validate's transcript tables give the nucleotide evidence). A stop
+        # codon among them is a note (a nonsense allele, like ACTN3 R577X).
+        if any(o == "*" for _, _, o in diffs):
             notes.add("premature_stop")
-        status = "frameshift" if out_of_frame else "substitution"
-        return Comparison(status, diffs, notes, (diffs[0][0], diffs[-1][0]))
+        return Comparison("substitution", diffs, notes, (diffs[0][0], diffs[-1][0]))
 
     # Different lengths: trim the shared prefix and suffix; what's left is
     # where the transcript and the genome disagree.
@@ -1881,8 +1875,8 @@ def adjust_domain(q: Query, tx: TxAlignment, T: str, contig: str | None,
         row["vs_protein"] = _vs_protein("".join(encoded), ref, q.aa_start)
     # coordinate_status says only what happened to the coordinates; whether
     # the genome there encodes the protein is corrected_vs_protein (a
-    # correction is confirmed up to residues the genome lacks and a few
-    # isolated substitutions), mRNA/genome differences are substituted_nt and
+    # correction is confirmed up to residues the genome lacks and residue
+    # substitutions), mRNA/genome differences are substituted_nt and
     # missing bases are completeness.
     if not corrected:
         # The alignment places none of the requested bases.
@@ -1893,7 +1887,7 @@ def adjust_domain(q: Query, tx: TxAlignment, T: str, contig: str | None,
 
 
 # vs_protein values that do not confirm the coordinates against the protein.
-UNCONFIRMED = ("frameshift", "indel", NOT_COMPARED)
+UNCONFIRMED = ("indel", NOT_COMPARED)
 
 
 def _bed_rgb(coordinate_status: str, vs_protein: str) -> str:
@@ -2323,7 +2317,7 @@ def report_copies(rows: list[list], with_tx: bool) -> None:
 
     def differs(r):     # the run's placement: coding sequence not the genome's
         return (r["genome_vs_mrna"] in ("cds_substitution", "cds_indel")
-                or r["genome_vs_protein"] in ("substitution", "frameshift", "indel"))
+                or r["genome_vs_protein"] in ("substitution", "indel"))
 
     def matches(r):     # the copy: coding sequence is the genome's
         return (r["copy_genome_vs_mrna"] in ("identical", "utr_only") if with_tx
@@ -2383,7 +2377,8 @@ def main(argv: list[str] | None = None) -> int:
                     "also correct the coordinates.",
         epilog="genome_vs_protein (validation_proteins: the annotated CDS read from "
                "the genome) and map_vs_protein (validation_domains: the genome at "
-               "map's coordinates of the domain): ok, substitution, frameshift, indel, "
+               "map's coordinates of the domain): ok, substitution (same length, any "
+               "number of differing residues), indel (another length), "
                "beyond_reference, no_reference, contig_not_in_genome, unreadable_cds. "
                "validation_domains joins validation_proteins on (protein_id, "
                "transcript_id): one protein can sit on several transcripts or copies. "
@@ -2407,7 +2402,7 @@ def main(argv: list[str] | None = None) -> int:
                "validate_completeness / validate_incomplete_reason whether bases are "
                "missing and why. BED colour: red, adjusted and corrected_vs_protein ok "
                "or substitution (or no --proteins); orange, corrected_vs_protein "
-               "frameshift, indel or not_compared; grey otherwise. "
+               "indel or not_compared; grey otherwise. "
                "Renumbering: with --proteins and an --alignments record, when the "
                "annotated CDS numbers the residues differently from the protein and "
                "the mRNA encodes the whole protein at exactly one position, each "
@@ -2432,7 +2427,7 @@ def main(argv: list[str] | None = None) -> int:
                "corrected_vs_protein (with --proteins): what the genome encodes at "
                "corrected_blocks against the protein: ok (every compared residue "
                "matches; on a partial domain, only the residues with all 3 bases "
-               "placed are compared), substitution, frameshift, indel (as for "
+               "placed are compared), substitution, indel (as for "
                "proteins), not_compared (no residue could be compared: no corrected "
                "coordinate, or every codon lacks a base or reads X), NA (no --proteins, "
                "or the protein is not in the file). "
@@ -2614,7 +2609,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[validate] proteins: {prow.tally()}", file=sys.stderr)
         if drow.counts:
             print(f"[validate] domains:  {drow.tally()}", file=sys.stderr)
-        bad = sum(prow.counts[s] for s in ("frameshift", "indel", "substitution"))
+        bad = sum(prow.counts[s] for s in ("indel", "substitution"))
         check_share("proteins", bad, sum(prow.counts.values()),
                     "check that the genome, GTF and proteins are the same "
                     "assembly and release")

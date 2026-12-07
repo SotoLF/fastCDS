@@ -174,7 +174,7 @@ def test_validate_reports_transcript_insertion(binary, tmp_path):
     assert proteins[0]["genome_vs_protein"] == "indel"
     assert proteins[0]["diff_window_start"] == "7"
     assert domains["D_UP"]["map_vs_protein"] == "ok"
-    assert domains["D_DOWN"]["map_vs_protein"] == "frameshift"
+    assert domains["D_DOWN"]["map_vs_protein"] == "substitution"
 
 
 def test_validate_flags_old_runs_that_ignored_frame(binary, tmp_path):
@@ -240,7 +240,8 @@ def test_compare_tolerates_known_translation_quirks():
     assert fv.compare("MAKRW", "MAKWW").status == "substitution"
     nonsense = fv.compare("MAK*W", "MAKRW")                       # one stop codon
     assert (nonsense.status, nonsense.notes) == ("substitution", {"premature_stop"})
-    assert fv.compare("MAFLE*W", "MAKRWTW").status == "frameshift"  # garbled stretch
+    garbled = fv.compare("MAFLE*W", "MAKRWTW")                    # every residue differs
+    assert (garbled.status, garbled.notes) == ("substitution", {"premature_stop"})
 
 
 # --------------------------------------------------------------------------- #
@@ -747,10 +748,11 @@ def test_copy_cut_by_the_end_of_its_contig_is_partial(binary, tmp_path):
     assert (tx["n_copies"], tx["n_copies_matching_cds"], tx["n_copies_unchecked"]) == ("1", "0", "0")       # partial: neither matching nor unchecked
 
 
-def test_correction_the_protein_does_not_confirm_is_unverified(binary, tmp_path):
-    """The coordinates move through the alignment, but the genome at the new
-    place does not encode the protein (here the protein disagrees on every
-    residue of the domain): corrected_unverified, orange in the BED."""
+def test_substitutions_against_the_protein_keep_the_coordinate_colour(binary, tmp_path):
+    """The coordinates move through the alignment, and the protein disagrees
+    on every residue of the domain: same length, so substitution, each
+    position listed. The BED colour follows coordinate_status (red adjusted,
+    grey unchanged); orange is left for indel and not_compared."""
     idx, fa, rna = insertion_case(binary, tmp_path)
     out = tmp_path / "out"
     run_mapping(binary, idx, "ENSPT\t2\t5\tD_UP\nENSPT\t9\t14\tD_DOWN\n", out)
@@ -758,19 +760,19 @@ def test_correction_the_protein_does_not_confirm_is_unverified(binary, tmp_path)
     pep = protein_fasta(tmp_path, protein[:8] + "WWWWWW" + protein[14:])
     _, adj = run_tx(out, fa, rna, "--proteins", pep)
     assert (adj["D_DOWN"]["coordinate_status"], adj["D_DOWN"]["corrected_vs_protein"]) == (
-        "adjusted", "frameshift")
+        "adjusted", "substitution")
     assert adj["D_UP"]["coordinate_status"] == "unchanged"
     bed = {f[3]: f[8] for f in (line.split("\t") for line in
                                 (out / "adjusted_domains.bed").read_text().splitlines())}
-    assert bed["D_DOWN"] == "230,145,56"
-    # Not moved, but the protein disagrees there too: unverified.
+    assert bed["D_DOWN"] == "220,50,47"
+    # Not moved, and the protein disagrees there too: substitution, grey.
     pep = protein_fasta(tmp_path, protein[:1] + "WWWW" + protein[5:])
     _, adj = run_tx(out, fa, rna, "--proteins", pep)
     assert (adj["D_UP"]["coordinate_status"], adj["D_UP"]["corrected_vs_protein"]) == (
-        "unchanged", "frameshift")
+        "unchanged", "substitution")
     bed = {f[3]: f[8] for f in (line.split("\t") for line in
                                 (out / "adjusted_domains.bed").read_text().splitlines())}
-    assert (bed["D_UP"], bed["D_DOWN"]) == ("230,145,56", "220,50,47")   # orange, red
+    assert (bed["D_UP"], bed["D_DOWN"]) == ("120,120,120", "220,50,47")   # grey, red
     assert adj["D_DOWN"]["coordinate_status"] == "adjusted"
 
 
@@ -864,3 +866,16 @@ def test_unresolved_aa_positions_end_to_end(binary, tmp_path):
                r["mrna_vs_genome_aa_changes"], r["unresolved_aa_positions"]) for k, r in adj.items()}
     assert got == {"D_INS": ("adjusted", "partial", "internal_unaligned", "NA", "7"),
                    "D_END": ("adjusted", "partial", "gtf_incomplete", "NA", "16")}
+
+
+def test_same_length_differences_are_substitutions():
+    """Same length: every difference is a substitution, however many or
+    clustered (3 clustered here, as NM_001405664.1|11-20 A13D,L14M,A17E), with
+    every position listed; another length is indel. Only indel and
+    not_compared leave the BED orange."""
+    cmp = fv.compare("MADMRAE", "MAALRAA", 1)
+    assert (cmp.status, [f"{r}{p}{o}" for p, r, o in cmp.diffs]) == (
+        "substitution", ["A3D", "L4M", "A7E"])
+    assert fv.compare("MAKDCWKQEA", "MAKECWKQEA", 1).status == "substitution"
+    assert fv.compare("MAKD", "MAKDC", 1).status == "indel"
+    assert fv.UNCONFIRMED == ("indel", fv.NOT_COMPARED)
