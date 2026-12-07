@@ -1781,7 +1781,7 @@ def align_transcript(q: Query, genome: Genome, contig: str, T: str,
                    for p in range(s, e + 1)}
         if gap_pos:
             _snap_deletions_to_gaps(G, blocks, events,
-                                    {i for i, p in enumerate(gpos) if p in gap_pos})
+                                    {i for i, p in enumerate(gpos) if p in gap_pos}, T)
         start_offset = tj - gi
     _annotate_shifts(G, T, events)
 
@@ -1870,12 +1870,14 @@ def align_transcript(q: Query, genome: Genome, contig: str, T: str,
 
 
 def _snap_deletions_to_gaps(G: str, blocks: list[tuple[int, int, int]],
-                            events: list[Event], gap_g: set[int]) -> None:
+                            events: list[Event], gap_g: set[int], T: str | None = None) -> None:
     """A genome-only stretch can often sit at several places that give the
     same mRNA (repeats, motifs like CTGCAG). align() picks the 3'-most. When
     the annotation left a gap of the same length nearby and removing the gap
     instead yields the same sequence, put the deletion on the gap, so the
-    alignment agrees with the annotated structure and no coordinate moves."""
+    alignment agrees with the annotated structure and no coordinate moves.
+    Then, with the mRNA T, _tie_deletions_to_gaps settles the placements
+    that differ in sequence but align equally well."""
     runs, cur = [], []
     for i in sorted(gap_g):
         if cur and i != cur[-1] + 1:
@@ -1909,6 +1911,73 @@ def _snap_deletions_to_gaps(G: str, blocks: list[tuple[int, int, int]],
             blocks[after] = (g1 + k, t1 + k, m1 - k)
             ev.g += k
             ev.t += k
+            break
+    if T is not None:
+        _tie_deletions_to_gaps(G, T, blocks, events, runs)
+
+
+def _tie_deletions_to_gaps(G: str, T: str, blocks: list[tuple[int, int, int]],
+                           events: list[Event], runs: list[list[int]]) -> None:
+    """A genome-only stretch that the rule above left off an annotated gap
+    of its length, within the same 50 bases, goes onto the gap when the mRNA
+    aligns there with no more mismatches than where align() put it: the
+    alignment evidence is a tie and the annotation decides it (SYN2's 26-nt
+    gap on GRCh37: six placements with 5 mismatches each). The annotation
+    never outweighs a better alignment. Not moved: a deletion already on a
+    gap of its length, onto a gap that holds another deletion, or across
+    another indel (the stretch between the two placements must be aligned
+    base to base). Substitutions in that stretch are recomputed."""
+    starts = {r[0]: len(r) for r in runs}
+    for ev in [e for e in events if e.kind == "del"]:
+        if starts.get(ev.g) == ev.n:
+            continue                      # already on an annotated gap of its length
+        taken = {e.g for e in events if e.kind == "del"}
+        for run in runs:
+            s, n = run[0], len(run)
+            if n != ev.n or s == ev.g or abs(s - ev.g) > 50 or s in taken:
+                continue
+            lo, hi = min(s, ev.g), max(s, ev.g) + n
+            if any(e is not ev and e.kind in ("ins", "del") and lo - 1 <= e.g <= hi
+                   for e in events):
+                break
+            g2t = [-1] * len(G)
+            for g0, t0, m in blocks:
+                g2t[g0:g0 + m] = range(t0, t0 + m)
+            t_lo = ev.t - (ev.g - lo)
+            cur_g = [g for g in range(lo, hi) if not ev.g <= g < ev.g + n]
+            alt_g = [g for g in range(lo, hi) if not s <= g < s + n]
+            if t_lo < 0 or t_lo + len(cur_g) > len(T) or \
+                    any(g2t[g] != t_lo + k for k, g in enumerate(cur_g)):
+                break
+            Tw = T[t_lo:t_lo + len(cur_g)]
+            mismatches = lambda gs: sum(G[g] != Tw[k] for k, g in enumerate(gs))
+            if mismatches(alt_g) > mismatches(cur_g):
+                break
+            for g in range(lo, hi):
+                g2t[g] = -1
+            for k, g in enumerate(alt_g):
+                g2t[g] = t_lo + k
+            new_blocks: list[tuple[int, int, int]] = []
+            for g, t in enumerate(g2t):
+                if t < 0:
+                    continue
+                g0, t0, m = new_blocks[-1] if new_blocks else (-1, -1, 0)
+                if g0 + m == g and t0 + m == t:
+                    new_blocks[-1] = (g0, t0, m + 1)
+                else:
+                    new_blocks.append((g, t, 1))
+            blocks[:] = new_blocks
+            events[:] = [e for e in events if not (e.kind == "sub" and lo <= e.g < hi)]
+            ev.g, ev.t = s, t_lo + (s - lo)
+            start = None
+            for k, g in enumerate(alt_g + [None]):
+                diff = g is not None and G[g] != Tw[k]
+                if diff and start is None:
+                    start = k
+                elif not diff and start is not None:
+                    events.append(Event("sub", alt_g[start], t_lo + start, k - start))
+                    start = None
+            events.sort(key=lambda e: (e.g, e.t))
             break
 
 
