@@ -54,9 +54,9 @@ def validate(c, tmp_path, *extra, prot=None, name="val", bam=True, recover=True)
         args.append("--recover-beyond-length")
     fv.main(args)
     o = tmp_path / name
-    adj = {r["input_id"]: r for r in read_tsv(o / "adjusted_domains.tsv")}
+    adj = {r["input_id"]: r for r in read_tsv(o / "validation_summary.tsv")}
     bed = {f.split("\t")[3]: f.split("\t") for f in
-           (o / "adjusted_domains.bed").read_text().splitlines() if f}
+           (o / "validation_summary.bed").read_text().splitlines() if f}
     return adj, bed, o
 
 
@@ -98,8 +98,10 @@ def test_recovered_through_the_record(binary, tmp_path):
     # the accepted query is checked as without the option
     assert adj["UP"]["coordinate_status"] == "unchanged"
     assert adj["UP"]["original_blocks"] != "NA"
-    # validation_domains keeps map's queries only
-    assert [r["input_id"] for r in read_tsv(o / "validation_domains.tsv")] == ["UP"]
+    # the check at map's coordinates (map_*) has map's queries only
+    assert [(r["input_id"], r["map_vs_protein"] != "NA")
+            for r in read_tsv(o / "validation_summary.tsv")] == [
+        ("UP", True), ("TAIL", False), ("OVER", False), ("PAST", False)]
     # one transcript row
     assert len(read_tsv(o / "validation_transcripts.tsv")) == 1
 
@@ -187,18 +189,19 @@ def test_protein_missing(binary, tmp_path):
 @pytest.mark.parametrize("output", ["coding", "introns", "span", "isoform", "bed12", "all"])
 def test_any_output_and_refused_only_transcript(binary, tmp_path, output):
     """Every --output of map; with no accepted query of the transcript the
-    structure is mapped from the index (validate_recover_structure)."""
+    structure is mapped from the index (validate_work/recover_structure)."""
     c = longer_protein(binary, tmp_path, queries="ENSPT\t15\t18\tTAIL\n", output=output)
     adj, bed, o = validate(c, tmp_path, "--index", c["idx"])
     assert set(adj) == {"TAIL"}
     assert (adj["TAIL"]["coordinate_status"], adj["TAIL"]["corrected_blocks"]) == (
         "recovered", "50-61")
     assert bed["TAIL"][8] == BLUE
-    assert (o / "validate_recover_structure" / SUMMARY_NAME).exists()
+    assert (o / "validate_work" / "recover_structure" / SUMMARY_NAME).exists()
     tx = read_tsv(o / "validation_transcripts.tsv")
     assert [(t["transcript_id"], t["alignment_source"]) for t in tx] == [("ENSTT", "file")]
-    # no protein/domain row: map placed nothing
-    assert read_tsv(o / "validation_domains.tsv") == []
+    # no protein (no --proteins) and no map_* check: map placed nothing
+    assert [(r["input_id"], r["map_vs_protein"], r["original_blocks"])
+            for r in read_tsv(o / "validation_summary.tsv")] == [("TAIL", "NA", "NA")]
 
 
 @pytest.mark.parametrize("output", ["coding", "introns", "span", "isoform", "bed12", "all"])
@@ -206,7 +209,7 @@ def test_any_output_with_accepted_queries(binary, tmp_path, output):
     c = longer_protein(binary, tmp_path, output=output)
     adj, _, o = validate(c, tmp_path, "--index", c["idx"])
     assert adj["TAIL"]["corrected_blocks"] == "50-61"
-    assert not (o / "validate_recover_structure").exists()
+    assert not (o / "validate_work" / "recover_structure").exists()
 
 
 def test_refused_only_transcript_needs_the_annotation(binary, tmp_path):
@@ -261,9 +264,9 @@ def run_copies(c, tmp_path, recover):
              str(c["rna"]), "--proteins", str(pep), "--alignments", str(c["bam"]),
              "--index", str(c["idx"]), "--out-dir", str(o)]
             + (["--recover-beyond-length"] if recover else []))
-    main = {r["input_id"]: r for r in read_tsv(o / "adjusted_domains.tsv")}
-    copy = {r["input_id"]: r for r in read_tsv(o / "adjusted_domains_copies.tsv")}
-    return main, copy, read_tsv(o / "transcript_copies.tsv"), o
+    main = {r["input_id"]: r for r in read_tsv(o / "validation_summary.tsv")}
+    copy = {r["input_id"]: r for r in read_tsv(o / "validation_summary_copies.tsv")}
+    return main, copy, read_tsv(o / "validation_transcripts_copies.tsv"), o
 
 
 @pytest.mark.parametrize("copy_full", [True, False])
@@ -280,16 +283,17 @@ def test_recovered_queries_on_copies(binary, tmp_path, copy_full):
         # map places the query on the copy: checked as map's own placements
         assert (t["coordinate_status"], t["original_blocks"], t["corrected_blocks"]) == (
             "unchanged", "68-79", "68-79")
-        assert not (o / "validate_recover_copies_structure").exists()
+        assert not (o / "validate_work" / "recover_copies_structure").exists()
     else:
         # refused on the copy too: recovered through the copy's record
         assert (t["coordinate_status"], t["original_blocks"], t["corrected_blocks"]) == (
             "recovered", "NA", "56-67")
         assert t["validate_completeness"] == "complete"
     assert t["corrected_vs_protein"] == "ok"
-    assert [(r["copy_transcript_id"], r["copy_chrom"]) for r in tc] == [("NM_000010_1", "chrP")]
+    assert [(r["copy_of"], r["transcript_id"], r["chrom"]) for r in tc] == [
+        ("NM_000010", "NM_000010_1", "chrP")]
     # the BED keeps the run's placements only
-    assert [l.split("\t")[0] for l in (o / "adjusted_domains.bed").read_text().splitlines()
+    assert [l.split("\t")[0] for l in (o / "validation_summary.bed").read_text().splitlines()
             if "TAIL" in l] == ["chrA"]
 
 
@@ -302,10 +306,10 @@ def test_refused_only_transcript_with_copies(binary, tmp_path):
         "recovered", "51-62")
     assert (copy["TAIL"]["coordinate_status"], copy["TAIL"]["corrected_blocks"]) == (
         "recovered", "56-67")
-    assert (o / "validate_recover_copies_structure").exists()
+    assert (o / "validate_work" / "recover_copies_structure").exists()
     tx = read_tsv(o / "validation_transcripts.tsv")
     assert [(r["transcript_id"], r["n_copies"]) for r in tx] == [("NM_000010", "1")]
-    assert [r["copy_genome_vs_mrna"] for r in tc] == ["cds_indel"]
+    assert [r["genome_vs_mrna"] for r in tc] == ["cds_indel"]
 
 
 # --------------------------------------------------------------------------- #
@@ -316,12 +320,14 @@ def test_refused_only_transcript_with_copies(binary, tmp_path):
 def test_refused_only_transcript_has_its_protein_row(binary, tmp_path, output):
     c = longer_protein(binary, tmp_path, queries="ENSPT\t15\t18\tTAIL\n", output=output)
     _, _, o = validate(c, tmp_path, "--index", c["idx"])
-    prot = read_tsv(o / "validation_proteins.tsv")
+    prot = read_tsv(o / "validation_transcripts.tsv")
     # the annotated CDS (14 codons) against the 18-aa protein
     assert [(p["protein_id"], p["transcript_id"], p["genome_vs_protein"],
              p["protein_length_aa"], p["translated_length_aa"]) for p in prot] == [
         ("ENSPT", "ENSTT", "indel", "18", "14")]
-    assert read_tsv(o / "validation_domains.tsv") == []
+    # the recovered query has no map_* check: map placed nothing
+    assert [(r["input_id"], r["map_vs_protein"]) for r in read_tsv(o / "validation_summary.tsv")] \
+        == [("TAIL", "NA")]
 
 
 def test_protein_row_without_the_option(binary, tmp_path):
@@ -340,22 +346,26 @@ def test_protein_row_same_as_with_accepted_queries(binary, tmp_path):
     _, _, oa = validate(a, tmp_path / "a")
     b = longer_protein(binary, tmp_path / "b", queries="ENSPT\t15\t18\tTAIL\n")
     _, _, ob = validate(b, tmp_path / "b", "--index", b["idx"])
-    assert read_tsv(oa / "validation_proteins.tsv") == read_tsv(ob / "validation_proteins.tsv")
-    assert [r["input_id"] for r in read_tsv(oa / "validation_domains.tsv")] == ["UP"]
+    protein = lambda o: [{h: r[h] for h in fv.PROTEIN_HEADER if h in r}
+                         for r in read_tsv(o / "validation_transcripts.tsv")]
+    assert protein(oa) == protein(ob)
+    assert [(r["input_id"], r["map_vs_protein"] != "NA")
+            for r in read_tsv(oa / "validation_summary.tsv")] == [
+        ("UP", True), ("TAIL", False), ("OVER", False), ("PAST", False)]
 
 
 def test_refused_only_transcript_copies_have_protein_status(binary, tmp_path):
     c = copies_case(binary, tmp_path, False)
     run_mapping(binary, c["idx"], "NP_000010.1\t15\t18\tTAIL\n", c["out"])
     _, _, tc, o = run_copies(c, tmp_path, True)
-    prot = read_tsv(o / "validation_proteins.tsv")
+    prot = read_tsv(o / "validation_transcripts.tsv")
     assert [(p["transcript_id"], p["chrom"], p["genome_vs_protein"], p["n_copies"],
-             p["n_copies_matching_protein"], p["n_copies_unchecked"]) for p in prot] == [
+             p["n_copies_matching_protein"], p["n_copies_unchecked_protein"]) for p in prot] == [
         ("NM_000010", "chrA", "indel", "1", "0", "0")]
     # the copy's annotated CDS is as short: indel too, checked (not not_mapped)
-    assert [(r["genome_vs_protein"], r["copy_genome_vs_protein"]) for r in tc] == [
-        ("indel", "indel")]
-    assert read_tsv(o / "validation_domains.tsv") == []
+    assert [(r["copy_of"], r["genome_vs_protein"]) for r in tc] == [("NM_000010", "indel")]
+    assert [(r["input_id"], r["map_vs_protein"]) for r in read_tsv(o / "validation_summary.tsv")] \
+        == [("TAIL", "NA")]
 
 
 # --------------------------------------------------------------------------- #

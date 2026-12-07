@@ -38,7 +38,7 @@ def case(binary, tmp_path, cigar=None, insert=""):
     tx, adj = tv.run_tx(out, fa, tv.transcript_fasta(tmp_path, mrna), "--proteins",
                         tv.protein_fasta(tmp_path, fv.translate(CDS)), *extra)
     diffs = [(d["kind"], d["genomic_start"], d["genomic_end"])
-             for d in read_tsv(out / "transcript_differences.tsv")]
+             for d in read_tsv(out / "validation_differences.tsv")]
     return tx[0], adj["D"], diffs, out, fa, mrna
 
 
@@ -108,7 +108,7 @@ def test_n_plus_insertion_drops_only_the_false_deletion(binary, tmp_path):
     tx_d, d_d, diffs_d, *_ = case(binary, tmp_path / "d", "51=26D3I64=", insert="GCA")
     assert _status(tx_d) == ("file", "cds_indel", "2", "26", "3")
     assert sorted(k for k, _, _ in diffs_d) == ["transcript_deletion", "transcript_insertion"]
-    ins = lambda p: [r for r in read_tsv(p / "out" / "transcript_differences.tsv")
+    ins = lambda p: [r for r in read_tsv(p / "out" / "validation_differences.tsv")
                      if r["kind"] == "transcript_insertion"][0]
     keep = ("transcript_allele", "transcript_position", "residue")
     assert {k: ins(tmp_path / "n")[k] for k in keep} == {k: ins(tmp_path / "d")[k] for k in keep}

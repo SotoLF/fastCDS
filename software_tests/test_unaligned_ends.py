@@ -39,7 +39,7 @@ def run(binary, tmp_path, exons, cds, mrna_of, cigar=None, cds_seq=CDS, phase=0,
         extra += ["--alignments", sam]
     tx, adj = tv.run_tx(out, fa, tv.transcript_fasta(tmp_path, mrna), *extra)
     diffs = [(d["region"], d["kind"], d["transcript_position"], d["residue"], len(d["transcript_allele"]))
-             for d in read_tsv(out / "transcript_differences.tsv")]
+             for d in read_tsv(out / "validation_differences.tsv")]
     return tx[0], adj["D"], diffs
 
 

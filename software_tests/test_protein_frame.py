@@ -1,4 +1,4 @@
-"""v14/05 (B2): transcript_differences region / residue and the cds_* counts
+"""v14/05 (B2): validation_differences region / residue and the cds_* counts
 use the protein's CDS in the mRNA when --proteins verifies the numbering or
 the shifted numbering is renumbered (an --alignments record); the annotated
 CDS otherwise. Mixed events are one row (5'UTR+CDS / CDS+3'UTR) counting only
@@ -28,7 +28,7 @@ def _run(binary, tmp_path, fa, gtf, mrna, protein, cigar=None):
         extra += ["--alignments", sam]
     tx, adj = tv.run_tx(out, fa, tv.transcript_fasta(tmp_path, mrna), *extra)
     diffs = [(d["region"], d["kind"], d["transcript_position"], d["residue"])
-             for d in read_tsv(out / "transcript_differences.tsv")]
+             for d in read_tsv(out / "validation_differences.tsv")]
     t = tx[0]
     return (t["alignment_source"], t["genome_vs_mrna"], t["cds_indels"], t["cds_substituted_nt"],
             t["cds_transcript_only_nt"], t["utr_events"]), diffs, adj["D"]

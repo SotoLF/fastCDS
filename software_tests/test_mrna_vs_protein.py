@@ -33,7 +33,7 @@ def _run(binary, tmp_path, gtf, fa, mrna, protein, cigar=None, chrom="chrF", pos
         sam.write_text(f"@HD\tVN:1.6\nENSTT.1\t0\t{chrom}\t{pos}\t60\t{cigar}\t*\t0\t0\t{mrna}\t*\n")
         extra += ["--alignments", sam]
     tx, adj = tv.run_tx(out, fa, tv.transcript_fasta(tmp_path, mrna), *extra)
-    prot = read_tsv(out / "validation_proteins.tsv")[0]
+    prot = read_tsv(out / "validation_transcripts.tsv")[0]
     t = tx[0]
     return t["alignment_source"], t["mrna_vs_protein"], prot["genome_vs_protein"], adj["D"]["coordinate_status"]
 

@@ -1,5 +1,5 @@
 """v14: map_displacement / map_offset_pattern are no longer computed nor
-written (adjusted_domains.tsv, adjusted_domains_copies.tsv); the protein-level
+written (validation_summary.tsv, validation_summary_copies.tsv); the protein-level
 statuses are ok / substitution / indel."""
 
 from __future__ import annotations
@@ -29,10 +29,10 @@ def test_tables_without_the_columns(binary, tmp_path):
     out, fa, rna, pep, _ = tv.copies_case(binary, tmp_path)
     fv.main(["--results", str(out), "--genome", str(fa), "--transcripts", str(rna),
              "--proteins", str(pep)])
-    for t in ("adjusted_domains.tsv", "adjusted_domains_copies.tsv"):
+    for t in ("validation_summary.tsv", "validation_summary_copies.tsv"):
         header = (out / t).read_text().splitlines()[0].split("\t")
-        assert header == fv.ADJUSTED_HEADER
-    run = read_tsv(out / "adjusted_domains.tsv")
+        assert header == fv.SUMMARY_HEADER and not GONE & set(header)
+    run = read_tsv(out / "validation_summary.tsv")
     assert [(r["input_id"], r["coordinate_status"], r["corrected_blocks"]) for r in run] == [
         ("D", "unchanged", "27-38")]
 

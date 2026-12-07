@@ -102,7 +102,7 @@ def _run(binary, tmp_path, chance, proteins, sam_contig=None):
         sam.write_text(f"@HD\tVN:1.6\nENSTT.1\t0\t{sam_contig}\t20\t60\t30S75=\t*\t0\t0\t{mrna}\t*\n")
         extra += ["--alignments", sam]
     tx, adj = tv.run_tx(out, fa, tv.transcript_fasta(tmp_path, mrna), *extra)
-    diffs = read_tsv(out / "transcript_differences.tsv")
+    diffs = read_tsv(out / "validation_differences.tsv")
     t, d = tx[0], adj["D"]
     return ((t["alignment_source"], t["genome_vs_mrna"], t["cds_unaligned_nt"], t["mrna_unaligned_terminal_nt"]),
             diffs, (d["coordinate_status"], d["original_blocks"], d["corrected_blocks"]))

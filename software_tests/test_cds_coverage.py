@@ -163,9 +163,9 @@ def _copy_case(binary, tmp_path, after_cds):
     rna = tv.transcript_fasta(tmp_path, region, tid="NM_000011")
     fv.main(["--results", str(out), "--genome", str(fa), "--transcripts", str(rna)])
     tx = read_tsv(out / "validation_transcripts.tsv")[0]
-    c = read_tsv(out / "transcript_copies.tsv")[0]
+    c = read_tsv(out / "validation_transcripts_copies.tsv")[0]
     return (tx["genome_vs_mrna"], tx["n_copies_matching_cds"],
-            c["copy_genome_vs_mrna"], c["copy_mrna_unaligned_terminal_nt"])
+            c["genome_vs_mrna"], c["mrna_unaligned_terminal_nt"])
 
 
 @pytest.mark.parametrize("after_cds,copy_status,matching", [
