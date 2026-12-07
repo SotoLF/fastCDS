@@ -1,5 +1,10 @@
 cmake_minimum_required(VERSION 3.16)
-project(fastCDS VERSION 1.0.0 LANGUAGES CXX)
+# The software version has a single source: the VERSION file at the top of the
+# repository (also read by pyproject.toml and the Python package).
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" FASTCDS_VERSION LIMIT_COUNT 1)
+string(STRIP "${FASTCDS_VERSION}" FASTCDS_VERSION)
+project(fastCDS VERSION ${FASTCDS_VERSION} LANGUAGES CXX)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -38,6 +43,8 @@ add_executable(fastCDS src/main.cpp ${SOURCES})
 
 # Link libraries
 target_link_libraries(fastCDS Threads::Threads)
+# `fastCDS --version` and run_metadata.json print this (include/version.hpp).
+target_compile_definitions(fastCDS PRIVATE FASTCDS_VERSION="${FASTCDS_VERSION}")
 
 # Optional: Enable OpenMP for parallel processing
 find_package(OpenMP)

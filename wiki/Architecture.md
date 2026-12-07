@@ -96,3 +96,7 @@ The suite is pytest, split by concern under `software_tests/`:
 pip install -r software_tests/requirements-dev.txt && pip install -e python/
 pytest -q
 ```
+
+## Version
+
+The version has one source, the `VERSION` file at the top of the repository. CMake reads it (`project(... VERSION ...)` and the `FASTCDS_VERSION` definition used by `fastCDS --version` and `run_metadata.json`), `pyproject.toml` takes it as dynamic metadata (`metadata.version.provider = "scikit_build_core.metadata.regex"`), and the Python package reports it as `fastCDS.__version__` (read from `VERSION` in a source checkout, from the package metadata once installed). `CITATION.cff` and `python/pyproject.toml` cannot read a file, so they carry the value by hand; `software_tests/test_version.py` fails when any of them disagrees. To release, change `VERSION` and those two files.

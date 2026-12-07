@@ -41,7 +41,22 @@ from .fetch import fetch_index
 from . import prepare
 
 
-__version__ = "2.4.0"
+def _version() -> str:
+    """The software version. In a source checkout it is read from the VERSION
+    file at the top of the repository (the single source CMake and
+    pyproject.toml read too); an installed package reports its metadata."""
+    from pathlib import Path
+    top = Path(__file__).resolve().parents[2]
+    if (top / "VERSION").is_file() and (top / "CMakeLists.txt").is_file():
+        return (top / "VERSION").read_text().strip()
+    try:
+        from importlib.metadata import version
+        return version("fastCDS")
+    except Exception:          # not installed and not in a checkout
+        return "unknown"
+
+
+__version__ = _version()
 __all__ = [
     "Mapper",
     "MappingResult",

@@ -3,6 +3,7 @@
 #include "domain_mapper.hpp"
 #include "output_writer.hpp"
 #include "utils.hpp"
+#include "version.hpp"
 #include <iostream>
 #include <map>
 #include <set>
@@ -387,7 +388,7 @@ bool report_unresolved_ids(const GTFParser& parser, const DomainMapper& mapper) 
 }
 
 void print_version() {
-    std::cout << "fastCDS 2.4.0 (index format v" << INDEX_FORMAT_VERSION << ")\n";
+    std::cout << "fastCDS " << FASTCDS_VERSION << " (index format v" << INDEX_FORMAT_VERSION << ")\n";
 }
 
 bool parse_output_kind(const std::string& s, OutputKind& out) {
