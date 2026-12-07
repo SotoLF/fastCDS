@@ -108,7 +108,7 @@ std::string bed_name(const DomainResult& r) {
 
 const char* kSummaryHeader =
 "input_id\tprotein_id\ttranscript_id\tgene_id\tgene_name\tdomain_id\tchrom\tstrand\t"
-"aa_start\taa_end\tdomain_length_aa\tdomain_length_nt\tprotein_length_aa\t"
+"aa_start\taa_end\trequested_length_aa\trequested_length_nt\tmapped_length_nt\tgtf_protein_length_aa\t"
 "domain_genomic_start\tdomain_genomic_end\tn_coding_segments\tmap_completeness\t"
 "map_incomplete_reason\tno_domain_mode\t"
 "input_id_type\tis_mane_select\tis_ensembl_canonical\t"
@@ -153,9 +153,10 @@ void append_summary_row(std::ostream& f, const DomainResult& r) {
         if (r.domain.has_domain()) {
             f << r.domain.start << "\t" << r.domain.end
               << "\t" << (r.domain.end - r.domain.start + 1)
-              << "\t" << ((r.domain.end - r.domain.start + 1) * 3);
+              << "\t" << ((r.domain.end - r.domain.start + 1) * 3)
+              << "\t0";                                  // mapped_length_nt
         } else {
-            f << "NA\tNA\tNA\tNA";
+            f << "NA\tNA\tNA\tNA\tNA";
         }
         // Refused: map_completeness unmapped, map_incomplete_reason = why.
         f << "\tNA\tNA\tNA\t0\tunmapped\t" << r.unmapped.reason << "\t"
@@ -174,10 +175,11 @@ void append_summary_row(std::ostream& f, const DomainResult& r) {
     f << "\t"; w_str_or_na(f, s.domain_id);
     f << "\t" << s.chrom << "\t" << s.strand << "\t";
     if (s.no_domain_mode) {
-        f << "NA\tNA\tNA\tNA";
+        f << "NA\tNA\tNA\tNA\tNA";
     } else {
         f << s.aa_start << "\t" << s.aa_end
-          << "\t" << s.domain_length_aa << "\t" << s.domain_length_nt;
+          << "\t" << s.domain_length_aa << "\t" << s.domain_length_nt
+          << "\t" << s.mapped_length_nt;
     }
     f << "\t" << s.protein_length_aa
       << "\t";

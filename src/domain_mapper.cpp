@@ -57,6 +57,9 @@ struct DomainGenomic {
     std::vector<Range> ranges;
     uint32_t total_protein_length_aa = 0;
     bool fully_mapped = false;
+    // nt of the requested range projected onto the annotated CDS, counted in
+    // CDS coordinates (the clamped [domain_nt_start, domain_nt_end]).
+    uint32_t mapped_nt = 0;
 };
 
 DomainGenomic map_domain_to_genomic(const ProteinDomain& d,
@@ -91,6 +94,8 @@ DomainGenomic map_domain_to_genomic(const ProteinDomain& d,
         // comparing projected and requested nt, and cheaper.
         dg.fully_mapped = grid_start >= lead;
     }
+    // From the same clamped bounds, no extra pass over the CDS.
+    dg.mapped_nt = domain_nt_end - domain_nt_start + 1;
 
     for (size_t i = 0; i < cds_tx_order.size(); ++i) {
         uint32_t cds_nt_start = cumulative[i];
@@ -229,7 +234,7 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
     if (!looks_like_transcript(d.protein_id)) {
         intervals = gtf_.get_protein_intervals(d.protein_id);
         if (intervals && !intervals->empty()) {
-            input_id_type = "ENSP";
+            input_id_type = "protein";      // resolved through the protein index
             strip_version(resolved_protein_id);
             const std::string* tx = gtf_.get_transcript_id(d.protein_id);
             if (tx) resolved_transcript_id = *tx;
@@ -239,7 +244,7 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
         std::string mapped_protein;
         intervals = gtf_.get_transcript_intervals(d.protein_id, &mapped_protein);
         if (intervals && !intervals->empty()) {
-            input_id_type = "ENST";
+            input_id_type = "transcript";   // resolved through the transcript index
             resolved_transcript_id = d.protein_id;
             strip_version(resolved_transcript_id);
             resolved_protein_id = mapped_protein; // already unversioned in index
@@ -382,6 +387,7 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
         s.aa_end = d.end;
         s.domain_length_aa = d.has_domain() ? (d.end - d.start + 1) : 0;
         s.domain_length_nt = domain_length_nt;
+        s.mapped_length_nt = d.has_domain() ? dg.mapped_nt : 0;
         s.protein_length_aa = dg.total_protein_length_aa;
         s.domain_genomic_start = domain_g_min;
         s.domain_genomic_end = domain_g_max;

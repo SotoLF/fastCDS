@@ -16,7 +16,7 @@ Usually not. It flags cases where the sum of CDS lengths isn't a clean multiple 
 
 ## A query has `reason = no_CDS_for_protein` - what's going on?
 
-You probably passed a transcript ID for a *non-coding* transcript (lncRNA, processed transcript, ...). There's no CDS to map onto, so the row goes to `unmapped_domains.tsv`. The summary's `input_id_type` column distinguishes ENSP / ENST queries.
+You probably passed a transcript ID for a *non-coding* transcript (lncRNA, processed transcript, ...). There's no CDS to map onto, so the row goes to `unmapped_domains.tsv`. The summary row has `map_completeness = unmapped`, `map_incomplete_reason = no_CDS_for_protein` and the transcript in `transcript_id`.
 
 ## How do I build a query BED from a domain database (Pfam, InterProScan, UniProt)?
 

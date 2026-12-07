@@ -39,8 +39,10 @@ def _read_tsv(path: str) -> pd.DataFrame:
 # Columns that should be numeric where present. Keeping the conversion
 # centralized means new C++ columns just need to land in one of these sets.
 _INT_COLS = {
-    "aa_start", "aa_end", "domain_length_aa", "domain_length_nt",
-    "protein_length_aa", "domain_genomic_start", "domain_genomic_end",
+    "aa_start", "aa_end", "requested_length_aa", "requested_length_nt", "mapped_length_nt",
+    "gtf_protein_length_aa", "domain_genomic_start", "domain_genomic_end",
+    # names used by runs written before the rename
+    "domain_length_aa", "domain_length_nt", "protein_length_aa",
     "n_coding_segments", "cds_nt_remainder", "cds_start_phase",
     "n_short_introns",
     "feature_part", "exon_number",

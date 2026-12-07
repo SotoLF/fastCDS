@@ -70,6 +70,7 @@ def test_fully_mapped_counts_every_requested_nt(binary, tmp_path, strand, phase,
         qid = f"W{a}_{b}"
         nts = [3 * (k - 1) + j - lead for k in range(a, b + 1) for j in range(3)]
         want = {pos[n] for n in nts if 0 <= n < len(pos)}
+        projected = len(want)
         assert seg.get(qid, set()) == want, qid           # coordinates unchanged
         full = len(want) == len(nts)
         refused = not want                         # no requested nt in the CDS
@@ -77,6 +78,9 @@ def test_fully_mapped_counts_every_requested_nt(binary, tmp_path, strand, phase,
             (("complete", "-") if full else ("partial", "gtf_incomplete"))
         assert (s[qid]["map_completeness"], s[qid]["map_incomplete_reason"]) == want, qid
         assert s[qid]["cds_length_mismatch"] == ("NA" if refused else str(mismatch).lower()), qid
+        # mapped_length_nt: the projected nt, from map's own bounds
+        assert s[qid]["requested_length_nt"] == str(len(nts)), qid
+        assert s[qid]["mapped_length_nt"] == str(projected), qid
         # residue 1 of a lead-padded CDS is partial; every later start is not
         if a == 1 and lead and b <= plen:
             assert not full

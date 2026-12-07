@@ -119,7 +119,7 @@ def test_incomplete_5prime_cds_uses_first_frame(binary, tmp_path, strand):
     s = summary_by_id(out)
     assert s["D_EARLY"]["cds_start_phase"] == "2"
     assert s["D_EARLY"]["cds_incomplete"] == "start"
-    assert s["D_EARLY"]["protein_length_aa"] == "20"
+    assert s["D_EARLY"]["gtf_protein_length_aa"] == "20"
     assert s["D_EARLY"]["cds_length_mismatch"] == "false"
     # Residues 2..4 = the first three full codons, right after the 2 lead bases.
     if strand == "+":

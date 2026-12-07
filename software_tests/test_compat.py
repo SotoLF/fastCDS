@@ -119,7 +119,7 @@ def test_refseq_par_copies_stay_separate(binary, tmp_path):
                 "NM_000009.2_1\t1\t10\tY_COPY\n", tmp_path)
     s = summary_by_id(tmp_path)
     assert s["BY_PROTEIN"]["chrom"] == "NC_000023.11"
-    assert s["BY_PROTEIN"]["protein_length_aa"] == "30"
+    assert s["BY_PROTEIN"]["gtf_protein_length_aa"] == "30"
     assert s["BY_PROTEIN"]["domain_genomic_start"] == "100"
     assert s["Y_COPY"]["chrom"] == "NC_000024.10"
     assert s["Y_COPY"]["transcript_id"] == "NM_000009_1"

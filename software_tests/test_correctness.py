@@ -89,8 +89,8 @@ def test_enst_input_equals_ensp(out_all):
     query — only input_id_type differs."""
     summary = summary_by_id(out_all)
     ensp, enst = summary["Q1_ENSP"], summary["Q2_ENST"]
-    assert ensp["input_id_type"] == "ENSP"
-    assert enst["input_id_type"] == "ENST"
+    assert ensp["input_id_type"] == "protein"
+    assert enst["input_id_type"] == "transcript"
     assert enst["protein_id"] == "ENSP1"
     assert enst["domain_genomic_start"] == ensp["domain_genomic_start"]
     assert enst["domain_genomic_end"] == ensp["domain_genomic_end"]

@@ -107,8 +107,9 @@ struct MappingSummaryRow {
     uint32_t aa_start;            // 0 => no_domain
     uint32_t aa_end;
     uint32_t domain_length_aa;
-    uint32_t domain_length_nt;
-    uint32_t protein_length_aa;
+    uint32_t domain_length_nt;    // written as requested_length_nt
+    uint32_t mapped_length_nt = 0; // nt projected onto the annotated CDS
+    uint32_t protein_length_aa;   // written as gtf_protein_length_aa
     uint32_t domain_genomic_start;
     uint32_t domain_genomic_end;
     uint32_t n_coding_segments;
@@ -132,9 +133,10 @@ struct MappingSummaryRow {
     uint8_t cds_start_phase = 0;      // GTF frame of the first CDS
     std::string cds_incomplete;       // no | start | end | both | NA
     uint32_t n_short_introns = 0;     // introns shorter than --short-intron-nt
-    // "ENSP" if the input id matched a protein, "ENST" if it matched a
-    // transcript directly. Written to summary so users can audit.
-    std::string input_id_type;        // "ENSP" | "ENST" | ""
+    // How the query id resolved: "protein" (protein index; ENSP, NP_, ...) or
+    // "transcript" (transcript index; ENST, NM_, ...), whatever the
+    // annotation. Written to the summary (NA for refused queries).
+    std::string input_id_type;        // "protein" | "transcript" | ""
 };
 
 struct UnmappedDomainRow {
