@@ -205,8 +205,15 @@ void GTFParser::process_record(const GTFRecord& record) {
         if (!tags.empty()) {
             TranscriptFlags& tf = transcript_flags_[transcript_id];
             for (const auto& t : tags) {
-                if (t == "MANE_Select") tf.is_mane_select = true;
-                else if (t == "Ensembl_canonical") tf.is_ensembl_canonical = true;
+                // GENCODE writes MANE_Select, RefSeq "MANE Select". MANE Plus
+                // Clinical and RefSeq Select are other sets and not counted.
+                if (t == "MANE_Select" || t == "MANE Select") {
+                    tf.is_mane_select = true;
+                    gtf_has_mane_tag_ = true;
+                } else if (t == "Ensembl_canonical") {
+                    tf.is_ensembl_canonical = true;
+                    gtf_has_canonical_tag_ = true;
+                }
                 else if (t == "cds_start_NF") tf.cds_start_nf = true;
                 else if (t == "cds_end_NF") tf.cds_end_nf = true;
             }
@@ -272,6 +279,7 @@ std::string GTFParser::get_gene_id_by_tx(const std::string& transcript_id) const
 
 TriBool GTFParser::is_mane_select(const std::string& transcript_id) const {
     if (!gtf_has_tags_) return TriBool::NA;
+    if (tag_vocab_stored_ && !gtf_has_mane_tag_) return TriBool::NA;
     auto it = transcript_flags_.find(strip_version(transcript_id));
     if (it == transcript_flags_.end()) return TriBool::FALSE_;
     return it->second.is_mane_select ? TriBool::TRUE_ : TriBool::FALSE_;
@@ -279,6 +287,7 @@ TriBool GTFParser::is_mane_select(const std::string& transcript_id) const {
 
 TriBool GTFParser::is_ensembl_canonical(const std::string& transcript_id) const {
     if (!gtf_has_tags_) return TriBool::NA;
+    if (tag_vocab_stored_ && !gtf_has_canonical_tag_) return TriBool::NA;
     auto it = transcript_flags_.find(strip_version(transcript_id));
     if (it == transcript_flags_.end()) return TriBool::FALSE_;
     return it->second.is_ensembl_canonical ? TriBool::TRUE_ : TriBool::FALSE_;
@@ -368,8 +377,16 @@ ErrorCode GTFParser::save_index(const std::string& filename) const {
     file.write(reinterpret_cast<const char*>(&magic), sizeof(magic));
     file.write(reinterpret_cast<const char*>(&version), sizeof(version));
 
-    // Index-wide flag: did the source GTF carry any `tag "..."` attribute?
-    uint8_t has_tags = gtf_has_tags_ ? 1u : 0u;
+    // Index-wide tag byte. bit 0: the GTF carries some `tag "..."`; when it
+    // does, bit 7 says bits 1-2 are stored: bit 1 MANE Select used, bit 2
+    // Ensembl_canonical used. A GTF without tags still writes 0, so readers
+    // that only test `!= 0` (fastCDS <= 2.4.0) keep reading NA for it.
+    uint8_t has_tags = 0;
+    if (gtf_has_tags_) {
+        has_tags = 0x01u | 0x80u
+                 | (gtf_has_mane_tag_      ? 0x02u : 0u)
+                 | (gtf_has_canonical_tag_ ? 0x04u : 0u);
+    }
     file.write(reinterpret_cast<const char*>(&has_tags), sizeof(has_tags));
 
     auto write_str = [&](const std::string& s) {
@@ -472,7 +489,12 @@ ErrorCode GTFParser::load_index(const std::string& filename) {
 
     uint8_t has_tags = 0;
     file.read(reinterpret_cast<char*>(&has_tags), sizeof(has_tags));
+    // Older indices wrote exactly 0 or 1 here: no vocabulary bits, so they
+    // keep the old rule for MANE / canonical (see tag_vocab_stored_).
     gtf_has_tags_ = (has_tags != 0);
+    tag_vocab_stored_ = (has_tags & 0x80u) != 0;
+    gtf_has_mane_tag_ = (has_tags & 0x02u) != 0;
+    gtf_has_canonical_tag_ = (has_tags & 0x04u) != 0;
     nf_tags_stored_ = (version >= 4);
 
     auto read_str = [&]() {

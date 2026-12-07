@@ -16,7 +16,7 @@ curl -O https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_49/gen
 gunzip gencode.v49.primary_assembly.annotation.gtf.gz
 ```
 
-The three dialects differ only slightly, and fastCDS handles each: GENCODE and Ensembl share the format (`gene_name`, `protein_id`, `transcript_id`, plus `tag` for MANE Select / Ensembl_canonical); RefSeq uses `gene` instead of `gene_name` and carries no MANE tags (those columns report `NA`). IDs are matched with the `.version` suffix stripped on both the GTF and BED sides, so versioned and unversioned IDs interoperate.
+The three dialects differ only slightly, and fastCDS handles each: GENCODE and Ensembl share the format (`gene_name`, `protein_id`, `transcript_id`, plus `tag` for MANE Select / Ensembl_canonical); RefSeq uses `gene` instead of `gene_name`, writes `tag "MANE Select"` (with a space) in recent releases and has no Ensembl_canonical tag (that column reports `NA`). IDs are matched with the `.version` suffix stripped on both the GTF and BED sides, so versioned and unversioned IDs interoperate.
 
 ### Custom GTF
 

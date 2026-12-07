@@ -210,8 +210,8 @@ One row per input query, written for every `--output` mode.
 | `map_incomplete_reason` | string | `-` for `complete` and `structure_only`; `gtf_incomplete` for `partial`; for `unmapped`, the refusal reason: `domain_beyond_protein_length`, `no_overlap`, `no_CDS_for_protein`, `protein_not_in_index` |
 | `no_domain_mode` | bool | `true` if the BED row had no aa range |
 | `input_id_type` | `ENSP` / `ENST` / `NA` | Which kind of id the user supplied |
-| `is_mane_select` | `true` / `false` / `NA` | MANE Select transcript? `NA` if the GTF lacks `tag` attributes. |
-| `is_ensembl_canonical` | `true` / `false` / `NA` | Ensembl_canonical transcript? `NA` if the GTF lacks `tag` attributes. |
+| `is_mane_select` | `true` / `false` / `NA` | MANE Select transcript (GENCODE `tag "MANE_Select"`, RefSeq `tag "MANE Select"`)? `NA` if the annotation uses no MANE Select tag at all |
+| `is_ensembl_canonical` | `true` / `false` / `NA` | Ensembl_canonical transcript (`tag "Ensembl_canonical"`)? `NA` if the annotation uses no Ensembl_canonical tag at all (RefSeq never does) |
 | `cds_length_mismatch` | `true` / `false` / `NA` | `true` if the CDS does not end on a codon boundary and the transcript is not tagged `cds_end_NF` (Sec, readthrough); `false` otherwise; `NA` for refused queries (`map_completeness = unmapped`), whose CDS is not reported |
 | `cds_nt_remainder` | int (0, 1, 2) | Leftover nt after the last full codon, counted from the first CDS's frame |
 | `cds_start_phase` | int (0, 1, 2) | GTF frame of the first CDS; non-zero on 5'-incomplete models, where residue 1 is a partial codon |
@@ -296,7 +296,7 @@ Written only with `--output all`. Records `tool` / `version` / `timestamp_utc`, 
 
 ### MANE Select / Ensembl Canonical
 
-GENCODE GTFs (since v34) carry `tag "MANE_Select"` and `tag "Ensembl_canonical"`. The tool surfaces these in `is_mane_select` / `is_ensembl_canonical` (`true` / `false` / `NA`) on `domain_mapping_summary.tsv` and every feature TSV. `NA` is reserved for GTFs that carry no `tag` attribute anywhere (typical of base Ensembl) - distinct from `false` ("tags exist, but not on this transcript"). Filter to MANE Select queries with:
+GENCODE GTFs (since v34) carry `tag "MANE_Select"` and `tag "Ensembl_canonical"`; RefSeq GTFs of recent releases carry `tag "MANE Select"` (with a space; older ones, such as GRCh37 p13, have only `RefSeq Select`). The tool surfaces these in `is_mane_select` / `is_ensembl_canonical` (`true` / `false` / `NA`) on `domain_mapping_summary.tsv` and every feature TSV. Each flag is `NA` when the annotation does not use that tag at all - no MANE Select tag anywhere (older GENCODE, RefSeq GRCh37, many species), no Ensembl_canonical tag anywhere (RefSeq), or no `tag` attribute at all (base Ensembl) - and `false` when the annotation uses it but not on this transcript. `MANE Plus Clinical` and `RefSeq Select` are not counted. The flags are read when the index is built: rebuild indices made with fastCDS 2.4.0 or earlier to get them (older indices still load and keep the old rule, where any tag in the GTF made a missing flag `false`). Filter to MANE Select queries with:
 
 ```bash
 awk -F'\t' 'NR==1 || $21=="true"' domain_mapping_summary.tsv   # col 21 = is_mane_select

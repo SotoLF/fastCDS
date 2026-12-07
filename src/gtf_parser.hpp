@@ -100,6 +100,14 @@ private:
     // when intervals are finalized. Used for the cds_length_mismatch flag.
     std::unordered_map<std::string, uint32_t> protein_cds_total_nt_;
     bool gtf_has_tags_ = false;
+    // Does the annotation use the MANE Select / Ensembl_canonical tags at all?
+    // Without them the flags are unknown (NA), not false: RefSeq has no
+    // Ensembl_canonical, and older annotations have no MANE.
+    bool gtf_has_mane_tag_ = false;
+    bool gtf_has_canonical_tag_ = false;
+    // False for indices written before the two flags above were stored (they
+    // keep the old rule: any tag in the GTF -> false when absent).
+    bool tag_vocab_stored_ = true;
     // False for v3 indices, which predate the cds_start_NF / cds_end_NF bits.
     bool nf_tags_stored_ = true;
     std::string current_file_;
@@ -147,8 +155,9 @@ public:
     std::string get_gene_name_by_tx(const std::string& transcript_id) const;
     std::string get_gene_id_by_tx(const std::string& transcript_id) const;
 
-    // Transcript-level MANE/canonical. If the GTF carried no `tag` attribute
-    // at all, returns TriBool::NA; otherwise true/false.
+    // Transcript-level MANE Select / Ensembl_canonical: NA when the annotation
+    // does not use that tag at all (or carries no tag), else true/false.
+    // MANE Select is read as GENCODE `MANE_Select` and RefSeq `MANE Select`.
     TriBool is_mane_select(const std::string& transcript_id) const;
     TriBool is_ensembl_canonical(const std::string& transcript_id) const;
     // GENCODE/Ensembl incomplete-CDS tags. NA when the GTF has no tags or the
@@ -185,6 +194,9 @@ public:
         transcript_flags_.clear();
         protein_cds_total_nt_.clear();
         gtf_has_tags_ = false;
+        gtf_has_mane_tag_ = false;
+        gtf_has_canonical_tag_ = false;
+        tag_vocab_stored_ = true;
         nf_tags_stored_ = true;
     }
     size_t estimate_memory_usage() const;
