@@ -1461,6 +1461,9 @@ class TxAlignment:
     # The same per-base placement when the numbering is right (numbering_ok
     # True), computed only to read recovered residues past the annotated CDS.
     t2g_beyond: list[tuple[int, str]] | None = None
+    # Short `gap` spaces the --alignments record skips as introns (N): left
+    # out of the aligned sequence (_pieces), here and in _mrna_to_genome.
+    record_introns: frozenset = frozenset()
     # Every annotated coding base has an mRNA base in the alignment. identical /
     # utr_only alone do not say so: an alignment that stops inside the CDS
     # leaves the rest without an event.
@@ -1480,9 +1483,30 @@ def _outside_exons(T: str, blocks: list[tuple[int, int, int]]) -> int:
     return t_lo + len(T[t_hi:].rstrip("A"))
 
 
-def _pieces(q: Query, use_utr: bool) -> list[tuple[int, int, str]]:
+def _pieces(q: Query, use_utr: bool,
+            introns: frozenset = frozenset()) -> list[tuple[int, int, str]]:
+    """Exonic pieces to align (UTR, CDS, and the short `gap` spaces aligned
+    with them), minus the `gap` spaces in `introns`."""
     pieces = q.exons if use_utr else [(r.g_start, r.g_end, "CDS") for r in q.rows]
+    if introns:
+        pieces = [p for p in pieces if not (p[2] == "gap" and (p[0], p[1]) in introns)]
     return sorted(pieces, reverse=(q.strand == "-"))
+
+
+def _record_introns(aln: "Alignment", q: Query) -> frozenset:
+    """The short `gap` spaces (SHORT_GAP_NT) that the --alignments record skips
+    as an intron: an N operation spanning exactly that space. They are not
+    aligned as genome bases (they would read as a deletion)."""
+    gaps = {(s, e) for s, e, kind in q.exons if kind == "gap"}
+    if not gaps:
+        return frozenset()
+    skipped, p = set(), aln.pos
+    for op, n in aln.cigar:
+        if op == "N" and (p, p + n - 1) in gaps:
+            skipped.add((p, p + n - 1))
+        if op in "M=XDN":
+            p += n
+    return frozenset(skipped)
 
 
 def _spliced(q: Query, genome: Genome, contig: str, pieces
@@ -1532,11 +1556,17 @@ def align_transcript(q: Query, genome: Genome, contig: str, T: str,
     --alignments record, its alignment is used as given; a string says why
     there is no usable record, and validate aligns the transcript itself."""
     mode = "exons" if use_utr else "cds"
-    G, gpos, cds_first, cds_last = _spliced(q, genome, contig, _pieces(q, use_utr))
+    introns = _record_introns(aln, q) if use_utr and isinstance(aln, Alignment) else frozenset()
+    G, gpos, cds_first, cds_last = _spliced(q, genome, contig, _pieces(q, use_utr, introns))
     fixed = None
     source = "internal"
     if isinstance(aln, Alignment):
         fixed = _from_alignment(aln, G, gpos, T, use_utr)
+        if isinstance(fixed, str) and introns:
+            # The record is not usable: the 30-nt heuristic, as without it.
+            introns = frozenset()
+            G, gpos, cds_first, cds_last = _spliced(q, genome, contig, _pieces(q, use_utr))
+            fixed = _from_alignment(aln, G, gpos, T, use_utr)
         if isinstance(fixed, str):
             source, fixed = "internal:" + fixed, None
         else:
@@ -1572,7 +1602,7 @@ def align_transcript(q: Query, genome: Genome, contig: str, T: str,
         blocks, events = align(G, T, gi, tj, scoring)
         if sum(n for _, _, n in blocks) < 0.8 * (min(len(G), len(T)) if use_utr else len(G)):
             return TxAlignment("unalignable", mode, source=source)
-        gap_pos = {p for s, e, kind in _pieces(q, use_utr) if kind == "gap"
+        gap_pos = {p for s, e, kind in _pieces(q, use_utr, introns) if kind == "gap"
                    for p in range(s, e + 1)}
         if gap_pos:
             _snap_deletions_to_gaps(G, blocks, events,
@@ -1592,6 +1622,7 @@ def align_transcript(q: Query, genome: Genome, contig: str, T: str,
         cds_t = next((g2t[g] - (g - cds_first) for g in range(cds_first, len(G))
                       if g2t[g] >= 0), cds_first)
     tx = TxAlignment("aligned", mode, events, cds_first, cds_last, cds_t, source=source)
+    tx.record_introns = introns
     tx.blocks = blocks
     g_index = {p: i for i, p in enumerate(gpos)}
     coding = _coding_positions(q)
@@ -1616,7 +1647,7 @@ def align_transcript(q: Query, genome: Genome, contig: str, T: str,
     # place: its residue is counted as without coordinate.
     g_of = g_index
     insert_at = {e.g: e for e in events if e.kind == "ins"}
-    gap_pos = {p for s, e, kind in _pieces(q, use_utr) if kind == "gap"
+    gap_pos = {p for s, e, kind in _pieces(q, use_utr, introns) if kind == "gap"
                for p in range(s, e + 1)}
     bases: list[tuple[int, int, str]] = []
     prev_g = None
@@ -1835,7 +1866,7 @@ def _mrna_to_genome(q: Query, genome: Genome, contig: str, tx: TxAlignment,
     """Per mRNA base, its genomic coordinate and genome-side base through the
     alignment's blocks over the annotated exons, or (-1, '-') where the
     alignment gives it none (soft clip, insertion, outside the exons)."""
-    G, gpos, _, _ = _spliced(q, genome, contig, _pieces(q, tx.mode == "exons"))
+    G, gpos, _, _ = _spliced(q, genome, contig, _pieces(q, tx.mode == "exons", tx.record_introns))
     out = [(-1, "-")] * len(T)
     blocks = tx.blocks if tx.status == "aligned" else [(0, 0, min(len(G), len(T)))]
     for g0, t0, n in blocks:
@@ -2723,7 +2754,10 @@ def main(argv: list[str] | None = None) -> int:
                         "annotation release, or any spliced aligner's BAM/SAM "
                         "(minimap2 -ax splice --eqx). For each transcript the record on "
                         "the run's contig is used; transcripts without one are aligned "
-                        "by validate. Without --transcripts, the mRNA sequences are "
+                        "by validate. A space between exons shorter than 30 nt is aligned "
+                        "with the exons (genome bases the mRNA may lack), unless the "
+                        "record skips exactly that space with N: then it is an intron, "
+                        "not a deletion. Without --transcripts, the mRNA sequences are "
                         "taken from the records.")
     p.add_argument("--align-scoring", default=",".join(map(str, SCORING)),
                    metavar="M,X,O,E",
