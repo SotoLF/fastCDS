@@ -98,9 +98,10 @@ def test_enst_input_equals_ensp(out_all):
 
 def test_selenoprotein_like_cds_mismatch(out_all):
     """A CDS whose length isn't a multiple of 3 (selenoprotein-like) is still
-    mapped, but flagged: cds_length_mismatch=true and status carries
-    `_cds_mismatch`."""
+    mapped, but flagged: cds_length_mismatch=true, independently of
+    map_completeness."""
     q7 = summary_by_id(out_all)["Q7_SEC"]
     assert q7["cds_length_mismatch"] == "true"
     assert q7["cds_nt_remainder"] == "1"
-    assert "_cds_mismatch" in q7["status"]
+    assert q7["map_completeness"] == "complete"
+    assert q7["map_incomplete_reason"] == "-"

@@ -80,6 +80,14 @@ UNMAPPED_STATUSES = {
     "domain_beyond_protein_length", "no_overlap",
 }
 
+
+def map_refused(r: dict) -> bool:
+    """A summary row of a query map refused: map_completeness unmapped, or, in
+    runs written before map_completeness existed, status = the reason."""
+    if "map_completeness" in r:
+        return r["map_completeness"] == "unmapped"
+    return r["status"] in UNMAPPED_STATUSES
+
 # More than this many isolated differences, or any premature stop, and we call
 # it a frame problem rather than substitutions.
 MAX_SUBSTITUTIONS = 10
@@ -377,7 +385,7 @@ def read_run(results: str, prefer_utr: bool = False) -> tuple[list[Query], bool]
     queries: list[Query] = []
     with open(os.path.join(results, SUMMARY)) as fh:
         for r in csv.DictReader(fh, delimiter="\t"):
-            if r["status"] in UNMAPPED_STATUSES:
+            if map_refused(r):
                 continue
             queries.append(Query(
                 input_id=r["input_id"], protein_id=r["protein_id"],
@@ -472,7 +480,7 @@ def regenerate_structure(results: str, annotation: str, out_dir: str) -> str:
     bed = os.path.join(work, "queries.bed")
     with open(os.path.join(results, SUMMARY)) as fh, open(bed, "w") as out:
         for r in csv.DictReader(fh, delimiter="\t"):
-            if r["status"] in UNMAPPED_STATUSES:
+            if map_refused(r):
                 continue
             qid = r["protein_id"] if r["protein_id"] != "NA" else r["transcript_id"]
             fields = [qid]
@@ -2073,7 +2081,7 @@ ADJUSTED_HEADER = [
     "aa_end", "status", "original_span", "original_blocks", "corrected_span",
     "corrected_blocks", "genome_nt_diffs", "absent_in_genome_nt",
     "ambiguous_repeat", "aa_changes", "corrected_vs_protein",
-    "completeness", "incomplete_reason",
+    "validate_completeness", "validate_incomplete_reason",
 ]
 COPY_HEADER = [
     "transcript_id", "protein_id", "gene_name", "chrom", "status",
@@ -2277,14 +2285,14 @@ def main(argv: list[str] | None = None) -> int:
                "of the requested bases, so corrected_blocks is NA). A domain of a "
                "transcript that could not be aligned or checked carries the transcript "
                "status (unalignable, no_transcript, contig_not_in_genome), with "
-               "corrected_blocks NA and completeness unmapped. "
+               "corrected_blocks NA and validate_completeness unmapped. "
                "Renumbering: with --proteins and an --alignments record, when the "
                "annotated CDS numbers the residues differently from the protein and "
                "the mRNA encodes the whole protein at exactly one position, each "
                "residue is read at its place in the mRNA from that position and takes "
                "the coordinates the record gives those bases; bases the record leaves "
                "unplaced count as absent (bam_unaligned). The usual statuses and "
-               "completeness apply; original_blocks keeps map's coordinates. Only "
+               "validate_completeness apply; original_blocks keeps map's coordinates. Only "
                "with alignment_source file: with several compatible positions, or "
                "validate's own alignment (no --alignments, or internal:<reason> when "
                "the file has no usable record), the domain is not renumbered, since "
@@ -2296,7 +2304,7 @@ def main(argv: list[str] | None = None) -> int:
                "proteins), not_compared (no residue could be compared: no corrected "
                "coordinate, or every codon lacks a base or reads X), NA (no --proteins, "
                "or the protein is not in the file). "
-               "completeness (adjusted_domains*.tsv): complete | partial | unmapped, the "
+               "validate_completeness (adjusted_domains*.tsv): complete | partial | unmapped, the "
                "share of the requested bases with a coordinate in corrected_blocks, "
                "independent of status (ok/corrected do not imply complete); unmapped "
                "also when the annotated CDS numbers the residues differently from the "
@@ -2305,7 +2313,7 @@ def main(argv: list[str] | None = None) -> int:
                "which does not mean the GTF lacks every position (map's are in "
                "original_blocks; any overlap with the right region is not checked "
                "residue by residue, so it is not reported as partial). "
-               "incomplete_reason, when not complete: gtf_incomplete (residues the "
+               "validate_incomplete_reason, when not complete: gtf_incomplete (residues the "
                "annotated CDS does not number, or numbers differently and is not "
                "renumbered), bam_unaligned "
                "(bases the --alignments record leaves unplaced), internal_unaligned "

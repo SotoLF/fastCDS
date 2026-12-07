@@ -56,6 +56,7 @@ _FLOAT_COLS = {
     "domain_overlap_fraction_of_domain",
 }
 _BOOL_COLS = {
+    # fully_mapped: runs written before map_completeness replaced it
     "fully_mapped", "no_domain_mode", "cds_length_mismatch",
 }
 _TRIBOOL_COLS = {

@@ -1,5 +1,6 @@
-"""fully_mapped / status of `fastCDS map`: true only when every requested nt
-was projected onto the annotated CDS. A range that covers the partial first
+"""map_completeness / map_incomplete_reason of `fastCDS map` (from the internal
+fully_mapped): complete only when every requested nt was projected onto the
+annotated CDS. A range that covers the partial first
 codon of a 5'-incomplete CDS (first CDS frame 1 or 2) is `partial`; the
 coordinates it gets are unchanged. Both strands, a CDS over three exons whose
 inner pieces have non-zero frames, with and without a CDS-length mismatch;
@@ -53,7 +54,8 @@ def test_fully_mapped_counts_every_requested_nt(binary, tmp_path, strand, phase,
     subprocess.run([str(binary), "index", "--gtf", str(gtf), "--out", str(idx)],
                    check=True, capture_output=True, text=True)
     plen = (len(pos) + lead) // 3
-    windows = [(1, 1), (1, 4), (1, 10), (2, 5), (4, 8), (plen - 2, plen), (plen - 1, plen + 1)]
+    windows = [(1, 1), (1, 4), (1, 10), (2, 5), (4, 8), (plen - 2, plen), (plen - 1, plen + 1),
+               (plen + 1, plen + 2)]
     bed = "".join(f"P1\t{a}\t{b}\tW{a}_{b}\n" for a, b in windows)
     out = tmp_path / "out"
     run_mapping(binary, idx, bed, out)
@@ -64,15 +66,17 @@ def test_fully_mapped_counts_every_requested_nt(binary, tmp_path, strand, phase,
             seg.setdefault(r["input_id"], set()).update(
                 range(int(r["domain_overlap_genomic_start"]),
                       int(r["domain_overlap_genomic_end"]) + 1))
-    suffix = "_cds_mismatch" if mismatch else ""
     for a, b in windows:
         qid = f"W{a}_{b}"
         nts = [3 * (k - 1) + j - lead for k in range(a, b + 1) for j in range(3)]
         want = {pos[n] for n in nts if 0 <= n < len(pos)}
-        assert seg[qid] == want, qid                      # coordinates unchanged
+        assert seg.get(qid, set()) == want, qid           # coordinates unchanged
         full = len(want) == len(nts)
-        assert s[qid]["fully_mapped"] == ("true" if full else "false"), qid
-        assert s[qid]["status"] == ("ok" if full else "partial") + suffix, qid
+        refused = not want                         # no requested nt in the CDS
+        want = ("unmapped", "domain_beyond_protein_length") if refused else \
+            (("complete", "-") if full else ("partial", "gtf_incomplete"))
+        assert (s[qid]["map_completeness"], s[qid]["map_incomplete_reason"]) == want, qid
+        assert s[qid]["cds_length_mismatch"] == ("NA" if refused else str(mismatch).lower()), qid
         # residue 1 of a lead-padded CDS is partial; every later start is not
         if a == 1 and lead and b <= plen:
             assert not full

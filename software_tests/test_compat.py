@@ -54,7 +54,7 @@ def test_refseq_style_gtf(binary, tmp_path):
     assert rs["gene_name"] == "FOO"                 # symbol from `gene`
     assert rs["is_mane_select"] == "NA"             # locus_tag != real tag
     assert rs["is_ensembl_canonical"] == "NA"
-    assert rs["status"] == "ok"
+    assert rs["map_completeness"] == "complete"
 
 
 def test_custom_protein_injection(binary, synthetic_gtfs, tmp_path):
@@ -93,7 +93,7 @@ def test_custom_protein_injection(binary, synthetic_gtfs, tmp_path):
     assert cu["protein_id"] == "SYN_NEG"
     assert cu["chrom"] == "chrSYN"
     assert cu["strand"] == "-"
-    assert cu["status"] == "ok"
+    assert cu["map_completeness"] == "complete"
 
 
 def test_refseq_par_copies_stay_separate(binary, tmp_path):

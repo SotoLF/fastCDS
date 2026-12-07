@@ -108,11 +108,12 @@ std::string bed_name(const DomainResult& r) {
 const char* kSummaryHeader =
 "input_id\tprotein_id\ttranscript_id\tgene_id\tgene_name\tdomain_id\tchrom\tstrand\t"
 "aa_start\taa_end\tdomain_length_aa\tdomain_length_nt\tprotein_length_aa\t"
-"domain_genomic_start\tdomain_genomic_end\tn_coding_segments\tfully_mapped\tno_domain_mode\t"
+"domain_genomic_start\tdomain_genomic_end\tn_coding_segments\tmap_completeness\t"
+"map_incomplete_reason\tno_domain_mode\t"
 "input_id_type\tis_mane_select\tis_ensembl_canonical\t"
 "cds_length_mismatch\tcds_nt_remainder\tcds_start_phase\tcds_incomplete\tn_short_introns\t"
 "n_coding_exons_touched\tn_introns_spanned\tis_single_exon_domain\t"
-"fraction_domain_in_largest_exon\tintron_burden_nt\tstatus\n";
+"fraction_domain_in_largest_exon\tintron_burden_nt\n";
 
 // Header + columns shared by isoform_structure.tsv, domain_cds_segments.tsv, domain_introns.tsv.
 const char* kFeatureTsvHeader =
@@ -151,12 +152,12 @@ void append_summary_row(std::ostream& f, const DomainResult& r) {
         } else {
             f << "NA\tNA\tNA\tNA";
         }
-        f << "\tNA\tNA\tNA\t0\tfalse\t"
+        // Refused: map_completeness unmapped, map_incomplete_reason = why.
+        f << "\tNA\tNA\tNA\t0\tunmapped\t" << r.unmapped.reason << "\t"
           << (r.no_domain_mode ? "true" : "false")
           << "\tNA\tNA\tNA\tNA\tNA\tNA\tNA\tNA"
           // Phase 7 derived columns — NA for unmapped queries.
-          << "\tNA\tNA\tNA\tNA\tNA"
-          << "\t" << r.unmapped.reason << "\n";
+          << "\tNA\tNA\tNA\tNA\tNA\n";
         return;
     }
     const auto& s = r.summary;
@@ -181,7 +182,11 @@ void append_summary_row(std::ostream& f, const DomainResult& r) {
         f << s.domain_genomic_start << "\t" << s.domain_genomic_end
           << "\t" << s.n_coding_segments;
     }
-    f << "\t" << (s.fully_mapped ? "true" : "false")
+    // map_completeness / map_incomplete_reason, from fully_mapped: complete,
+    // partial (range clipped by the annotated CDS: past its end, or on the
+    // partial first codon), structure_only (no aa range).
+    f << "\t" << (s.no_domain_mode ? "structure_only\t-"
+                  : (s.fully_mapped ? "complete\t-" : "partial\tgtf_incomplete"))
       << "\t" << (s.no_domain_mode ? "true" : "false")
       << "\t"; w_str_or_na(f, s.input_id_type);
     f << "\t" << tribool_to_string(s.is_mane_select)
@@ -201,14 +206,6 @@ void append_summary_row(std::ostream& f, const DomainResult& r) {
           << "\t" << (s.is_single_exon_domain ? "true" : "false")
           << "\t"; w_double(f, s.fraction_domain_in_largest_exon);
         f << "\t" << s.intron_burden_nt;
-    }
-    f << "\t";
-    const char* base = s.no_domain_mode ? "structure_only"
-                                         : (s.fully_mapped ? "ok" : "partial");
-    if (s.cds_length_mismatch && !s.no_domain_mode) {
-        f << base << "_cds_mismatch";
-    } else {
-        f << base;
     }
     f << "\n";
 }

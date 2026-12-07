@@ -43,7 +43,7 @@ def test_mapper_map_single(binary, with_tags_index, tmp_path):
     assert result.n_mapped == 1
     assert result.n_unmapped == 0
     assert result.summary.iloc[0]["gene_name"] == "TEST1"
-    assert result.summary.iloc[0]["status"] == "ok"
+    assert result.summary.iloc[0]["map_completeness"] == "complete"
     # The isoform table should contain rows for the whole transcript.
     assert len(result.isoform) > 0
     assert "plot_group" in result.isoform.columns
@@ -71,7 +71,7 @@ def test_mapper_map_batch_and_slice(binary, with_tags_index, tmp_path):
     assert len(just_b2.summary) == 1
     assert just_b2.summary.iloc[0]["protein_id"] == "ENSP2"
     # The structure_only row should have NA aa_start / aa_end.
-    struct_row = batch.summary[batch.summary["status"] == "structure_only"]
+    struct_row = batch.summary[batch.summary["map_completeness"] == "structure_only"]
     assert len(struct_row) == 1
 
 

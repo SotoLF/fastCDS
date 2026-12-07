@@ -221,13 +221,13 @@ def test_shifted_cds_is_renumbered_through_the_alignment(binary, tmp_path, stran
         r = adj[qid]
         assert coords(r) == expected(a, b), qid
         assert r["original_blocks"] != r["corrected_blocks"], qid   # map's, kept
-        assert original[qid]["status"] in ("ok", "partial")
-    assert (adj["R1"]["status"], adj["R1"]["completeness"], adj["R1"]["incomplete_reason"]) \
+        assert original[qid]["map_completeness"] in ("complete", "partial")
+    assert (adj["R1"]["status"], adj["R1"]["validate_completeness"], adj["R1"]["validate_incomplete_reason"]) \
         == ("unverified", "unmapped", "bam_unaligned")
-    assert (adj["R3"]["status"], adj["R3"]["completeness"], adj["R3"]["incomplete_reason"]) \
+    assert (adj["R3"]["status"], adj["R3"]["validate_completeness"], adj["R3"]["validate_incomplete_reason"]) \
         == ("corrected", "partial", "bam_unaligned")
     for qid in ("R6", "R14"):
-        assert (adj[qid]["status"], adj[qid]["completeness"],
+        assert (adj[qid]["status"], adj[qid]["validate_completeness"],
                 adj[qid]["corrected_vs_protein"]) == ("corrected", "complete", "ok")
 
     # validate's own alignment, without --alignments or as the fallback when
@@ -239,7 +239,7 @@ def test_shifted_cds_is_renumbered_through_the_alignment(binary, tmp_path, stran
         assert tx[0]["alignment_source"] == source
         for qid in ("R3", "R6", "R14"):
             assert (adj[qid]["corrected_blocks"], adj[qid]["status"],
-                    adj[qid]["completeness"], adj[qid]["incomplete_reason"],
+                    adj[qid]["validate_completeness"], adj[qid]["validate_incomplete_reason"],
                     adj[qid]["corrected_vs_protein"]) \
                 == ("NA", "unverified", "unmapped", "unknown", "not_compared"), qid
 
@@ -336,3 +336,17 @@ def test_vs_protein_end_to_end_unmoved_domains_and_missing_transcript(binary, tm
         rows = {d[0]: dict(zip(h, map(str, d))) for d in dom}
         assert (rows["R2"]["status"], rows["R2"]["corrected_vs_protein"],
                 rows["R2"]["corrected_blocks"]) == ("no_transcript", want, "NA")
+
+
+def test_validate_reads_refused_rows_in_both_summary_formats():
+    # current map: map_completeness / map_incomplete_reason
+    assert fv.map_refused({"map_completeness": "unmapped",
+                           "map_incomplete_reason": "domain_beyond_protein_length"})
+    for c in ("complete", "partial", "structure_only"):
+        assert not fv.map_refused({"map_completeness": c, "map_incomplete_reason": "-"})
+    # runs written by fastCDS <= 2.4.0: status carries the refusal reason
+    for st in ("protein_not_in_index", "no_CDS_for_protein",
+               "domain_beyond_protein_length", "no_overlap"):
+        assert fv.map_refused({"status": st})
+    for st in ("ok", "partial", "ok_cds_mismatch", "partial_cds_mismatch", "structure_only"):
+        assert not fv.map_refused({"status": st})
