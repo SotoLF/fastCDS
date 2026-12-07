@@ -640,7 +640,10 @@ def map_copies(queries: list[Query], copies: dict[str, list[tuple[str, str, str]
 
 @dataclass
 class Comparison:
-    status: str                      # ok | substitution | indel
+    # ok | substitution | indel. `indel` is protein-level: the two
+    # sequences differ in length, whatever the cause; not the genome/mRNA
+    # indels of validation_transcripts / transcript_differences.
+    status: str
     diffs: list[tuple[int, str, str]]
     notes: set[str]
     window: tuple[int, int] | None   # residues of the reference affected
@@ -686,7 +689,9 @@ def compare(obs: str, ref: str, first: int = 1) -> Comparison:
             notes.add("premature_stop")
         return Comparison("substitution", diffs, notes, (diffs[0][0], diffs[-1][0]))
 
-    # Different lengths: trim the shared prefix and suffix; what's left is
+    # Different lengths (`indel`, whatever the cause: a genome/mRNA indel in
+    # or out of frame, or a protein that differs from its mRNA): trim the
+    # shared prefix and suffix; what's left is
     # where the transcript and the genome disagree.
     n = min(len(obs), len(ref))
     p = 0
@@ -2493,7 +2498,13 @@ def main(argv: list[str] | None = None) -> int:
         epilog="genome_vs_protein (validation_proteins: the annotated CDS read from "
                "the genome) and map_vs_protein (validation_domains: the genome at "
                "map's coordinates of the domain): ok, substitution (same length, any "
-               "number of differing residues), indel (another length), "
+               "number of differing residues), indel (the "
+               "translation and the protein differ in length, whatever the cause: a "
+               "protein-level descriptor, not the nucleotide indels of "
+               "validation_transcripts (cds_indels) or transcript_differences "
+               "(transcript_insertion / transcript_deletion), which say where the mRNA "
+               "and the genome differ; an mRNA indel need not change the length, and a "
+               "length change need not come from one), "
                "beyond_reference, no_reference, contig_not_in_genome, unreadable_cds. "
                "validation_domains joins validation_proteins on (protein_id, "
                "transcript_id): one protein can sit on several transcripts or copies. "

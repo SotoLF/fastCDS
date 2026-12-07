@@ -879,3 +879,12 @@ def test_same_length_differences_are_substitutions():
     assert fv.compare("MAKDCWKQEA", "MAKECWKQEA", 1).status == "substitution"
     assert fv.compare("MAKD", "MAKDC", 1).status == "indel"
     assert fv.UNCONFIRMED == ("indel", fv.NOT_COMPARED)
+
+
+def test_indel_is_a_protein_length_difference():
+    """compare()'s indel: the sequences differ in length, with or without a
+    nucleotide indel behind it (here only the residues are given)."""
+    cmp = fv.compare("MAKDCW", "MAKDCWKQE", 1)
+    assert (cmp.status, cmp.window) == ("indel", (7, 9))
+    assert fv.compare("MAKKDCW", "MAKDCW", 1).status == "indel"
+    assert "indel" in fv.UNCONFIRMED
