@@ -813,9 +813,10 @@ def check_proteins(queries: list[Query], genome: Genome, proteins: dict[str, str
         key = (q.protein_id, q.transcript_id)
 
         if key not in seen:
-            phase = "NA" if q.cds_start_phase is None else q.cds_start_phase
-            row = [q.protein_id, ref_id, q.transcript_id, q.gene_name,
-                   q.chrom, q.strand, phase, len(ref) if ref else "NA"]
+            row = {"protein_id": q.protein_id, "transcript_id": q.transcript_id,
+                   "gene_name": q.gene_name, "chrom": q.chrom, "strand": q.strand,
+                   "fasta_protein_id": ref_id,
+                   "protein_length_aa": len(ref) if ref else "NA"}
             status = cmp = None
             if ref is None:
                 status = "no_reference"
@@ -829,35 +830,41 @@ def check_proteins(queries: list[Query], genome: Genome, proteins: dict[str, str
                     status = "unreadable_cds"
             if cmp is None:
                 seen[key] = (status, None)
-                row += ["NA", status, "NA", "NA", "NA", "NA", "NA"]
+                row.update(translated_length_aa="NA", genome_vs_protein=status,
+                           n_residue_diffs="NA", diff_window_start="NA",
+                           diff_window_end="NA", diff_positions="NA", notes="NA")
             else:
                 seen[key] = (cmp.status, cmp)
-                row += [obs_len, cmp.status,
-                        "NA" if cmp.status == "indel" else len(cmp.diffs),
-                        cmp.window[0] if cmp.window else "NA",
-                        cmp.window[1] if cmp.window else "NA",
-                        _fmt_diffs(cmp.diffs, max_positions), _notes(cmp.notes)]
-            row.append((copy_notes or {}).get(q.transcript_id, "NA"))
+                row.update(translated_length_aa=obs_len, genome_vs_protein=cmp.status,
+                           n_residue_diffs="NA" if cmp.status == "indel" else len(cmp.diffs),
+                           diff_window_start=cmp.window[0] if cmp.window else "NA",
+                           diff_window_end=cmp.window[1] if cmp.window else "NA",
+                           diff_positions=_fmt_diffs(cmp.diffs, max_positions),
+                           notes=_notes(cmp.notes))
+            row["copies"] = (copy_notes or {}).get(q.transcript_id, "NA")
             if statuses is not None:
                 statuses[q.transcript_id] = seen[key][0]
-            protein_rows.append(row)
+            protein_rows.append(_row(PROTEIN_HEADER, row))
 
         if q.aa_start is None:
             continue
         pstatus, pcmp = seen[key]
-        pfirst = pcmp.window[0] if pcmp and pcmp.window else "NA"
-        row = [q.input_id, q.protein_id, q.aa_start, q.aa_end]
+        # The protein's own result is in validation_proteins.tsv, by
+        # (protein_id, transcript_id): one protein can sit on several transcripts.
+        row = {"input_id": q.input_id, "protein_id": q.protein_id,
+               "transcript_id": q.transcript_id, "aa_start": q.aa_start, "aa_end": q.aa_end,
+               "n_residue_diffs": "NA", "diff_positions": "NA", "notes": "NA"}
         if pcmp is None:
-            row += [pstatus, "NA", "NA", pstatus, pfirst, "NA"]
+            row["map_vs_protein"] = pstatus
         elif q.aa_end > len(ref):
-            row += ["beyond_reference", "NA", "NA", pstatus, pfirst, "NA"]
+            row["map_vs_protein"] = "beyond_reference"
         else:
             cmp = _check_domain(q, ref, genome, contig)
-            row += [cmp.status,
-                    "NA" if cmp.status == "indel" else len(cmp.diffs),
-                    _fmt_diffs(cmp.diffs, max_positions),
-                    pstatus, pfirst, _notes(cmp.notes)]
-        domain_rows.append(row)
+            row.update(map_vs_protein=cmp.status,
+                       n_residue_diffs="NA" if cmp.status == "indel" else len(cmp.diffs),
+                       diff_positions=_fmt_diffs(cmp.diffs, max_positions),
+                       notes=_notes(cmp.notes))
+        domain_rows.append(_row(DOMAIN_HEADER, row))
     return protein_rows, domain_rows
 
 
@@ -1614,9 +1621,13 @@ def _located_differences(q: Query, G: str, gpos: list[int], T: str, events: list
             region, residue = "3'UTR", "NA"
         else:
             region, residue = "CDS", (e.t - cds_t + lead) // 3 + 1
-        rows.append([q.transcript_id, q.protein_id, q.gene_name, q.chrom, q.strand,
-                     region, kind, start, end, genome_allele, mrna_allele,
-                     e.t + 1, residue, str(e.ambiguous).lower(), *equivalent])
+        rows.append(_row(DIFFERENCE_HEADER, {
+            "transcript_id": q.transcript_id, "gene_name": q.gene_name, "chrom": q.chrom,
+            "strand": q.strand, "region": region, "kind": kind, "genomic_start": start,
+            "genomic_end": end, "genome_allele": genome_allele,
+            "transcript_allele": mrna_allele, "transcript_position": e.t + 1,
+            "residue": residue, "ambiguous_repeat": str(e.ambiguous).lower(),
+            "equivalent_start": equivalent[0], "equivalent_end": equivalent[1]}))
     return rows
 
 
@@ -1916,16 +1927,17 @@ def check_transcripts(queries: list[Query], genome: Genome, transcripts: dict[st
                 diff_rows.append(d)
             tx.differences = []
             row = _transcript_row(q, tid, tx, T, genome, contig, proteins, protein_map)
-            row.append((copy_notes or {}).get(q.transcript_id, "NA"))
+            row["copies"] = (copy_notes or {}).get(q.transcript_id, "NA")
             if statuses is not None:
-                statuses[q.transcript_id] = row[6]
-            tx_rows.append(row)
+                statuses[q.transcript_id] = row["genome_vs_mrna"]
+            tx_rows.append(_row(TRANSCRIPT_HEADER, row))
         tx = done[q.transcript_id]
 
         if q.aa_start is None:
             continue
-        base = [q.input_id, q.protein_id, q.transcript_id, q.chrom, q.strand,
-                q.aa_start, q.aa_end]
+        base = {"input_id": q.input_id, "protein_id": q.protein_id,
+                "transcript_id": q.transcript_id, "chrom": q.chrom, "strand": q.strand,
+                "aa_start": q.aa_start, "aa_end": q.aa_end}
         ref = (proteins.get((protein_map or {}).get(q.protein_id, q.protein_id))
                if proteins is not None else None)
         if tx.status not in ("identical", "aligned"):
@@ -1935,25 +1947,29 @@ def check_transcripts(queries: list[Query], genome: Genome, transcripts: dict[st
             # with the protein, nothing could be compared with it.
             why = "internal_unaligned" if tx.status == "unalignable" else "unknown"
             vs = NOT_COMPARED if ref is not None else "NA"
-            dom_rows.append(base + [tx.status, _span(original), _fmt_blocks(original),
-                                    "NA", "NA", "NA", "NA", "NA", "NA", vs, "unmapped", why])
+            dom_rows.append(_row(ADJUSTED_HEADER, {
+                **base, "status": tx.status, "validate_completeness": "unmapped",
+                "validate_incomplete_reason": why, "original_blocks": _fmt_blocks(original),
+                "corrected_genomic_start": "NA", "corrected_genomic_end": "NA",
+                "corrected_blocks": "NA", "corrected_vs_protein": vs, "substituted_nt": "NA",
+                "absent_in_genome_nt": "NA", "ambiguous_repeat": "NA", "aa_changes": "NA"}))
             continue
         r = adjust_domain(q, tx, T, contig, ref, genome)
-        dom_rows.append(base + [
-            r["status"], _span(r["original_blocks"]), _fmt_blocks(r["original_blocks"]),
-            _span(r["corrected_blocks"]), _fmt_blocks(r["corrected_blocks"]),
-            r["genome_nt_diffs"], r["absent_in_genome_nt"],
-            str(r["ambiguous_repeat"]).lower() if isinstance(r["ambiguous_repeat"], bool)
-            else r["ambiguous_repeat"],
-            _fmt_diffs(r["aa_changes"], max_positions), r["vs_protein"],
-            r["completeness"], r["incomplete_reason"],
-        ])
+        cb = r["corrected_blocks"]
+        dom_rows.append(_row(ADJUSTED_HEADER, {
+            **base, "status": r["status"], "validate_completeness": r["completeness"],
+            "validate_incomplete_reason": r["incomplete_reason"],
+            "original_blocks": _fmt_blocks(r["original_blocks"]),
+            "corrected_genomic_start": cb[0][0] if cb else "NA",
+            "corrected_genomic_end": cb[-1][1] if cb else "NA",
+            "corrected_blocks": _fmt_blocks(cb), "corrected_vs_protein": r["vs_protein"],
+            "substituted_nt": r["genome_nt_diffs"],
+            "absent_in_genome_nt": r["absent_in_genome_nt"],
+            "ambiguous_repeat": str(r["ambiguous_repeat"]).lower()
+            if isinstance(r["ambiguous_repeat"], bool) else r["ambiguous_repeat"],
+            "aa_changes": _fmt_diffs(r["aa_changes"], max_positions)}))
         bed.append(_bed12(q, r["corrected_blocks"], r["status"]))
     return tx_rows, dom_rows, bed
-
-
-def _span(blocks: list[tuple[int, int]]) -> str:
-    return f"{blocks[0][0]}-{blocks[-1][1]}" if blocks else "NA"
 
 
 def _bed12(q: Query, blocks: list[tuple[int, int]], status: str) -> str:
@@ -1972,11 +1988,19 @@ def _bed12(q: Query, blocks: list[tuple[int, int]], status: str) -> str:
 def _transcript_row(q: Query, tid: str, tx: TxAlignment, T: str,
                     genome: Genome, contig: str | None,
                     proteins: dict[str, str] | None,
-                    protein_map: dict[str, str] | None) -> list:
-    row = [q.transcript_id, tid, q.protein_id, q.gene_name, q.chrom, q.strand]
+                    protein_map: dict[str, str] | None) -> dict:
+    """validation_transcripts.tsv columns of one transcript, but `copies`."""
+    row = {"transcript_id": q.transcript_id, "protein_id": q.protein_id,
+           "gene_name": q.gene_name, "chrom": q.chrom, "strand": q.strand,
+           "fasta_transcript_id": tid}
     if tx.status not in ("identical", "aligned"):
-        return row + [tx.status, tx.mode if tx.status == "unalignable" else "NA",
-                      "NA", "NA", "NA", "NA", "NA", "NA", "NA", "NA", tx.source, "NA"]
+        return {**row, "genome_vs_mrna": tx.status, "mrna_vs_protein": "NA",
+                "alignment_source": tx.source,
+                "aligned_on": tx.mode if tx.status == "unalignable" else "NA",
+                **{k: "NA" for k in ("cds_substituted_nt", "cds_indels",
+                                     "cds_transcript_only_nt", "cds_genome_only_nt",
+                                     "utr_events", "cds_ambiguous_repeat",
+                                     "first_coordinate_shift_aa", "mrna_outside_exons_nt")}}
     in_cds = [e for e in tx.events if tx.cds_first <= e.g <= tx.cds_last]
     in_utr = [e for e in tx.events if not tx.cds_first <= e.g <= tx.cds_last]
     cds_subs = sum(e.n for e in in_cds if e.kind == "sub")
@@ -2004,14 +2028,15 @@ def _transcript_row(q: Query, tid: str, tx: TxAlignment, T: str,
                 coding = _cds_bases(genome, contig, q.strand, _protein_pieces(q.rows))
             obs = _translate_cds(coding, lead, len(ref), _table(q, None))
             vs_protein = compare(obs, ref).status
-    return row + [
-        status, tx.mode, cds_subs, len(cds_indels),
-        sum(e.n for e in cds_indels if e.kind == "ins"),
-        sum(e.n for e in cds_indels if e.kind == "del"),
-        len(in_utr), first_shift,
-        str(any(e.ambiguous for e in in_cds)).lower(), vs_protein, tx.source,
-        "NA" if tx.outside_nt < 0 else tx.outside_nt,
-    ]
+    return {**row, "genome_vs_mrna": status, "mrna_vs_protein": vs_protein,
+            "alignment_source": tx.source, "aligned_on": tx.mode,
+            "cds_substituted_nt": cds_subs, "cds_indels": len(cds_indels),
+            "cds_transcript_only_nt": sum(e.n for e in cds_indels if e.kind == "ins"),
+            "cds_genome_only_nt": sum(e.n for e in cds_indels if e.kind == "del"),
+            "utr_events": len(in_utr),
+            "cds_ambiguous_repeat": str(any(e.ambiguous for e in in_cds)).lower(),
+            "first_coordinate_shift_aa": first_shift,
+            "mrna_outside_exons_nt": "NA" if tx.outside_nt < 0 else tx.outside_nt}
 
 
 # --------------------------------------------------------------------------- #
@@ -2063,41 +2088,49 @@ def check_share(label: str, bad: int, total: int, hint: str) -> None:
 # --------------------------------------------------------------------------- #
 
 PROTEIN_HEADER = [
-    "protein_id", "reference_id", "transcript_id", "gene_name", "chrom",
-    "strand", "cds_start_phase", "reference_length_aa", "translated_length_aa",
-    "status", "n_diff", "diff_window_start", "diff_window_end",
-    "diff_positions", "notes", "copies",
+    "protein_id", "transcript_id", "gene_name", "chrom", "strand", "fasta_protein_id",
+    "genome_vs_protein", "protein_length_aa", "translated_length_aa", "n_residue_diffs",
+    "diff_window_start", "diff_window_end", "diff_positions", "notes", "copies",
 ]
 DOMAIN_HEADER = [
-    "input_id", "protein_id", "aa_start", "aa_end", "status", "n_diff",
-    "diff_positions", "protein_status", "protein_first_diff", "notes",
+    "input_id", "protein_id", "transcript_id", "aa_start", "aa_end", "map_vs_protein",
+    "n_residue_diffs", "diff_positions", "notes",
 ]
 TRANSCRIPT_HEADER = [
-    "transcript_id", "fasta_id", "protein_id", "gene_name", "chrom", "strand",
-    "status", "aligned_on", "cds_substituted_nt", "cds_indels",
-    "cds_transcript_only_nt", "cds_genome_only_nt", "utr_events",
-    "first_shifted_residue", "cds_ambiguous_repeat", "translation_vs_protein",
-    "alignment_source", "mrna_outside_exons_nt", "copies",
+    "transcript_id", "protein_id", "gene_name", "chrom", "strand", "fasta_transcript_id",
+    "genome_vs_mrna", "mrna_vs_protein", "alignment_source", "aligned_on",
+    "cds_substituted_nt", "cds_indels", "cds_transcript_only_nt", "cds_genome_only_nt",
+    "utr_events", "cds_ambiguous_repeat", "first_coordinate_shift_aa",
+    "mrna_outside_exons_nt", "copies",
 ]
 DIFFERENCE_HEADER = [
-    "transcript_id", "protein_id", "gene_name", "chrom", "strand", "region",
-    "kind", "genomic_start", "genomic_end", "genome_allele", "transcript_allele",
-    "transcript_position", "residue", "ambiguous_repeat", "equivalent_start",
-    "equivalent_end",
+    "transcript_id", "gene_name", "chrom", "strand", "region", "kind", "genomic_start",
+    "genomic_end", "genome_allele", "transcript_allele", "transcript_position", "residue",
+    "ambiguous_repeat", "equivalent_start", "equivalent_end",
 ]
 ADJUSTED_HEADER = [
-    "input_id", "protein_id", "transcript_id", "chrom", "strand", "aa_start",
-    "aa_end", "status", "original_span", "original_blocks", "corrected_span",
-    "corrected_blocks", "genome_nt_diffs", "absent_in_genome_nt",
-    "ambiguous_repeat", "aa_changes", "corrected_vs_protein",
-    "validate_completeness", "validate_incomplete_reason",
+    "input_id", "protein_id", "transcript_id", "chrom", "strand", "aa_start", "aa_end",
+    "status", "validate_completeness", "validate_incomplete_reason",
+    "original_blocks", "corrected_genomic_start", "corrected_genomic_end", "corrected_blocks",
+    "corrected_vs_protein", "substituted_nt", "absent_in_genome_nt", "ambiguous_repeat",
+    "aa_changes",
 ]
 COPY_HEADER = [
-    "transcript_id", "protein_id", "gene_name", "chrom", "status",
+    "transcript_id", "protein_id", "gene_name", "chrom", "genome_vs_mrna",
     "genome_vs_protein", "copy_transcript_id", "copy_chrom", "copy_strand",
-    "copy_status", "copy_genome_vs_protein", "copy_cds_substituted_nt",
+    "copy_genome_vs_mrna", "copy_genome_vs_protein", "copy_cds_substituted_nt",
     "copy_cds_indels", "copy_mrna_outside_exons_nt", "copy_alignment_source",
 ]
+
+
+def _row(header: list[str], values: dict) -> list:
+    """A table row in header order; every column must be given."""
+    return [values[h] for h in header]
+
+
+def _named(header: list[str], row: list) -> dict:
+    """A row written with `header`, read back by column name."""
+    return dict(zip(header, row))
 
 
 @dataclass
@@ -2146,7 +2179,8 @@ def check_copies(queries: list[Query], found: dict[str, list[tuple[str, str, str
     protein_map = pmap or None
     if proteins is not None:
         rows, _ = check_proteins(cq, genome, proteins, protein_map, max_positions)
-        res.protein = {r[2]: r[9] for r in rows}
+        res.protein = {r["transcript_id"]: r["genome_vs_protein"]
+                       for r in (_named(PROTEIN_HEADER, x) for x in rows)}
     if transcripts is not None:
         cmap = dict(tx_map) if tx_map else None
         if cmap:                      # a copy has the FASTA id of what it copies
@@ -2157,17 +2191,19 @@ def check_copies(queries: list[Query], found: dict[str, list[tuple[str, str, str
         rows, res.domains, _ = check_transcripts(
             cq, genome, transcripts, True, cmap, proteins, protein_map, max_positions,
             alignments=alignments, scoring=scoring)
-        res.transcript = {r[0]: r for r in rows}
+        res.transcript = {r["transcript_id"]: r
+                          for r in (_named(TRANSCRIPT_HEADER, x) for x in rows)}
     return res
 
 
-def _copy_status(row: list) -> str:
-    """A copy's transcript status; `partial` when its exons leave part of the
-    mRNA out (a copy cut by the end of a patch or alt locus) and what they
-    cover matches."""
-    if row[6] in ("identical", "utr_only") and isinstance(row[17], int) and row[17] > 0:
+def _copy_status(row: dict) -> str:
+    """A copy's transcript status (validation_transcripts columns); `partial`
+    when its exons leave part of the mRNA out (a copy cut by the end of a patch
+    or alt locus) and what they cover matches."""
+    status, outside = row["genome_vs_mrna"], row["mrna_outside_exons_nt"]
+    if status in ("identical", "utr_only") and isinstance(outside, int) and outside > 0:
         return "partial"
-    return row[6]
+    return status
 
 
 def copy_notes(res: CopyChecks, kind: str) -> dict[str, str]:
@@ -2198,37 +2234,45 @@ def copy_rows(res: CopyChecks, queries: list[Query], tx_status: dict[str, str],
         for c, contig, _ in cs:
             tr = res.transcript.get(c)
             where = res.where.get(c, (contig, "NA"))
-            rows.append([
-                t, q.protein_id, q.gene_name, q.chrom,
-                tx_status.get(t, "NA"), prot_status.get(t, "NA"),
-                c, where[0], where[1],
-                (_copy_status(tr) if tr else "not_mapped") if with_tx else "NA",
-                res.protein.get(c, "not_mapped") if with_prot else "NA",
-                tr[8] if tr else "NA", tr[9] if tr else "NA", tr[17] if tr else "NA",
-                tr[16] if tr else "NA",
-            ])
+            rows.append(_row(COPY_HEADER, {
+                "transcript_id": t, "protein_id": q.protein_id, "gene_name": q.gene_name,
+                "chrom": q.chrom, "genome_vs_mrna": tx_status.get(t, "NA"),
+                "genome_vs_protein": prot_status.get(t, "NA"),
+                "copy_transcript_id": c, "copy_chrom": where[0], "copy_strand": where[1],
+                "copy_genome_vs_mrna":
+                    (_copy_status(tr) if tr else "not_mapped") if with_tx else "NA",
+                "copy_genome_vs_protein":
+                    res.protein.get(c, "not_mapped") if with_prot else "NA",
+                "copy_cds_substituted_nt": tr["cds_substituted_nt"] if tr else "NA",
+                "copy_cds_indels": tr["cds_indels"] if tr else "NA",
+                "copy_mrna_outside_exons_nt": tr["mrna_outside_exons_nt"] if tr else "NA",
+                "copy_alignment_source": tr["alignment_source"] if tr else "NA"}))
     return rows
 
 
 def report_copies(rows: list[list], with_tx: bool) -> None:
+    rows = [_named(COPY_HEADER, r) for r in rows]
+
     def differs(r):     # the run's placement: coding sequence not the genome's
-        return (r[4] in ("cds_substitution", "cds_indel")
-                or r[5] in ("substitution", "frameshift", "indel"))
+        return (r["genome_vs_mrna"] in ("cds_substitution", "cds_indel")
+                or r["genome_vs_protein"] in ("substitution", "frameshift", "indel"))
 
     def matches(r):     # the copy: coding sequence is the genome's
-        return r[9] in ("identical", "utr_only") if with_tx else r[10] == "ok"
+        return (r["copy_genome_vs_mrna"] in ("identical", "utr_only") if with_tx
+                else r["copy_genome_vs_protein"] == "ok")
 
-    print(f"[validate] copies: {len({r[0] for r in rows})} transcripts of the run are "
+    print(f"[validate] copies: {len({r['transcript_id'] for r in rows})} transcripts of the run are "
           f"also annotated on other contigs ({len(rows)} copies)", file=sys.stderr)
     better: dict[tuple[str, str], list[str]] = {}
     for r in rows:
         if differs(r) and matches(r):
-            better.setdefault((r[2], r[0]), []).append(r[7])
+            better.setdefault((r["gene_name"], r["transcript_id"]), []).append(r["copy_chrom"])
     if better:
         eg = "; ".join(f"{g} {t} -> {','.join(cs)}" for (g, t), cs in list(better.items())[:5])
         print(f"[validate] copies: {len(better)} differ from the genome where the run "
               f"placed them but have a copy that matches it: {eg}", file=sys.stderr)
-    missing = sum(1 for r in rows if "contig_not_in_genome" in (r[9], r[10]))
+    missing = sum(1 for r in rows if "contig_not_in_genome"
+                  in (r["copy_genome_vs_mrna"], r["copy_genome_vs_protein"]))
     if missing:
         warn(f"{missing} copies are on contigs missing from the genome FASTA; "
              "they are reported as contig_not_in_genome")
@@ -2238,12 +2282,12 @@ class TableSink:
     """Writes rows as they are produced and counts one status column, so a
     million-domain run never holds its tables in memory."""
 
-    def __init__(self, path: str, header: list[str] | None, status_col: int | None = None):
+    def __init__(self, path: str, header: list[str] | None, status_col: str | None = None):
         self._fh = open(path, "w", newline="")
         self._w = csv.writer(self._fh, delimiter="\t", lineterminator="\n")
         if header:
             self._w.writerow(header)
-        self.status_col = status_col
+        self.status_col = header.index(status_col) if status_col else None
         self.counts: Counter = Counter()
 
     def append(self, row) -> None:
@@ -2269,10 +2313,20 @@ def main(argv: list[str] | None = None) -> int:
         description="Check a `fastCDS map` run against the genome plus the "
                     "source proteins and/or transcripts; with transcripts, "
                     "also correct the coordinates.",
-        epilog="Protein statuses: ok, substitution, frameshift, indel, "
-               "beyond_reference, no_reference, contig_not_in_genome. "
-               "Transcript statuses: identical, utr_only, cds_substitution, "
-               "cds_indel, unalignable, no_transcript. Domain correction: ok (coordinates "
+        epilog="genome_vs_protein (validation_proteins: the annotated CDS read from "
+               "the genome) and map_vs_protein (validation_domains: the genome at "
+               "map's coordinates of the domain): ok, substitution, frameshift, indel, "
+               "beyond_reference, no_reference, contig_not_in_genome, unreadable_cds. "
+               "validation_domains joins validation_proteins on (protein_id, "
+               "transcript_id): one protein can sit on several transcripts or copies. "
+               "genome_vs_mrna (validation_transcripts): identical, utr_only, "
+               "cds_substitution, cds_indel, unalignable, no_transcript, "
+               "contig_not_in_genome; mrna_vs_protein: the mRNA's translation against "
+               "the protein. first_coordinate_shift_aa: the first residue whose genomic "
+               "coordinate differs from map's (NA when none moves, also when the GTF "
+               "already models the indels; in a repeat it can be one residue before "
+               "the indel). fasta_protein_id / fasta_transcript_id: the ids looked up "
+               "in the FASTA files. Domain correction (status, adjusted_domains): ok (coordinates "
                "unchanged; with --proteins, the genome there encodes the protein up to a "
                "few isolated substitutions, and at least one residue was compared), "
                "ok_substitutions (coordinates unchanged, genome differs from the mRNA), "
@@ -2306,6 +2360,8 @@ def main(argv: list[str] | None = None) -> int:
                "validate's own alignment (no --alignments, or internal:<reason> when "
                "the file has no usable record), the domain is not renumbered, since "
                "that alignment can misplace low-identity ends, repeats and gaps. "
+               "corrected_genomic_start / _end: first and last base of corrected_blocks; "
+               "substituted_nt: domain bases where the mRNA and the genome differ. "
                "corrected_vs_protein (with --proteins): what the genome encodes at "
                "corrected_blocks against the protein: ok (every compared residue "
                "matches; on a partial domain, only the residues with all 3 bases "
@@ -2469,8 +2525,10 @@ def main(argv: list[str] | None = None) -> int:
     prot_status: dict[str, str] = {}
 
     if args.proteins:
-        prow = TableSink(os.path.join(out_dir, "validation_proteins.tsv"), PROTEIN_HEADER, 9)
-        drow = TableSink(os.path.join(out_dir, "validation_domains.tsv"), DOMAIN_HEADER, 4)
+        prow = TableSink(os.path.join(out_dir, "validation_proteins.tsv"), PROTEIN_HEADER,
+                         "genome_vs_protein")
+        drow = TableSink(os.path.join(out_dir, "validation_domains.tsv"), DOMAIN_HEADER,
+                         "map_vs_protein")
         check_proteins(queries, genome, proteins, protein_map, args.max_positions,
                        prow, drow, copy_notes(copies, "protein") if copies else None,
                        prot_status)
@@ -2486,11 +2544,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if want_tx:
         trows = TableSink(os.path.join(out_dir, "validation_transcripts.tsv"),
-                          TRANSCRIPT_HEADER, 6)
-        arows = TableSink(os.path.join(out_dir, "adjusted_domains.tsv"), ADJUSTED_HEADER, 7)
+                          TRANSCRIPT_HEADER, "genome_vs_mrna")
+        arows = TableSink(os.path.join(out_dir, "adjusted_domains.tsv"), ADJUSTED_HEADER, "status")
         bed = TableSink(os.path.join(out_dir, "adjusted_domains.bed"), None)
         diffs = TableSink(os.path.join(out_dir, "transcript_differences.tsv"),
-                          DIFFERENCE_HEADER, 6)
+                          DIFFERENCE_HEADER, "kind")
         sources: Counter = Counter()
         check_transcripts(queries, genome, transcripts, has_utr, tx_map, proteins,
                           protein_map, args.max_positions, trows, arows, bed, diffs,
@@ -2519,13 +2577,14 @@ def main(argv: list[str] | None = None) -> int:
     if copies is not None:
         rows = copy_rows(copies, queries, tx_status, prot_status, want_tx,
                          bool(args.proteins))
-        sink = TableSink(os.path.join(out_dir, "transcript_copies.tsv"), COPY_HEADER, 9)
+        sink = TableSink(os.path.join(out_dir, "transcript_copies.tsv"), COPY_HEADER,
+                         "copy_genome_vs_mrna")
         for r in rows:
             sink.append(r)
         sink.close()
         if want_tx:
             dsink = TableSink(os.path.join(out_dir, "adjusted_domains_copies.tsv"),
-                              ADJUSTED_HEADER, 7)
+                              ADJUSTED_HEADER, "status")
             for r in copies.domains:
                 dsink.append(r)
             dsink.close()

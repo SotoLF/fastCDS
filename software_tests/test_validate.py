@@ -131,9 +131,9 @@ def test_incomplete_5prime_cds_uses_first_frame(binary, tmp_path, strand):
 
     pep = protein_fasta(tmp_path, "X" + fv.translate("".join(CODONS[:19])))
     proteins, domains = run_validate(out, fa, pep)
-    assert proteins[0]["status"] == "ok"
-    assert domains["D_EARLY"]["status"] == "ok"
-    assert domains["D_SPLIT"]["status"] == "ok"
+    assert proteins[0]["genome_vs_protein"] == "ok"
+    assert domains["D_EARLY"]["map_vs_protein"] == "ok"
+    assert domains["D_SPLIT"]["map_vs_protein"] == "ok"
 
 
 def test_validate_reports_substitution(binary, tmp_path):
@@ -150,10 +150,10 @@ def test_validate_reports_substitution(binary, tmp_path):
     assert ref[3] == "K"
     ref[3] = "N"                                      # residue 4: K -> N
     proteins, domains = run_validate(out, fa, protein_fasta(tmp_path, "".join(ref)))
-    assert proteins[0]["status"] == "substitution"
+    assert proteins[0]["genome_vs_protein"] == "substitution"
     assert proteins[0]["diff_positions"] == "N4K"
-    assert domains["D_SUB"]["status"] == "substitution"
-    assert domains["D_CLEAN"]["status"] == "ok"
+    assert domains["D_SUB"]["map_vs_protein"] == "substitution"
+    assert domains["D_CLEAN"]["map_vs_protein"] == "ok"
 
 
 def test_validate_reports_transcript_insertion(binary, tmp_path):
@@ -171,10 +171,10 @@ def test_validate_reports_transcript_insertion(binary, tmp_path):
     s = summary_by_id(out)
     assert s["D_UP"]["cds_length_mismatch"] == "true"
     proteins, domains = run_validate(out, fa, protein_fasta(tmp_path, fv.translate(mrna)))
-    assert proteins[0]["status"] == "indel"
+    assert proteins[0]["genome_vs_protein"] == "indel"
     assert proteins[0]["diff_window_start"] == "7"
-    assert domains["D_UP"]["status"] == "ok"
-    assert domains["D_DOWN"]["status"] == "frameshift"
+    assert domains["D_UP"]["map_vs_protein"] == "ok"
+    assert domains["D_DOWN"]["map_vs_protein"] == "frameshift"
 
 
 def test_validate_flags_old_runs_that_ignored_frame(binary, tmp_path):
@@ -207,7 +207,7 @@ def test_validate_flags_old_runs_that_ignored_frame(binary, tmp_path):
     pep = protein_fasta(tmp_path, "X" + fv.translate("".join(CODONS[:19])))
     proteins, domains = run_validate(out, fa, pep)
     assert "fits_with_codon_lead_1" in proteins[0]["notes"]
-    assert domains["D"]["status"] != "ok"
+    assert domains["D"]["map_vs_protein"] != "ok"
 
 
 def test_short_intron_counted(binary, tmp_path):
@@ -288,10 +288,10 @@ def test_transcripts_correct_an_mrna_insertion(binary, tmp_path):
     pep = protein_fasta(tmp_path, fv.translate("ATG" + "".join(CODONS[:14])))
     tx, adj = run_tx(out, fa, rna, "--proteins", pep)
 
-    assert tx[0]["status"] == "cds_indel"
+    assert tx[0]["genome_vs_mrna"] == "cds_indel"
     assert adj["D_DOWN"]["corrected_vs_protein"] == "ok"
     assert tx[0]["cds_transcript_only_nt"] == "1"
-    assert tx[0]["first_shifted_residue"] == "7"
+    assert tx[0]["first_coordinate_shift_aa"] == "7"
     assert tx[0]["cds_ambiguous_repeat"] == "true"     # the extra G sits in a GG run
     assert adj["D_UP"]["status"] == "ok"
     # fastCDS put residues 9-14 one base too far downstream.
@@ -323,7 +323,7 @@ def test_transcripts_report_substitution_without_moving(binary, tmp_path):
     out = tmp_path / "out"
     run_mapping(binary, index(binary, gtf, tmp_path), "ENSPT\t2\t6\tD\n", out)
     tx, adj = run_tx(out, fa, rna)
-    assert tx[0]["status"] == "cds_substitution"
+    assert tx[0]["genome_vs_mrna"] == "cds_substitution"
     assert adj["D"]["status"] == "ok_substitutions"
     assert adj["D"]["corrected_blocks"] == adj["D"]["original_blocks"]
     assert adj["D"]["aa_changes"] == "R4K"           # transcript R, genome K
@@ -348,7 +348,7 @@ def test_programmed_frameshift_is_not_corrected(binary, tmp_path):
     assert adj["D"]["original_blocks"] == "45-56"
     assert adj["D"]["status"] == "ok"
     assert adj["D"]["corrected_blocks"] == "45-56"
-    assert tx[0]["translation_vs_protein"] == "ok"
+    assert tx[0]["mrna_vs_protein"] == "ok"
 
 
 def test_gap_bases_are_aligned(binary, tmp_path):
@@ -415,7 +415,7 @@ def test_chrom_alias_and_clear_errors(binary, tmp_path):
     alias.write_text("NC_TEST.1\tchrT\n")
     fv.main(["--results", str(out), "--genome", str(fa), "--proteins", str(pep),
              "--chrom-alias", str(alias)])
-    assert read_tsv(out / "validation_proteins.tsv")[0]["status"] == "ok"
+    assert read_tsv(out / "validation_proteins.tsv")[0]["genome_vs_protein"] == "ok"
 
     wrong = tmp_path / "wrong.fa"
     wrong.write_text(">NP_000001.1\nMAKR\n")
@@ -625,7 +625,7 @@ def test_refseq_copy_on_another_contig_is_aligned(binary, tmp_path):
                 "NP_000009.1\t2\t5\tPRIMARY\nNM_000009.2_1\t2\t5\tCOPY\n", out)
     rna = transcript_fasta(tmp_path, region, tid="NM_000009")
     tx, adj = run_tx(out, fa, rna)
-    assert {(t["transcript_id"], t["chrom"], t["fasta_id"], t["status"]) for t in tx} == {
+    assert {(t["transcript_id"], t["chrom"], t["fasta_transcript_id"], t["genome_vs_mrna"]) for t in tx} == {
         ("NM_000009", "chrA", "NM_000009", "identical"),
         ("NM_000009_1", "chrB", "NM_000009", "identical")}
     assert adj["COPY"]["corrected_blocks"] == "29-40"
@@ -664,18 +664,18 @@ def test_copies_on_other_contigs_are_checked(binary, tmp_path):
     fv.main(["--results", str(out), "--genome", str(fa), "--transcripts", str(rna),
              "--proteins", str(pep)])
     tx = read_tsv(out / "validation_transcripts.tsv")
-    assert [(t["transcript_id"], t["chrom"], t["status"], t["copies"]) for t in tx] == [
+    assert [(t["transcript_id"], t["chrom"], t["genome_vs_mrna"], t["copies"]) for t in tx] == [
         ("NM_000010", "chrA", "cds_substitution", "chrP:identical")]
     prot = read_tsv(out / "validation_proteins.tsv")
-    assert [(p["chrom"], p["status"], p["copies"]) for p in prot] == [
+    assert [(p["chrom"], p["genome_vs_protein"], p["copies"]) for p in prot] == [
         ("chrA", "substitution", "chrP:ok")]
     copies = read_tsv(out / "transcript_copies.tsv")
     assert len(copies) == 1
     c = copies[0]
     assert (c["transcript_id"], c["copy_transcript_id"], c["copy_chrom"]) == (
         "NM_000010", "NM_000010_1", "chrP")
-    assert (c["status"], c["genome_vs_protein"]) == ("cds_substitution", "substitution")
-    assert (c["copy_status"], c["copy_genome_vs_protein"]) == ("identical", "ok")
+    assert (c["genome_vs_mrna"], c["genome_vs_protein"]) == ("cds_substitution", "substitution")
+    assert (c["copy_genome_vs_mrna"], c["copy_genome_vs_protein"]) == ("identical", "ok")
     # Residues 3-6: chrA 27-38 (genome encodes E5), chrP 32-43, nothing to correct.
     adj = {r["input_id"]: r for r in read_tsv(out / "adjusted_domains.tsv")}
     assert (adj["D"]["status"], adj["D"]["corrected_blocks"]) == ("ok_substitutions", "27-38")
@@ -692,7 +692,7 @@ def test_copy_on_a_contig_missing_from_the_genome(binary, tmp_path, capsys):
     fv.main(["--results", str(out), "--genome", str(primary), "--transcripts", str(rna),
              "--proteins", str(pep), "--out-dir", str(tmp_path / "v")])
     c = read_tsv(tmp_path / "v" / "transcript_copies.tsv")[0]
-    assert (c["copy_status"], c["copy_genome_vs_protein"]) == (
+    assert (c["copy_genome_vs_mrna"], c["copy_genome_vs_protein"]) == (
         "contig_not_in_genome", "contig_not_in_genome")
     assert "on contigs missing from the genome FASTA" in capsys.readouterr().err
 
@@ -734,9 +734,9 @@ def test_copy_cut_by_the_end_of_its_contig_is_partial(binary, tmp_path):
     rna = transcript_fasta(tmp_path, region, tid="NM_000011")
     fv.main(["--results", str(out), "--genome", str(fa), "--transcripts", str(rna)])
     tx = read_tsv(out / "validation_transcripts.tsv")[0]
-    assert (tx["status"], tx["mrna_outside_exons_nt"]) == ("identical", "0")   # poly(A) only
+    assert (tx["genome_vs_mrna"], tx["mrna_outside_exons_nt"]) == ("identical", "0")   # poly(A) only
     c = read_tsv(out / "transcript_copies.tsv")[0]
-    assert (c["copy_status"], c["copy_mrna_outside_exons_nt"]) == ("partial", "15")
+    assert (c["copy_genome_vs_mrna"], c["copy_mrna_outside_exons_nt"]) == ("partial", "15")
     assert tx["copies"] == "chrP:partial"
 
 
@@ -792,3 +792,34 @@ def test_minus1_frameshift_base_is_in_the_exon_once(tmp_path):
     tx = fv.align_transcript(q, genome, "chrF", T, True, aln)
     assert (tx.source, tx.events) == ("file", [])
     assert fv.adjust_domain(q, tx, T, "chrF")["status"] == "ok"
+
+
+def test_validate_table_layout(binary, tmp_path):
+    """Column names and order of the seven tables (v10), and the columns that
+    tie them together: validation_domains carries transcript_id, so it joins
+    validation_proteins on (protein_id, transcript_id)."""
+    out, fa, rna, pep, _ = copies_case(binary, tmp_path)
+    fv.main(["--results", str(out), "--genome", str(fa), "--transcripts", str(rna),
+             "--proteins", str(pep)])
+    head = lambda f: (out / f).read_text().split("\n", 1)[0].split("\t")
+    for f, h in (("validation_proteins.tsv", fv.PROTEIN_HEADER),
+                 ("validation_domains.tsv", fv.DOMAIN_HEADER),
+                 ("validation_transcripts.tsv", fv.TRANSCRIPT_HEADER),
+                 ("adjusted_domains.tsv", fv.ADJUSTED_HEADER),
+                 ("adjusted_domains_copies.tsv", fv.ADJUSTED_HEADER),
+                 ("transcript_differences.tsv", fv.DIFFERENCE_HEADER),
+                 ("transcript_copies.tsv", fv.COPY_HEADER)):
+        assert head(f) == h, f
+    removed = {"status", "reference_id", "cds_start_phase", "reference_length_aa", "n_diff",
+               "protein_status", "protein_first_diff", "fasta_id", "translation_vs_protein",
+               "first_shifted_residue", "original_span", "corrected_span",
+               "genome_nt_diffs", "copy_status"}
+    for h in (fv.PROTEIN_HEADER, fv.DOMAIN_HEADER, fv.TRANSCRIPT_HEADER, fv.COPY_HEADER):
+        assert not removed & set(h)
+    assert "strand" in fv.DIFFERENCE_HEADER and "protein_id" not in fv.DIFFERENCE_HEADER
+    d = read_tsv(out / "validation_domains.tsv")[0]
+    p = read_tsv(out / "validation_proteins.tsv")[0]
+    assert (d["protein_id"], d["transcript_id"]) == (p["protein_id"], p["transcript_id"])
+    a = {r["input_id"]: r for r in read_tsv(out / "adjusted_domains.tsv")}["D"]
+    assert (a["corrected_genomic_start"], a["corrected_genomic_end"], a["corrected_blocks"]) == (
+        "27", "38", "27-38")

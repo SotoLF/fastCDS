@@ -319,7 +319,7 @@ def test_vs_protein_end_to_end_unmoved_domains_and_missing_transcript(binary, tm
     rna = transcript_fasta(tmp_path, exon_seq(genome_seq(fa), exons))
     pep = protein_fasta(tmp_path, "X" + fv.translate("".join(VCODONS[:19])))
     tx, adj = run_tx(out, fa, rna, "--proteins", pep)
-    assert tx[0]["status"] in ("identical", "utr_only")
+    assert tx[0]["genome_vs_mrna"] in ("identical", "utr_only")
     assert (adj["R2"]["corrected_vs_protein"], adj["R2"]["status"]) == ("ok", "ok")
     assert (adj["R1"]["corrected_vs_protein"], adj["R1"]["status"]) == ("not_compared", "unverified")
     assert adj["R1"]["corrected_blocks"] == adj["R1"]["original_blocks"]
