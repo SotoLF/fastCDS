@@ -2118,8 +2118,11 @@ def adjust_domain(q: Query, tx: TxAlignment, T: str, contig: str | None,
     elif tx.cds_bases is None and beyond is None:
         # No genome/mRNA difference in the CDS: map's coordinates stand. With
         # the protein, check what the genome encodes there (as for any other
-        # unmoved domain).
-        n = sum(b - a + 1 for a, b in original)
+        # unmoved domain). The requested bases are counted as coding positions
+        # (map's pieces, with multiplicity): a genome base two CDS lines share
+        # (a -1 programmed frameshift, PEG10) is read twice, and is one
+        # position in original_blocks only.
+        n = sum(b - a + 1 for a, b in _domain_pieces(q.rows))
         row["completeness"], row["incomplete_reason"] = _completeness(
             requested, n, requested - n, 0, tx.source)
         # map's projection: the requested bases [o, o + n), o = the bases of a

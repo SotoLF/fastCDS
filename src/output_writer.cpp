@@ -316,6 +316,18 @@ void append_bed12_row(std::ostream& f, const DomainResult& r) {
     }
     if (blocks.empty()) return;
     std::sort(blocks.begin(), blocks.end());
+    // BED12 blocks must not overlap: coding_overlap rows of two CDS lines that
+    // share a genome base (a -1 programmed frameshift, PEG10) give two blocks
+    // over that base. Merge overlapping blocks only (adjacent ones stay apart);
+    // the coding rows in domain_cds_segments keep both.
+    std::vector<std::pair<uint32_t, uint32_t>> merged;
+    for (const auto& b : blocks) {
+        if (!merged.empty() && b.first <= merged.back().second)
+            merged.back().second = std::max(merged.back().second, b.second);
+        else
+            merged.push_back(b);
+    }
+    blocks.swap(merged);
 
     uint32_t chrom_start = r.span.genomic_start - 1; // 0-based
     uint32_t chrom_end   = r.span.genomic_end;       // half-open

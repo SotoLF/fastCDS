@@ -124,11 +124,18 @@ DomainGenomic map_domain_to_genomic(const ProteinDomain& d,
     return dg;
 }
 
+// Overlap of a CDS row (genomic s..e of CDS line `cds_index`, in translation
+// order) with the domain: only the domain range projected onto that same CDS
+// line counts. CDS lines can share a genome base (a -1 programmed frameshift,
+// PEG10): the shared base is coding in both lines, but a domain range on one
+// line does not make the other line encode the domain there.
 bool genomic_overlaps_any_domain_range(uint32_t s, uint32_t e,
                                        const std::vector<DomainGenomic::Range>& ranges,
+                                       uint32_t cds_index,
                                        uint32_t& ovl_s, uint32_t& ovl_e) {
     bool found = false;
     for (const auto& r : ranges) {
+        if (r.cds_index_in_translation != cds_index) continue;
         if (intervals_overlap(s, e, r.genomic_start, r.genomic_end)) {
             uint32_t a = std::max(s, r.genomic_start);
             uint32_t b = std::min(e, r.genomic_end);
@@ -538,7 +545,7 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
         }
         uint32_t ovl_s = 0, ovl_e = 0;
         bool any = genomic_overlaps_any_domain_range(ir.feature_genomic_start, ir.feature_genomic_end,
-                                                    dg.ranges, ovl_s, ovl_e);
+                                                    dg.ranges, ir.source_cds_index, ovl_s, ovl_e);
         if (!any) { rows2.push_back(std::move(ir)); continue; }
         auto make_cds_row = [&](uint32_t s, uint32_t e) {
             IsoformSegmentRow nr = ir;
@@ -643,7 +650,7 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
         if (r.feature_type == PlotFeatureType::CDS) {
             uint32_t ovl_s = 0, ovl_e = 0;
             bool any = genomic_overlaps_any_domain_range(r.feature_genomic_start, r.feature_genomic_end,
-                                                        dg.ranges, ovl_s, ovl_e);
+                                                        dg.ranges, r.source_cds_index, ovl_s, ovl_e);
             if (any) {
                 r.overlap = DomainOverlapKind::CODING_OVERLAP;
                 r.has_overlap_coords = true;
