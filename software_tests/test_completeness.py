@@ -229,9 +229,6 @@ def test_shifted_cds_is_renumbered_through_the_alignment(binary, tmp_path, stran
     for qid in ("R6", "R14"):
         assert (adj[qid]["coordinate_status"], adj[qid]["validate_completeness"],
                 adj[qid]["corrected_vs_protein"]) == ("adjusted", "complete", "ok")
-        # map reads each residue 2 codons off the protein's: renumbered (BAM)
-        assert (adj[qid]["map_displacement"], adj[qid]["map_offset_pattern"]) == (
-            "codon_register", "-6")
 
     # validate's own alignment, without --alignments or as the fallback when
     # the file has no record of the transcript: not renumbered (v3 discard)
@@ -245,8 +242,6 @@ def test_shifted_cds_is_renumbered_through_the_alignment(binary, tmp_path, stran
                     adj[qid]["validate_completeness"], adj[qid]["validate_incomplete_reason"],
                     adj[qid]["corrected_vs_protein"]) \
                 == ("NA", "no_coordinates", "unmapped", "unknown", "not_compared"), qid
-            # no reliable renumbering without the record: not assessed
-            assert (adj[qid]["map_displacement"], adj[qid]["map_offset_pattern"]) == ("NA", "NA")
 
 
 # --------------------------------------------------------------------------- #

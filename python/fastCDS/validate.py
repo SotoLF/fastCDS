@@ -1470,11 +1470,6 @@ class TxAlignment:
     # ending inside the CDS, validate's own alignment failing to re-anchor).
     # They are left unplaced in cds_bases. None: not assessed (no alignment).
     cds_unaligned_nt: int | None = None
-    # Genomic coordinate of each base of the spliced annotated sequence the
-    # alignment refers to (kept for map_displacement).
-    gpos: list[int] = field(default_factory=list)
-    # map_displacement model of the transcript (offset_model), or None.
-    offsets: dict | None = None
 
 
 def _outside_exons(T: str, blocks: list[tuple[int, int, int]]) -> int:
@@ -1555,13 +1550,13 @@ def align_transcript(q: Query, genome: Genome, contig: str, T: str,
     else:
         if use_utr and G == T:
             return TxAlignment("identical", mode, [], cds_first, cds_last, cds_first,
-                               source=source, cds_aligned=True, gpos=gpos,
+                               source=source, cds_aligned=True,
                                cds_unaligned_nt=0)
         if not use_utr:
             off = T.find(G)
             if off >= 0:
                 return TxAlignment("identical", mode, [], 0, len(G) - 1, off, source=source,
-                                   outside_nt=-1, cds_aligned=True, gpos=gpos,
+                                   outside_nt=-1, cds_aligned=True,
                                    cds_unaligned_nt=0)
 
         gi = tj = 0
@@ -1596,8 +1591,7 @@ def align_transcript(q: Query, genome: Genome, contig: str, T: str,
     else:   # first coding base absent from the mRNA: count back from the next one
         cds_t = next((g2t[g] - (g - cds_first) for g in range(cds_first, len(G))
                       if g2t[g] >= 0), cds_first)
-    tx = TxAlignment("aligned", mode, events, cds_first, cds_last, cds_t, source=source,
-                     gpos=gpos)
+    tx = TxAlignment("aligned", mode, events, cds_first, cds_last, cds_t, source=source)
     tx.blocks = blocks
     g_index = {p: i for i, p in enumerate(gpos)}
     coding = _coding_positions(q)
@@ -2089,109 +2083,6 @@ def recover_domain(q: Query, tx: TxAlignment, T: str, contig: str | None,
     return r
 
 
-def offset_model(q: Query, tx: TxAlignment, T: str) -> dict | None:
-    """Per transcript (from its first query, which carries the whole CDS):
-    what map_displacement needs. t_map[a]: mRNA index aligned with the
-    genomic base of annotated CDS index a (None: that base is not in the
-    mRNA). prot(i): mRNA index of base i of the protein's coding sequence
-    (i = 3(k-1) + codon position, protein numbering), or None. None when the
-    protein's numbering cannot be placed reliably: the annotated CDS numbers
-    the residues differently and the domain is not renumbered (renumbering
-    needs an --alignments record and one compatible start, as for
-    adjust_domain)."""
-    coding = _coding_positions(q)
-    if not coding or not tx.gpos:
-        return None
-    if tx.status == "aligned":
-        g2t = [-1] * len(tx.gpos)
-        for g0, t0, n in tx.blocks:
-            for i in range(n):
-                g2t[g0 + i] = t0 + i
-    else:          # identical: the spliced sequence is the mRNA, or its CDS at cds_t
-        shift = tx.cds_t if tx.mode == "cds" else 0
-        g2t = [g + shift for g in range(len(tx.gpos))]
-    g_index = {p: g for g, p in enumerate(tx.gpos)}
-    t_map = [g2t[g_index[p]] if p in g_index and g2t[g_index[p]] >= 0 else None for p in coding]
-    lead = _lead(q.cds_start_phase)
-    if tx.numbering_ok is False:
-        if tx.t2g is None:
-            return None
-        o = tx.protein_start
-        prot = list(range(o, len(T)))          # protein base i -> mRNA o + i
-    else:
-        path = ([t if t >= 0 else None for _, t, _ in tx.cds_bases]
-                if tx.cds_bases is not None else t_map)
-        prot = [None] * lead + path            # protein base i -> path[i - lead]
-    return {"t_map": t_map, "lead": lead, "prot": prot}
-
-
-def map_displacement(q: Query, model: dict | None) -> tuple[str, str]:
-    """(map_displacement, map_offset_pattern) of a domain: where the codons
-    map reads sit relative to the codons the protein uses in the mRNA.
-
-    Per residue, the offset in mRNA nt of each of its 3 bases (protein's base
-    minus map's base): a number when the 3 agree; `split` when they differ
-    (an indel inside the codon); `?` when a base has no counterpart (absent
-    from the genome or the mRNA, or unaligned); `x` when map does not project
-    the codon (its partial first codon, or past the annotated CDS). The
-    pattern lists these per residue, repeats collapsed (`0>split>-3`).
-
-    Class, from the residues map projects:
-      frame           some residue offset is not a multiple of 3
-      codon_register  else, some residue offset is a non-zero multiple of 3
-      split_codon     else, some codon is split (an indel inside it)
-      none            else, every projected residue has offset 0
-      unresolved      else: some projected residue could not be assessed (`?`)
-                      and the others show no displacement, or no residue is
-                      projected at all (`x` only)
-      NA              not assessed: no alignment, or a shifted numbering
-                      without reliable renumbering
-    `?` (no evidence) never yields `none`; `x` residues are outside the
-    comparison (map does not read them)."""
-    if model is None:
-        return "NA", "NA"
-    t_map, prot, lead = model["t_map"], model["prot"], model["lead"]
-    n_map, n_prot = len(t_map), len(prot)
-    marks = []
-    for k in range(q.aa_start, q.aa_end + 1):
-        p0 = 3 * (k - 1)
-        a0 = p0 - lead
-        if a0 < 0 or a0 + 3 > n_map:
-            marks.append("x")            # map does not project this codon
-            continue
-        offs = set()
-        missing = False
-        for i in range(3):
-            tp = prot[p0 + i] if p0 + i < n_prot else None
-            tm = t_map[a0 + i]
-            if tp is None or tm is None:
-                missing = True
-            else:
-                offs.add(tp - tm)
-        if len(offs) > 1:
-            marks.append("split")
-        elif missing:
-            marks.append("?")
-        else:
-            marks.append(offs.pop())
-    nums = [m for m in marks if isinstance(m, int)]
-    if any(v % 3 for v in nums):
-        cls = "frame"
-    elif any(nums):
-        cls = "codon_register"
-    elif "split" in marks:
-        cls = "split_codon"
-    elif nums and "?" not in marks:
-        cls = "none"
-    else:
-        cls = "unresolved"
-    pattern = []
-    for m in marks:
-        if not pattern or pattern[-1] != str(m):
-            pattern.append(str(m))
-    return cls, ">".join(pattern)
-
-
 def resolve_transcript_id(tid: str, available) -> str:
     """The id itself, or for a RefSeq copy (NM_x_1) not in `available`, NM_x."""
     return tid if tid in available else base_transcript_id(tid)
@@ -2244,8 +2135,6 @@ def check_transcripts(queries: list[Query], genome: Genome, transcripts: dict[st
                     if tx.numbering_ok is False and tx.protein_start is not None \
                             and tx.source == "file":
                         tx.t2g = _mrna_to_genome(q, genome, contig, tx, T)
-            if tx.status in ("identical", "aligned"):
-                tx.offsets = offset_model(q, tx, T)
             done[q.transcript_id] = tx
             if sources is not None:
                 sources[tx.source] += 1
@@ -2283,19 +2172,16 @@ def check_transcripts(queries: list[Query], genome: Genome, transcripts: dict[st
                 "original_blocks": "NA" if q.recovered else _fmt_blocks(original),
                 "corrected_genomic_start": "NA", "corrected_genomic_end": "NA",
                 "corrected_blocks": "NA", "corrected_vs_protein": vs,
-                "map_displacement": "NA", "map_offset_pattern": "NA", "substituted_nt": "NA",
+                "substituted_nt": "NA",
                 "absent_in_genome_nt": "NA", "ambiguous_repeat": "NA",
                 "mrna_vs_genome_aa_changes": "NA",
                 "unresolved_aa_positions": _ranges(range(q.aa_start, q.aa_end + 1))}))
             continue
         if q.recovered:
-            # No map coordinates to compare with: original_blocks and the
-            # displacement columns are NA.
+            # No map coordinates to compare with: original_blocks is NA.
             r = recover_domain(q, tx, T, contig, ref, genome)
-            disp = pattern = "NA"
         else:
             r = adjust_domain(q, tx, T, contig, ref, genome)
-            disp, pattern = map_displacement(q, tx.offsets)
         cb = r["corrected_blocks"]
         dom_rows.append(_row(ADJUSTED_HEADER, {
             **base, "coordinate_status": r["coordinate_status"],
@@ -2305,7 +2191,6 @@ def check_transcripts(queries: list[Query], genome: Genome, transcripts: dict[st
             "corrected_genomic_start": cb[0][0] if cb else "NA",
             "corrected_genomic_end": cb[-1][1] if cb else "NA",
             "corrected_blocks": _fmt_blocks(cb), "corrected_vs_protein": r["vs_protein"],
-            "map_displacement": disp, "map_offset_pattern": pattern,
             "substituted_nt": r["genome_nt_diffs"],
             "absent_in_genome_nt": r["absent_in_genome_nt"],
             "ambiguous_repeat": str(r["ambiguous_repeat"]).lower()
@@ -2468,7 +2353,7 @@ ADJUSTED_HEADER = [
     "input_id", "protein_id", "transcript_id", "chrom", "strand", "aa_start", "aa_end",
     "coordinate_status", "validate_completeness", "validate_incomplete_reason",
     "original_blocks", "corrected_genomic_start", "corrected_genomic_end", "corrected_blocks",
-    "corrected_vs_protein", "map_displacement", "map_offset_pattern",
+    "corrected_vs_protein",
     "substituted_nt", "absent_in_genome_nt", "ambiguous_repeat",
     "mrna_vs_genome_aa_changes", "unresolved_aa_positions",
 ]
@@ -2736,7 +2621,7 @@ def main(argv: list[str] | None = None) -> int:
                "(corrected_blocks = map's coordinates), adjusted (moved through the "
                "alignment), recovered (--recover-beyond-length: a query map refused with "
                "domain_beyond_protein_length, placed through its --alignments record; "
-               "original_blocks, map_displacement and map_offset_pattern NA; with a verified "
+               "original_blocks NA; with a verified "
                "numbering, residues past the annotated CDS are read in the mRNA through "
                "the record), no_coordinates (no requested base placed: the alignment "
                "places none, the transcript could not be aligned or checked, or, with "
@@ -2770,24 +2655,6 @@ def main(argv: list[str] | None = None) -> int:
                "genome, left unplaced by the alignment, the missing bases of a partial "
                "first codon, past the annotated CDS or the mRNA, or no coordinate at "
                "all), as ranges (1965-1970), never truncated; NA when none. "
-               "map_displacement: where the codons map reads sit relative to the codons "
-               "the protein uses in the mRNA, from the alignment (no residue counting): "
-               "frame (some residue off by a number of nt that is not a multiple of 3: a "
-               "real frame change at map's coordinates), codon_register (off by whole "
-               "codons: an in-frame indel before or in the domain, or a shifted "
-               "numbering), split_codon (only codons that an indel cuts), none (every "
-               "residue map projects reads the right codon), unresolved (no evidence for "
-               "some residue -- a base without counterpart -- and none of a displacement "
-               "elsewhere; not none), NA (not assessed: no alignment, or a shifted "
-               "numbering without a renumbering --alignments record; with validate's own "
-               "alignment a shifted numbering is not assessed, as for renumbering). "
-               "Measured against the protein's numbering when it is renumbered, against "
-               "the annotated one otherwise (or without --proteins). map_offset_pattern: "
-               "per residue, the offset in mRNA nt (protein's base minus map's), split "
-               "(the 3 bases differ), ? (a base without counterpart) or x (a codon map "
-               "does not project: partial first codon, past the CDS); repeats "
-               "collapsed, e.g. 0>split>-3. Programmed frameshifts follow the annotated "
-               "path on both sides and give 0. "
                "corrected_genomic_start / _end: first and last base of corrected_blocks; "
                "substituted_nt: domain bases where the mRNA and the genome differ. "
                "corrected_vs_protein (with --proteins): what the genome encodes at "
@@ -2880,8 +2747,7 @@ def main(argv: list[str] | None = None) -> int:
                         "annotated CDS), through the --alignments records and the "
                         "protein; requires --proteins and --alignments. Rows in "
                         "adjusted_domains.tsv with coordinate_status recovered (or "
-                        "no_coordinates), original_blocks and map_displacement / "
-                        "map_offset_pattern NA; blue in the BED (orange when not "
+                        "no_coordinates), original_blocks NA; blue in the BED (orange when not "
                         "confirmed). map's files are only read; transcripts with no "
                         "accepted query are mapped without residues from --index / "
                         "--gtf into <out-dir>/validate_recover_structure. The recovered queries "

@@ -59,7 +59,6 @@ def test_unaligned_cds_end_is_unplaced(binary, tmp_path, mode, reason, blocks, a
             end["validate_incomplete_reason"]) == ("adjusted", "partial", reason)
     assert (end["original_blocks"], end["corrected_blocks"]) == ("97-114", blocks)
     assert (end["absent_in_genome_nt"], end["unresolved_aa_positions"]) == (absent, unresolved)
-    assert end["map_displacement"] == "unresolved"
     # the unaligned mRNA tail is translated, not read as X and skipped
     assert tx["mrna_vs_protein"] == "ok"
     # no difference in the CDS, but not all of it aligned: not identical

@@ -92,8 +92,7 @@ def test_recovered_through_the_record(binary, tmp_path):
             t["validate_incomplete_reason"]) == ("recovered", "complete", "-")
     assert (t["corrected_blocks"], t["corrected_genomic_start"],
             t["corrected_genomic_end"]) == ("50-61", "50", "61")
-    assert (t["original_blocks"], t["map_displacement"], t["map_offset_pattern"]) == (
-        "NA", "NA", "NA")
+    assert t["original_blocks"] == "NA"
     assert (t["corrected_vs_protein"], t["unresolved_aa_positions"]) == ("ok", "NA")
     assert bed["TAIL"][8] == BLUE and bed["TAIL"][1:3] == ["49", "61"]
     # the accepted query is checked as without the option
@@ -281,12 +280,11 @@ def test_recovered_queries_on_copies(binary, tmp_path, copy_full):
         # map places the query on the copy: checked as map's own placements
         assert (t["coordinate_status"], t["original_blocks"], t["corrected_blocks"]) == (
             "unchanged", "68-79", "68-79")
-        assert t["map_displacement"] != "NA"
         assert not (o / "validate_recover_copies_structure").exists()
     else:
         # refused on the copy too: recovered through the copy's record
-        assert (t["coordinate_status"], t["original_blocks"], t["corrected_blocks"],
-                t["map_displacement"]) == ("recovered", "NA", "56-67", "NA")
+        assert (t["coordinate_status"], t["original_blocks"], t["corrected_blocks"]) == (
+            "recovered", "NA", "56-67")
         assert t["validate_completeness"] == "complete"
     assert t["corrected_vs_protein"] == "ok"
     assert [(r["copy_transcript_id"], r["copy_chrom"]) for r in tc] == [("NM_000010_1", "chrP")]
@@ -396,7 +394,7 @@ def test_residues_past_the_annotated_cds_are_read_in_the_mrna(binary, tmp_path):
         "recovered", "complete", "-", "62-73", "NA")
     assert (t["corrected_vs_protein"], t["substituted_nt"], t["absent_in_genome_nt"]) == (
         "ok", "0", "0")
-    assert (t["original_blocks"], t["map_displacement"]) == ("NA", "NA")
+    assert t["original_blocks"] == "NA"
     assert bed["TAIL"][8] == BLUE
     assert read_tsv(o / "validation_transcripts.tsv")[0]["genome_vs_mrna"] == "identical"
 
