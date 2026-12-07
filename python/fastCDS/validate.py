@@ -1393,8 +1393,9 @@ def _from_alignment(aln: Alignment, G: str, gpos: list[int], T: str, use_utr: bo
     g0, t0 = pairs[0]
     if g0:                                  # annotated bases before the alignment starts
         events.append(Event("del", 0, t0, g0))
-    if t0 and use_utr:                      # transcript bases before it (5' end)
-        events.append(Event("ins", g0, 0, t0))
+    # Transcript bases before the first aligned base (a soft clip, an mRNA 5'
+    # end the annotation does not cover) are not an event: they are counted in
+    # mrna_outside_exons_nt, as those after the last aligned base.
     bg, bt, bn = g0, t0, 0
     sub = None
     prev_g, prev_t = g0 - 1, t0 - 1
@@ -1600,6 +1601,10 @@ def align_transcript(q: Query, genome: Genome, contig: str, T: str,
             else:
                 return TxAlignment("unalignable", mode, source=source)
         blocks, events = align(G, T, gi, tj, scoring)
+        # mRNA bases before the first / after the last aligned base are
+        # mrna_outside_exons_nt, not an insertion (as with an --alignments record).
+        events = [e for e in events
+                  if not (e.kind == "ins" and (e.t == 0 or e.t + e.n == len(T)))]
         if sum(n for _, _, n in blocks) < 0.8 * (min(len(G), len(T)) if use_utr else len(G)):
             return TxAlignment("unalignable", mode, source=source)
         gap_pos = {p for s, e, kind in _pieces(q, use_utr, introns) if kind == "gap"
@@ -1635,7 +1640,8 @@ def align_transcript(q: Query, genome: Genome, contig: str, T: str,
     tx.cds_unaligned_nt = sum(1 for p in coding if g_index.get(p) in unplaced)
     tx.outside_nt = _outside_exons(T, blocks) if use_utr else -1
     tx.differences = _located_differences(q, G, gpos, T, events, cds_first, cds_last, cds_t)
-    if not unplaced and not any(cds_first <= e.g <= cds_last for e in events):
+    if not unplaced and not any(_event_in_cds(e, cds_first, cds_last, cds_t, _lead(q.cds_start_phase))
+                                for e in events):
         return tx                       # coding bases untouched
 
     # Walk the annotated CDS and apply the genome/mRNA differences: bases the
@@ -1734,6 +1740,17 @@ def _snap_deletions_to_gaps(G: str, blocks: list[tuple[int, int, int]],
             break
 
 
+def _event_in_cds(e: Event, cds_first: int, cds_last: int, cds_t: int, lead: int) -> bool:
+    """Whether a genome/mRNA difference is in the annotated CDS. By its genome
+    position, except an insertion placed before the first coding base: its
+    bases lie, in the mRNA, before the CDS, so it is coding only if it reaches
+    the annotated CDS there (the missing bases of a partial first codon
+    included); otherwise it is 5' UTR."""
+    if e.kind == "ins" and e.g == cds_first:
+        return e.t + e.n > cds_t - lead
+    return cds_first <= e.g <= cds_last
+
+
 def _located_differences(q: Query, G: str, gpos: list[int], T: str, events: list[Event],
                          cds_first: int, cds_last: int, cds_t: int) -> list[list]:
     """One row per genome/mRNA difference, placed on the genome. Alleles are
@@ -1769,12 +1786,14 @@ def _located_differences(q: Query, G: str, gpos: list[int], T: str, events: list
             mrna_allele = fwd(T[e.t:e.t + e.n]) if e.kind == "sub" else "-"
             kind = "substitution" if e.kind == "sub" else "transcript_deletion"
             equivalent = ("NA", "NA") if e.kind == "sub" else extent(lo, hi + e.n - 1)
-        if e.g < cds_first:
-            region, residue = "5'UTR", "NA"
-        elif e.g > cds_last:
+        if e.g > cds_last:
             region, residue = "3'UTR", "NA"
+        elif not _event_in_cds(e, cds_first, cds_last, cds_t, lead):
+            region, residue = "5'UTR", "NA"
         else:
-            region, residue = "CDS", (e.t - cds_t + lead) // 3 + 1
+            # first residue the event touches (an insertion reaching the CDS
+            # from before it touches residue 1)
+            region, residue = "CDS", max(1, (e.t - cds_t + lead) // 3 + 1)
         rows.append(_row(DIFFERENCE_HEADER, {
             "transcript_id": q.transcript_id, "gene_name": q.gene_name, "chrom": q.chrom,
             "strand": q.strand, "region": region, "kind": kind, "genomic_start": start,
@@ -2260,8 +2279,9 @@ def _transcript_row(q: Query, tid: str, tx: TxAlignment, T: str,
                                      "cds_unaligned_nt",
                                      "utr_events", "cds_ambiguous_repeat",
                                      "first_coordinate_shift_aa", "mrna_outside_exons_nt")}}
-    in_cds = [e for e in tx.events if tx.cds_first <= e.g <= tx.cds_last]
-    in_utr = [e for e in tx.events if not tx.cds_first <= e.g <= tx.cds_last]
+    lead_ = _lead(q.cds_start_phase)
+    in_cds = [e for e in tx.events if _event_in_cds(e, tx.cds_first, tx.cds_last, tx.cds_t, lead_)]
+    in_utr = [e for e in tx.events if not _event_in_cds(e, tx.cds_first, tx.cds_last, tx.cds_t, lead_)]
     cds_subs = sum(e.n for e in in_cds if e.kind == "sub")
     cds_indels = [e for e in in_cds if e.kind != "sub"]
     if cds_indels:
@@ -2647,7 +2667,13 @@ def main(argv: list[str] | None = None) -> int:
                "the protein. first_coordinate_shift_aa: the first residue whose genomic "
                "coordinate differs from map's (NA when none moves, also when the GTF "
                "already models the indels; in a repeat it can be one residue before "
-               "the indel). fasta_protein_id / fasta_transcript_id: the ids looked up "
+               "the indel). transcript_differences region: where the difference lies in "
+               "the mRNA relative to the annotated CDS (an insertion just before the "
+               "first coding base is 5'UTR unless its bases reach the CDS, then CDS "
+               "residue 1); mRNA bases before the first or after the last aligned base "
+               "(a soft clip, an mRNA end the annotation does not cover) are not "
+               "differences but mrna_outside_exons_nt. "
+               "fasta_protein_id / fasta_transcript_id: the ids looked up "
                "in the FASTA files. coordinate_status (adjusted_domains): unchanged "
                "(corrected_blocks = map's coordinates), adjusted (moved through the "
                "alignment), recovered (--recover-beyond-length: a query map refused with "
