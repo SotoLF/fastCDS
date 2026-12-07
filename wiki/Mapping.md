@@ -20,7 +20,7 @@ ENSP00000418960
 | 1 | yes | `id` - `ENSP*` (protein) or `ENST*` (transcript). Versioned or unversioned; a numeric `.N` version is stripped on both sides before lookup and anything after it is kept (`NM_000009.2_1` -> `NM_000009_1`, `ENST00000381192.10_PAR_Y` -> `ENST00000381192_PAR_Y`). RefSeq (`NP_*`, `NM_*`) and custom IDs also work as long as the GTF/index has them. |
 | 2 | no  | `aa_start` - 1-based inclusive. Omit both coordinates (or set both to 0) for no-domain mode. |
 | 3 | no  | `aa_end` - 1-based inclusive. |
-| 4 | no  | `domain_id` (used as `input_id` for tracking through the outputs). |
+| 4 | no  | `domain_id` (used as `input_id` for tracking through the outputs). A label: several rows may share it (one domain on several isoforms or proteins, or repeated in one protein). |
 | 5+ | no | Ignored - free space for human-readable metadata. |
 
 Without column 4, `input_id` falls back to `id:aa_start-aa_end` (or just `id` in no-domain mode).
@@ -195,7 +195,7 @@ One row per input query (refused ones included), written for every `--output` mo
 
 | Column | Type | Meaning |
 |---|---|---|
-| `input_id` | string | Row identifier: BED column 4 if given, else `id:aa_start-aa_end` (or the id alone) |
+| `input_id` | string | Row label: BED column 4 if given, else `id:aa_start-aa_end` (or the id alone). **Not necessarily unique**: tools such as `prepare` give one label to every isoform of a protein, to unrelated proteins (`REGION_disordered`) or to a domain repeated in one protein. A query is identified by `input_id` + `protein_id` + `aa_start` / `aa_end` here and in `validate`'s tables, by the `name` of the BED files (`<protein>_<domain_id>_<start>-<end>`), and, in the feature tables (which carry no range), by its block: `map` writes each query's rows together, in the summary's order, with `feature_order_genomic` starting again at 1 |
 | `input_id_type` | `protein` / `transcript` / `NA` | How the query id resolved: through the protein index (ENSP, NP_, ...) or the transcript index (ENST, NM_, ...); `NA` when it did not resolve (`protein_not_in_index`, `invalid_aa_range`) |
 | `protein_id` | string | Protein, version suffix stripped - in every row and every output file, refused queries included; `NA` for a non-coding transcript query |
 | `transcript_id` | string | Transcript of the protein, version stripped (RefSeq copy suffixes such as `_1` kept). For a refused query, the transcript map had resolved before refusing it (`domain_beyond_protein_length`, `no_overlap`, `no_CDS_for_protein`); `NA` when nothing was resolved (`protein_not_in_index`) |

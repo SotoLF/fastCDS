@@ -924,10 +924,10 @@ def _coerce_segments_by_id(source) -> dict:
     or a path to an ``isoform_structure.tsv`` — and return the by-id dict.
     Keeps callers off the private ``_segments_from_dataframe`` helper.
     """
-    if isinstance(source, dict):
-        return source
-    from .plot import _segments_from_source   # lazy: avoids an import cycle
-    return _segments_from_source(source)
+    from .plot import _segments_from_source, _check_splittable   # lazy: import cycle
+    by_id = _segments_from_source(source)
+    _check_splittable(by_id)
+    return by_id
 
 
 def render_interactive_html_stack(source,

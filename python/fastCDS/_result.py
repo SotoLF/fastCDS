@@ -150,7 +150,10 @@ class MappingResult:
     # Filters
     # ------------------------------------------------------------------ #
     def by_input_id(self, input_id: str) -> "MappingResult":
-        """Return a new MappingResult containing only rows for one query."""
+        """Return a new MappingResult with only the rows of `input_id`. An
+        input_id is a label, not necessarily unique: every query carrying it
+        is kept (told apart by protein_id and aa_start / aa_end in the
+        summary, and by the exact name in the BED files)."""
         keep = lambda df: (df[df["input_id"] == input_id]
                            if not df.empty and "input_id" in df.columns
                            else df)

@@ -1036,15 +1036,11 @@ def _coerce_segments(source, input_id: str | None = None) -> list:
     """
     if isinstance(source, list):
         return source
-    from .plot import _segments_from_source   # lazy: avoids an import cycle
+    from .plot import _segments_from_source, _select, _check_splittable  # lazy: import cycle
     by_id = _segments_from_source(source)
     if input_id is not None:
-        try:
-            return by_id[input_id]
-        except KeyError:
-            raise KeyError(
-                f"input_id {input_id!r} not found; available: {sorted(by_id)}"
-            ) from None
+        return _select(by_id, input_id)
+    _check_splittable(by_id)
     if len(by_id) == 1:
         return next(iter(by_id.values()))
     raise ValueError(

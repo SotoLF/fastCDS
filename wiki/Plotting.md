@@ -17,7 +17,9 @@ The extension of the output picks the format; there is nothing else to choose ex
 | Just the Figure object (no file) | - | `fig = fc.plot(result, input_id="ID")` |
 | Inline in a Jupyter notebook | - | `fc.render_interactive_jupyter(segs)` |
 
-`--all` with a `.pdf` target is one multipage PDF; with any other extension it writes one file per query (`figs.<input_id>.ext`). The CLI reads an `isoform_structure.tsv` (`--isoform FILE`); the Python `plot()` also accepts a `MappingResult` or a DataFrame directly.
+`--all` with a `.pdf` target is one multipage PDF; with any other extension it writes one file per query (`figs.<input_id>.ext`).
+
+`input_id` is a label and may name several queries (one domain on several isoforms or proteins, a domain repeated in a protein, a repeated row). The plots then draw each query on its own, never together: its key is `<input_id>__<protein>_<start>-<end>` (from `domain_mapping_summary.tsv`, next to the file or in the `MappingResult`; `<input_id>__<protein>_q<k>` without it; `_2`, `_3` for identical repeats), its title adds `[protein aa start-end]`, and `--all` / `plot_all` write one page or file per query, so none overwrites another. Asking for the shared label (`--input-id SH`, `plot(..., input_id="SH")`) lists the keys to choose from. The queries are told apart as `validate` does (the block of each query's rows); a table whose row order was changed (sorted, filtered) is refused for a label with several queries on one protein rather than drawn mixed. A unique `input_id` is drawn as before. The CLI reads an `isoform_structure.tsv` (`--isoform FILE`); the Python `plot()` also accepts a `MappingResult` or a DataFrame directly.
 
 ## Three ways to render the same isoform
 

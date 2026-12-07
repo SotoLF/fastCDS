@@ -82,6 +82,15 @@ UNMAPPED_STATUSES = {
 }
 
 
+def new_query_block(prev_key, prev_order: int | None, key, order: int) -> bool:
+    """Whether a feature-table row starts the block of another query. map
+    writes each query's rows together, numbered 1..n by feature_order_genomic,
+    so a block ends when the (input_id, protein_id) key changes or the order
+    stops increasing (a repeated input_id on the same protein). Shared by
+    read_run and the plots."""
+    return key != prev_key or prev_order is None or order <= prev_order
+
+
 def map_refused(r: dict) -> bool:
     """A summary row of a query map refused: map_completeness unmapped, or, in
     runs written before map_completeness existed, status = the reason."""
@@ -427,7 +436,7 @@ def read_run(results: str, prefer_utr: bool = False) -> tuple[list[Query], bool]
         for r in reader:
             key = (r[c_id], r[c_pid])
             order = int(r[c_order])
-            if key != prev_key or order <= prev_order:
+            if new_query_block(prev_key, prev_order, key, order):
                 close_block()
                 qi += 1
                 tkey = (key[1], queries[qi].transcript_id if qi < len(queries) else "")
