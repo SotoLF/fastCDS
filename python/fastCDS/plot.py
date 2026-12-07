@@ -814,6 +814,14 @@ def render_html(segs: list[Segment], out: str, *, highlight_domain: bool = True,
 # High-level Python API
 # --------------------------------------------------------------------------- #
 
+def _flag_text(v) -> str:
+    """A MANE / canonical flag as the files write it: "true" / "false" / "NA".
+    A DataFrame read with plain `pd.read_csv` holds Python / numpy booleans
+    (and `read_results_dir` keeps the text with `<NA>`), so normalise here."""
+    s = str(v).strip().lower()
+    return s if s in ("true", "false") else "NA"
+
+
 def _segments_from_dataframe(df) -> dict[str, list[Segment]]:
     """Adapt a pandas isoform DataFrame into the internal Segment dicts.
 
@@ -852,8 +860,8 @@ def _segments_from_dataframe(df) -> dict[str, list[Segment]]:
                 feature_order_transcript=int(_get(r, "feature_order_transcript", 0) or 0),
                 overlaps_domain=str(_get(r, "overlaps_domain", "NA")),
                 plot_group=_as_intron(str(_get(r, "plot_group"))),
-                is_mane_select=str(_get(r, "is_mane_select", "NA")),
-                is_ensembl_canonical=str(_get(r, "is_ensembl_canonical", "NA")),
+                is_mane_select=_flag_text(_get(r, "is_mane_select", "NA")),
+                is_ensembl_canonical=_flag_text(_get(r, "is_ensembl_canonical", "NA")),
             )
             by_id[seg.input_id].append(seg)
         except (KeyError, ValueError, TypeError):

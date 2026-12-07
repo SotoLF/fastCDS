@@ -225,42 +225,38 @@ class Mapper:
         # Build the BED.
         bed_lines = [_query_to_bed_row(q) for q in queries]
 
-        # Resolve the output dir.
-        if keep_outputs is False:
-            out_dir_ctx: Any = tempfile.TemporaryDirectory(prefix="p2g_")
-            cleanup = True
-        else:
-            cleanup = False
-            if keep_outputs is True:
-                out_dir = tempfile.mkdtemp(prefix="p2g_")
-            else:
-                out_dir = os.fspath(keep_outputs)
-                os.makedirs(out_dir, exist_ok=True)
-            out_dir_ctx = _NullCtx(out_dir)
-
-        with out_dir_ctx as out_dir, \
-             tempfile.NamedTemporaryFile(
-                 "w", suffix=".bed", delete=False, prefix="p2g_query_") as bed_fh:
+        with tempfile.NamedTemporaryFile(
+                "w", suffix=".bed", delete=False, prefix="p2g_query_") as bed_fh:
             bed_path = bed_fh.name
             bed_fh.write("# fastCDS batch query (auto-generated)\n")
             bed_fh.write("\n".join(bed_lines) + "\n")
 
+        # Output dir. The binary runs and its files are read while the
+        # directory is still ours; a directory this call created and does not
+        # hand back (keep_outputs=False, or a failed run) is removed, whether
+        # the run succeeded or not.
+        made_here = keep_outputs is False or keep_outputs is True
+        if made_here:
+            out_dir = tempfile.mkdtemp(prefix="p2g_")
+        else:
+            out_dir = os.fspath(keep_outputs)
+            os.makedirs(out_dir, exist_ok=True)
+        ok = False
         try:
             self._run(bed_path=bed_path, out_dir=out_dir, output=output)
             result = read_results_dir(out_dir)
-            # When we don't keep_outputs, blank out the out_dir field because
-            # the directory is about to disappear and a stale path would
-            # mislead the user.
-            if cleanup:
+            if keep_outputs is False:
+                # the directory is about to disappear: a stale path would mislead
                 result.out_dir = None
+            ok = True
             return result
         finally:
             try:
                 os.unlink(bed_path)
             except OSError:
                 pass
-            if cleanup:
-                out_dir_ctx.cleanup()
+            if made_here and (keep_outputs is False or not ok):
+                shutil.rmtree(out_dir, ignore_errors=True)
 
     # ------------------------------------------------------------------ #
     # Internals
@@ -293,24 +289,6 @@ class Mapper:
                 f"command: {' '.join(cmd)}\n"
                 f"stderr:\n{err}"
             )
-
-
-class _NullCtx:
-    """Pretends to be a context manager for a path we don't own. Allows the
-    same `with ... as out_dir:` block to handle both the tempdir-managed and
-    user-supplied cases without branching."""
-
-    def __init__(self, path: str) -> None:
-        self.path = path
-
-    def __enter__(self) -> str:
-        return self.path
-
-    def __exit__(self, *exc) -> None:
-        pass
-
-    def cleanup(self) -> None:  # parity with TemporaryDirectory
-        pass
 
 
 def map_query(protein_id: str,

@@ -58,6 +58,9 @@ _INT_COLS = {
 }
 _FLOAT_COLS = {
     "fraction_of_domain_in_cds_segment", "fraction_of_cds_segment_in_domain",
+    "fraction_domain_in_largest_cds_segment",
+    # name used by runs written before v8
+    "fraction_domain_in_largest_exon",
     # names used by runs written before v9
     "domain_overlap_fraction_of_feature",
     "domain_overlap_fraction_of_domain",
@@ -65,6 +68,9 @@ _FLOAT_COLS = {
 _BOOL_COLS = {
     # fully_mapped: runs written before map_completeness replaced it
     "fully_mapped", "no_domain_mode", "cds_length_mismatch",
+    "is_single_cds_segment",
+    # name used by runs written before v8
+    "is_single_exon_domain",
 }
 _TRIBOOL_COLS = {
     "is_mane_select", "is_ensembl_canonical",
@@ -148,7 +154,8 @@ class MappingResult:
         keep = lambda df: (df[df["input_id"] == input_id]
                            if not df.empty and "input_id" in df.columns
                            else df)
-        bed_keep = lambda df: (df[df["name"].str.contains(input_id, na=False)]
+        names = self._bed_names(input_id)
+        bed_keep = lambda df: (df[df["name"].isin(names)]
                                if not df.empty else df)
         return MappingResult(
             summary=keep(self.summary),
@@ -164,6 +171,25 @@ class MappingResult:
             out_dir=self.out_dir,
         )
 
+    def _bed_names(self, input_id: str) -> set[str]:
+        """The exact BED `name`s `map` wrote for one query (output_writer.cpp
+        `bed_name`): `<protein>_<domain_id>_<start>-<end>`, or
+        `<protein>_<start>-<end>` when the BED row had no domain_id (its
+        input_id is then `<query id>:<start>-<end>`)."""
+        s = self.summary
+        need = {"input_id", "protein_id", "aa_start", "aa_end"}
+        if s.empty or not need <= set(s.columns):
+            return set()
+        names = set()
+        for r in s[s["input_id"] == input_id].itertuples(index=False):
+            if pd.isna(r.protein_id) or pd.isna(r.aa_start) or pd.isna(r.aa_end):
+                continue                      # structure-only / unresolved: no BED rows
+            span = f"{int(r.aa_start)}-{int(r.aa_end)}"
+            names.add(f"{r.protein_id}_{input_id}_{span}")
+            if input_id.endswith(f":{span}"):
+                names.add(f"{r.protein_id}_{span}")
+        return names
+
     def write(self, out_dir: str) -> None:
         """Persist all tables back to a directory in the same layout the C++
         binary uses. Useful when you ran the wrapper with `keep_outputs=False`
@@ -172,8 +198,14 @@ class MappingResult:
 
         def w_tsv(df: pd.DataFrame, name: str) -> None:
             if df.empty: return
-            df.to_csv(os.path.join(out_dir, name), sep="\t",
-                      index=False, na_rep="NA")
+            # booleans as the binary writes them (true / false), so the file
+            # reads back with the same types
+            out = df.copy()
+            for c in out.columns:
+                if str(out[c].dtype) in ("boolean", "bool"):
+                    out[c] = out[c].map({True: "true", False: "false"})
+            out.to_csv(os.path.join(out_dir, name), sep="\t",
+                       index=False, na_rep="NA")
 
         def w_bed(df: pd.DataFrame, name: str) -> None:
             if df.empty: return
