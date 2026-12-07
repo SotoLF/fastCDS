@@ -1178,11 +1178,31 @@ def align(G: str, T: str, gi: int = 0, tj: int = 0, scoring=None
     stretch in between is aligned with affine gap costs (_window_ops), so a
     block of unrelated bases is described by the substitutions and indels
     that explain it best. Indels that could sit elsewhere in a repeat are
-    marked ambiguous, with the range of equivalent placements."""
+    marked ambiguous, with the range of equivalent placements.
+
+    The start is an anchor too: an identity run from (gi, tj) shorter than
+    ANCHOR that does not reach an end can be chance (1-2 bases of an mRNA 5'
+    end the annotation does not cover matching the first annotated bases).
+    If _resync from the start finds mRNA-only bases there, the alignment
+    starts after them (an insertion at the start, which align_transcript
+    counts as mRNA outside the exons, as an --alignments soft clip) when that
+    scores better than keeping the run: an mRNA end outside the exons is free,
+    so the k matches of the run must outweigh the gap they avoid (k * match <
+    -(gap open + n * gap extend)). Otherwise (a substitution or an indel near
+    the start, genome-only bases, a repeat) the run is kept, as before."""
     scoring = scoring or SCORING
     blocks: list[tuple[int, int, int]] = []
     events: list[Event] = []
     nG, nT = len(G), len(T)
+    k = 0
+    while gi + k < nG and tj + k < nT and k < ANCHOR and G[gi + k] == T[tj + k]:
+        k += 1
+    if k < ANCHOR and gi + k < nG and tj + k < nT:
+        step = _resync(G, T, gi, tj)
+        match, _, gopen, gext = scoring
+        if step is not None and step[0] == 0 and k * match < -(gopen + gext * step[1]):
+            events.append(Event("ins", gi, tj, step[1]))
+            tj += step[1]
     while gi < nG and tj < nT:
         g0, t0 = gi, tj
         while gi < nG and tj < nT and G[gi] == T[tj]:
