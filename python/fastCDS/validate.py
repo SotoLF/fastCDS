@@ -486,8 +486,12 @@ def regenerate_structure(results: str, annotation: str, out_dir: str) -> str:
             fields = [qid]
             if r["aa_start"] != "NA":
                 fields += [r["aa_start"], r["aa_end"]]
-                if r["domain_id"] != "NA":
-                    fields.append(r["domain_id"])
+                # The query's name: column domain_id in runs written before it
+                # was dropped from the summary, input_id (which carries it)
+                # since; either way the regenerated run keeps the same input_id.
+                name = r["domain_id"] if "domain_id" in r else r["input_id"]
+                if name != "NA":
+                    fields.append(name)
             out.write("\t".join(fields) + "\n")
     flag = "--gtf" if annotation.endswith((".gtf", ".gtf.gz")) else "--index"
     proc = subprocess.run([binary, "map", flag, annotation, "--bed", bed,

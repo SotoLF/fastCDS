@@ -64,4 +64,4 @@ def test_mapped_length_with_programmed_frameshift(binary, tmp_path):
     assert (r["map_completeness"], r["requested_length_nt"], r["mapped_length_nt"]) == \
         ("complete", "12", "12")
     assert seg_nt(out, "OVER_SHIFT") == 12                 # 6 + 6 nt in the two pieces
-    assert (int(r["domain_genomic_end"]) - int(r["domain_genomic_start"]) + 1) == 11
+    assert (int(r["mapped_genomic_end"]) - int(r["mapped_genomic_start"]) + 1) == 11

@@ -25,7 +25,7 @@ def test_protein_not_in_index(binary, with_tags_index, tmp_path):
     assert summary["NOT_FOUND"]["map_incomplete_reason"] == "protein_not_in_index"
     assert unmapped["NOT_FOUND"]["reason"] == "protein_not_in_index"
     # No mapping coordinates for an unfound protein.
-    assert summary["NOT_FOUND"]["domain_genomic_start"] == "NA"
+    assert summary["NOT_FOUND"]["mapped_genomic_start"] == "NA"
 
 
 def test_domain_beyond_protein_length(binary, with_tags_index, tmp_path):
@@ -37,11 +37,11 @@ def test_domain_beyond_protein_length(binary, with_tags_index, tmp_path):
     unmapped = {r["input_id"]: r for r in _read_tsv(tmp_path / "unmapped_domains.tsv")}
 
     assert summary["BEYOND"]["map_completeness"] == "unmapped"
-    assert summary["BEYOND"]["cds_length_mismatch"] == "NA"
+    assert summary["BEYOND"]["cds_length_mismatch"] in ("true", "false")   # resolved, kept
     assert summary["BEYOND"]["map_incomplete_reason"] == "domain_beyond_protein_length"
     assert unmapped["BEYOND"]["reason"] == "domain_beyond_protein_length"
     # Coordinate fields on the summary row are NA for unmapped queries.
-    assert summary["BEYOND"]["domain_genomic_start"] == "NA"
+    assert summary["BEYOND"]["mapped_genomic_start"] == "NA"
     assert summary["BEYOND"]["n_coding_segments"] == "0"
 
 
@@ -58,4 +58,4 @@ def test_no_CDS_for_protein(binary, with_tags_index, tmp_path):
     assert summary["NON_CODING"]["map_incomplete_reason"] == "no_CDS_for_protein"
     assert unmapped["NON_CODING"]["reason"] == "no_CDS_for_protein"
     # Coordinate / type fields are NA when the lookup fails before strand resolution.
-    assert summary["NON_CODING"]["domain_genomic_start"] == "NA"
+    assert summary["NON_CODING"]["mapped_genomic_start"] == "NA"

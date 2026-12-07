@@ -106,15 +106,16 @@ std::string bed_name(const DomainResult& r) {
 
 // ----- Headers ----------------------------------------------------------- //
 
+// One row per query, in reading order: the query and what it resolved to;
+// the requested range and how much of it map projected; where; the annotated
+// CDS of the transcript; the domain's exon / intron architecture.
 const char* kSummaryHeader =
-"input_id\tprotein_id\ttranscript_id\tgene_id\tgene_name\tdomain_id\tchrom\tstrand\t"
-"aa_start\taa_end\trequested_length_aa\trequested_length_nt\tmapped_length_nt\tgtf_protein_length_aa\t"
-"domain_genomic_start\tdomain_genomic_end\tn_coding_segments\tmap_completeness\t"
-"map_incomplete_reason\tno_domain_mode\t"
-"input_id_type\tis_mane_select\tis_ensembl_canonical\t"
-"cds_length_mismatch\tcds_nt_remainder\tcds_start_phase\tcds_incomplete\tn_short_introns\t"
-"n_coding_exons_touched\tn_introns_spanned\tis_single_exon_domain\t"
-"fraction_domain_in_largest_exon\tintron_burden_nt\n";
+"input_id\tinput_id_type\tprotein_id\ttranscript_id\tgene_id\tgene_name\tchrom\tstrand\t"
+"aa_start\taa_end\trequested_length_nt\tmapped_length_nt\tmap_completeness\tmap_incomplete_reason\t"
+"mapped_genomic_start\tmapped_genomic_end\tn_coding_segments\t"
+"gtf_protein_length_aa\tcds_start_phase\tcds_incomplete\tcds_length_mismatch\tcds_nt_remainder\t"
+"is_mane_select\tis_ensembl_canonical\tn_transcript_gaps\t"
+"is_single_exon_domain\tn_introns_spanned\tspanned_intron_nt\tfraction_domain_in_largest_exon\n";
 
 // Header + columns shared by isoform_structure.tsv, domain_cds_segments.tsv, domain_introns.tsv.
 const char* kFeatureTsvHeader =
@@ -140,79 +141,85 @@ const char* kUnmappedHeader =
 // streaming StreamingWriter so that the on-disk format stays identical.
 
 void append_summary_row(std::ostream& f, const DomainResult& r) {
+    const bool range = r.domain.has_domain();
     if (!r.mapped) {
-        // Refused query: the ids map resolved before refusing it (version
-        // stripped, as in every other row and in unmapped_domains.tsv).
+        // Refused query: what map had resolved before refusing it (ids
+        // version stripped, as in every other row and in unmapped_domains.tsv;
+        // see DomainResult::refused_known); NA for the rest.
+        const auto& k = r.summary;
+        const bool cds = r.refused_known >= 2;
         f << r.domain.input_id << "\t";
-        w_str_or_na(f, r.unmapped.protein_id);
-        f << "\t";
-        w_str_or_na(f, r.unmapped.transcript_id);
-        f << "\tNA\tNA\t";
-        w_str_or_na(f, r.domain.domain_id);
-        f << "\tNA\tNA\t";
-        if (r.domain.has_domain()) {
-            f << r.domain.start << "\t" << r.domain.end
-              << "\t" << (r.domain.end - r.domain.start + 1)
-              << "\t" << ((r.domain.end - r.domain.start + 1) * 3)
-              << "\t0";                                  // mapped_length_nt
+        w_str_or_na(f, r.refused_known >= 1 ? k.input_id_type : std::string());
+        f << "\t"; w_str_or_na(f, r.unmapped.protein_id);
+        f << "\t"; w_str_or_na(f, r.unmapped.transcript_id);
+        if (cds) {
+            f << "\t"; w_str_or_na(f, k.gene_id);
+            f << "\t"; w_str_or_na(f, k.gene_name);
+            f << "\t" << k.chrom << "\t" << k.strand << "\t";
         } else {
-            f << "NA\tNA\tNA\tNA\tNA";
+            f << "\tNA\tNA\tNA\tNA\t";
         }
-        // Refused: map_completeness unmapped, map_incomplete_reason = why.
-        f << "\tNA\tNA\tNA\t0\tunmapped\t" << r.unmapped.reason << "\t"
-          << (r.no_domain_mode ? "true" : "false")
-          << "\tNA\tNA\tNA\tNA\tNA\tNA\tNA\tNA"
-          // Phase 7 derived columns — NA for unmapped queries.
-          << "\tNA\tNA\tNA\tNA\tNA\n";
+        if (range) {
+            f << r.domain.start << "\t" << r.domain.end
+              << "\t" << ((r.domain.end - r.domain.start + 1) * 3) << "\t0";
+        } else {
+            f << "NA\tNA\tNA\tNA";
+        }
+        f << "\tunmapped\t" << r.unmapped.reason
+          << "\tNA\tNA\t0";                                  // coordinates, segments
+        if (cds) {                                             // CDS of the GTF
+            f << "\t" << k.protein_length_aa
+              << "\t" << static_cast<int>(k.cds_start_phase)
+              << "\t"; w_str_or_na(f, k.cds_incomplete);
+            f << "\t" << (k.cds_length_mismatch ? "true" : "false")
+              << "\t" << static_cast<int>(k.cds_nt_remainder)
+              << "\t" << tribool_to_string(k.is_mane_select)
+              << "\t" << tribool_to_string(k.is_ensembl_canonical)
+              << "\t" << k.n_short_introns;
+        } else {
+            f << "\tNA\tNA\tNA\tNA\tNA\tNA\tNA\tNA";
+        }
+        f << "\tNA\tNA\tNA\tNA\n";                           // architecture
         return;
     }
     const auto& s = r.summary;
     f << s.input_id << "\t";
-    w_str_or_na(f, s.protein_id);
+    w_str_or_na(f, s.input_id_type);
+    f << "\t"; w_str_or_na(f, s.protein_id);
     f << "\t" << s.transcript_id << "\t";
     w_str_or_na(f, s.gene_id);
     f << "\t"; w_str_or_na(f, s.gene_name);
-    f << "\t"; w_str_or_na(f, s.domain_id);
     f << "\t" << s.chrom << "\t" << s.strand << "\t";
+    // requested range and its projection. map_completeness /
+    // map_incomplete_reason come from fully_mapped: complete, partial (range
+    // clipped by the annotated CDS: past its end, or on the partial first
+    // codon), structure_only (no aa range).
     if (s.no_domain_mode) {
-        f << "NA\tNA\tNA\tNA\tNA";
+        f << "NA\tNA\tNA\tNA\tstructure_only\t-\tNA\tNA\tNA";
     } else {
         f << s.aa_start << "\t" << s.aa_end
-          << "\t" << s.domain_length_aa << "\t" << s.domain_length_nt
-          << "\t" << s.mapped_length_nt;
-    }
-    f << "\t" << s.protein_length_aa
-      << "\t";
-    if (s.no_domain_mode) {
-        f << "NA\tNA\tNA";
-    } else {
-        f << s.domain_genomic_start << "\t" << s.domain_genomic_end
+          << "\t" << s.domain_length_nt << "\t" << s.mapped_length_nt
+          << "\t" << (s.fully_mapped ? "complete\t-" : "partial\tgtf_incomplete")
+          << "\t" << s.domain_genomic_start << "\t" << s.domain_genomic_end
           << "\t" << s.n_coding_segments;
     }
-    // map_completeness / map_incomplete_reason, from fully_mapped: complete,
-    // partial (range clipped by the annotated CDS: past its end, or on the
-    // partial first codon), structure_only (no aa range).
-    f << "\t" << (s.no_domain_mode ? "structure_only\t-"
-                  : (s.fully_mapped ? "complete\t-" : "partial\tgtf_incomplete"))
-      << "\t" << (s.no_domain_mode ? "true" : "false")
-      << "\t"; w_str_or_na(f, s.input_id_type);
-    f << "\t" << tribool_to_string(s.is_mane_select)
-      << "\t" << tribool_to_string(s.is_ensembl_canonical)
-      << "\t" << (s.cds_length_mismatch ? "true" : "false")
-      << "\t" << static_cast<int>(s.cds_nt_remainder)
+    // the annotated CDS of the transcript
+    f << "\t" << s.protein_length_aa
       << "\t" << static_cast<int>(s.cds_start_phase)
       << "\t"; w_str_or_na(f, s.cds_incomplete);
-    f << "\t" << s.n_short_introns
-      << "\t";
-    // Phase 7 derived metrics. NA for no-domain queries (nothing to count).
+    f << "\t" << (s.cds_length_mismatch ? "true" : "false")
+      << "\t" << static_cast<int>(s.cds_nt_remainder)
+      << "\t" << tribool_to_string(s.is_mane_select)
+      << "\t" << tribool_to_string(s.is_ensembl_canonical)
+      << "\t" << s.n_short_introns;
+    // the domain's architecture. NA for no-domain queries (nothing to count).
     if (s.no_domain_mode) {
-        f << "NA\tNA\tNA\tNA\tNA";
+        f << "\tNA\tNA\tNA\tNA";
     } else {
-        f << s.n_coding_exons_touched
+        f << "\t" << (s.is_single_exon_domain ? "true" : "false")
           << "\t" << s.n_introns_spanned
-          << "\t" << (s.is_single_exon_domain ? "true" : "false")
+          << "\t" << s.intron_burden_nt
           << "\t"; w_double(f, s.fraction_domain_in_largest_exon);
-        f << "\t" << s.intron_burden_nt;
     }
     f << "\n";
 }

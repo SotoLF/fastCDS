@@ -77,7 +77,8 @@ def test_fully_mapped_counts_every_requested_nt(binary, tmp_path, strand, phase,
         want = ("unmapped", "domain_beyond_protein_length") if refused else \
             (("complete", "-") if full else ("partial", "gtf_incomplete"))
         assert (s[qid]["map_completeness"], s[qid]["map_incomplete_reason"]) == want, qid
-        assert s[qid]["cds_length_mismatch"] == ("NA" if refused else str(mismatch).lower()), qid
+        # refused beyond the CDS: the transcript was resolved, its CDS flags kept
+        assert s[qid]["cds_length_mismatch"] == str(mismatch).lower(), qid
         # mapped_length_nt: the projected nt, from map's own bounds
         assert s[qid]["requested_length_nt"] == str(len(nts)), qid
         assert s[qid]["mapped_length_nt"] == str(projected), qid

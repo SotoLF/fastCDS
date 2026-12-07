@@ -43,7 +43,7 @@ def test_ids_are_version_stripped_everywhere(binary, tmp_path):
     for q in ("VERSIONED", "UNVERSIONED", "OTHER_VERSION"):
         assert (s[q]["protein_id"], s[q]["transcript_id"], s[q]["map_completeness"]) == \
             ("NP_000001", "NM_000001", "complete"), q
-        assert s[q]["domain_genomic_start"] == s["VERSIONED"]["domain_genomic_start"]
+        assert s[q]["mapped_genomic_start"] == s["VERSIONED"]["mapped_genomic_start"]
     # refused after resolving: the resolved ids, version stripped
     assert (s["BEYOND"]["protein_id"], s["BEYOND"]["transcript_id"],
             s["BEYOND"]["map_incomplete_reason"]) == ("NP_000001", "NM_000001",
@@ -67,3 +67,30 @@ def test_ids_are_version_stripped_everywhere(binary, tmp_path):
             for col in ("protein_id", "transcript_id"):
                 if col in r and r[col] != "NA":
                     assert "." not in r[col], (f, col, r[col])
+
+
+def test_refused_rows_keep_what_map_resolved(binary, tmp_path):
+    """domain_beyond_protein_length keeps gene, contig, strand and the annotated
+    CDS (gtf_protein_length_aa shows why); no_CDS_for_protein keeps the
+    transcript and input_id_type; protein_not_in_index keeps only the query."""
+    gtf = tmp_path / "ids.gtf"
+    gtf.write_text(gtf_text())
+    idx = tmp_path / "ids.idx"
+    subprocess.run([str(binary), "index", "--gtf", str(gtf), "--out", str(idx)],
+                   check=True, capture_output=True, text=True)
+    run_mapping(binary, idx, "NP_000001.2\t1\t10\tOK\nNP_000001.2\t40\t50\tBEYOND\n"
+                "NR_000002.1\t1\t10\tNON_CODING\nNP_999999.4\t1\t10\tNOT_FOUND\n", tmp_path)
+    s = summary_by_id(tmp_path)
+    ok, b = s["OK"], s["BEYOND"]
+    same = ("input_id_type", "transcript_id", "gene_id", "gene_name", "chrom", "strand",
+            "gtf_protein_length_aa", "cds_start_phase", "cds_incomplete", "cds_length_mismatch",
+            "cds_nt_remainder", "is_mane_select", "is_ensembl_canonical", "n_transcript_gaps")
+    assert {k: b[k] for k in same} == {k: ok[k] for k in same}
+    assert b["gtf_protein_length_aa"] == "30" and int(b["aa_start"]) > 30
+    assert (b["map_completeness"], b["mapped_length_nt"], b["n_coding_segments"],
+            b["mapped_genomic_start"], b["n_introns_spanned"]) == ("unmapped", "0", "0", "NA", "NA")
+    n = s["NON_CODING"]
+    assert (n["input_id_type"], n["transcript_id"], n["gene_name"], n["gtf_protein_length_aa"]) == \
+        ("transcript", "NR_000002", "NA", "NA")
+    f = s["NOT_FOUND"]
+    assert (f["input_id_type"], f["transcript_id"], f["gene_name"], f["chrom"]) == ("NA", "NA", "NA", "NA")

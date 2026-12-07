@@ -273,6 +273,8 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
         R.unmapped.aa_end = d.end;
         R.unmapped.domain_id = d.domain_id;
         R.unmapped.reason = "no_CDS_for_protein";
+        R.summary.input_id_type = input_id_type;
+        R.refused_known = 1;
         return R;
     }
 
@@ -337,6 +339,25 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
         R.unmapped.aa_start = d.start;
         R.unmapped.aa_end = d.end;
         R.unmapped.domain_id = d.domain_id;
+        // Everything below was computed before the refusal: keep it for the
+        // summary row (it explains e.g. domain_beyond_protein_length).
+        {
+            MappingSummaryRow& s = R.summary;
+            s.input_id_type = input_id_type;
+            s.gene_id = gene_id;
+            s.gene_name = gene_name;
+            s.chrom = chrom;
+            s.strand = strand;
+            s.protein_length_aa = dg.total_protein_length_aa;
+            s.cds_start_phase = cds_start_phase;
+            s.cds_incomplete = cds_incomplete;
+            s.cds_length_mismatch = cds_mismatch;
+            s.cds_nt_remainder = cds_remainder;
+            s.is_mane_select = is_mane;
+            s.is_ensembl_canonical = is_canon;
+            s.n_short_introns = n_short_introns;
+            R.refused_known = 2;
+        }
         R.unmapped.reason = dg.total_protein_length_aa == 0
             ? "no_CDS_for_protein"
             : (d.start > dg.total_protein_length_aa

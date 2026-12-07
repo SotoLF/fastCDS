@@ -123,11 +123,11 @@ def test_incomplete_5prime_cds_uses_first_frame(binary, tmp_path, strand):
     assert s["D_EARLY"]["cds_length_mismatch"] == "false"
     # Residues 2..4 = the first three full codons, right after the 2 lead bases.
     if strand == "+":
-        assert (s["D_EARLY"]["domain_genomic_start"],
-                s["D_EARLY"]["domain_genomic_end"]) == ("54", "62")
+        assert (s["D_EARLY"]["mapped_genomic_start"],
+                s["D_EARLY"]["mapped_genomic_end"]) == ("54", "62")
     else:
-        assert (s["D_EARLY"]["domain_genomic_start"],
-                s["D_EARLY"]["domain_genomic_end"]) == ("159", "167")
+        assert (s["D_EARLY"]["mapped_genomic_start"],
+                s["D_EARLY"]["mapped_genomic_end"]) == ("159", "167")
 
     pep = protein_fasta(tmp_path, "X" + fv.translate("".join(CODONS[:19])))
     proteins, domains = run_validate(out, fa, pep)
@@ -216,7 +216,7 @@ def test_short_intron_counted(binary, tmp_path):
     idx = index(binary, gtf, tmp_path)
     out = tmp_path / "out"
     run_mapping(binary, idx, "ENSPT\t1\t5\tD\n", out)
-    assert summary_by_id(out)["D"]["n_short_introns"] == "1"
+    assert summary_by_id(out)["D"]["n_transcript_gaps"] == "1"
     # Reported as an alignment gap, not as an intron.
     iso = read_tsv(out / "isoform_structure.tsv")
     assert [(r["feature_type"], r["feature_genomic_start"], r["feature_length_nt"])
@@ -227,7 +227,7 @@ def test_short_intron_counted(binary, tmp_path):
                     "--bed", str(out / "queries.bed"), "--out-dir", str(out),
                     "--short-intron-nt", "1"],
                    check=True, capture_output=True, text=True)
-    assert summary_by_id(out)["D"]["n_short_introns"] == "0"
+    assert summary_by_id(out)["D"]["n_transcript_gaps"] == "0"
 
 
 def test_compare_tolerates_known_translation_quirks():

@@ -157,11 +157,16 @@ struct DomainResult {
     UnmappedDomainRow unmapped;
 
     MappingSummaryRow summary;
+    // For a refused query, what map had resolved before refusing it (in
+    // `summary`): 0 nothing (protein_not_in_index), 1 input_id_type
+    // (no_CDS_for_protein), 2 also gene, contig, strand and the annotated CDS
+    // (domain_beyond_protein_length, no_overlap).
+    uint8_t refused_known;
     SpanRow span;
     bool has_span;
     std::vector<IsoformSegmentRow> isoform_segments;
 
-    DomainResult() : mapped(false), no_domain_mode(false), has_span(false) {}
+    DomainResult() : mapped(false), no_domain_mode(false), refused_known(0), has_span(false) {}
 };
 
 class DomainMapper {

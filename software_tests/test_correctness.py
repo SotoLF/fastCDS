@@ -92,8 +92,8 @@ def test_enst_input_equals_ensp(out_all):
     assert ensp["input_id_type"] == "protein"
     assert enst["input_id_type"] == "transcript"
     assert enst["protein_id"] == "ENSP1"
-    assert enst["domain_genomic_start"] == ensp["domain_genomic_start"]
-    assert enst["domain_genomic_end"] == ensp["domain_genomic_end"]
+    assert enst["mapped_genomic_start"] == ensp["mapped_genomic_start"]
+    assert enst["mapped_genomic_end"] == ensp["mapped_genomic_end"]
 
 
 def test_selenoprotein_like_cds_mismatch(out_all):
