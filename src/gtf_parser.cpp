@@ -513,6 +513,10 @@ ErrorCode GTFParser::save_index(const std::string& filename) const {
         write_intervals(intervals);
     }
 
+    // A failed write (disk full, I/O error) leaves the stream failed; close()
+    // flushes the last block and fails too if that flush does.
+    file.close();
+    if (file.fail()) return ErrorCode::WRITE_ERROR;
     return ErrorCode::SUCCESS;
 }
 

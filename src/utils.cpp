@@ -73,6 +73,7 @@ std::string error_code_to_string(ErrorCode code) {
         case ErrorCode::PARSE_ERROR: return "Parse error";
         case ErrorCode::MEMORY_ERROR: return "Memory error";
         case ErrorCode::INVALID_FORMAT: return "Invalid format";
+        case ErrorCode::WRITE_ERROR: return "Write error (disk full or I/O error)";
         default: return "Unknown error";
     }
 }

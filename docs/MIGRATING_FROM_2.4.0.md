@@ -38,6 +38,8 @@ What changes for a pipeline written against fastCDS 2.4.0 (GitHub `1ea540e`; PyP
 - A row with a tab is split on tabs, so a `domain_id` may contain spaces; rows without tabs are split on whitespace as before.
 - `input_id` is a label and need not be unique; a query is identified by `input_id` + `protein_id` + `aa_start` / `aa_end` (see the wiki, *Mapping*).
 
+**Exit status:** `map` and `index` now exit `1` when an output cannot be written whole (disk full, I/O error), naming the file; 2.4.0 exited `0` and printed `Wrote` for a truncated file.
+
 ## `validate`
 
 | Table | Changes since 2.4.0 |
@@ -48,6 +50,8 @@ What changes for a pipeline written against fastCDS 2.4.0 (GitHub `1ea540e`; PyP
 | `adjusted_domains.tsv` (and `_copies`) | `status` → `coordinate_status` (`unchanged` / `adjusted` / `recovered` / `no_coordinates`) plus `validate_completeness` / `validate_incomplete_reason`; `original_span` / `corrected_span` → `corrected_genomic_start` / `_end` (with `original_blocks` / `corrected_blocks`); `genome_nt_diffs` → `substituted_nt`; `aa_changes` → `mrna_vs_genome_aa_changes`; new `unresolved_aa_positions` |
 | `transcript_differences.tsv` | `protein_id` removed |
 | `transcript_copies.tsv` | `status` / `copy_status` → `genome_vs_mrna` / `copy_genome_vs_mrna`; `copy_mrna_outside_exons_nt` → `copy_mrna_unaligned_terminal_nt` |
+
+A truncated or malformed `map` table (last line cut, missing fields, a bad number, summary and feature rows out of step) is refused with a one-line error naming the file and line; 2.4.0 stopped with a Python traceback or read the table partly.
 
 **Protein statuses** (`genome_vs_protein`, `map_vs_protein`, `corrected_vs_protein`, and the new `mrna_vs_protein`): `frameshift` is gone. Two sequences of the same length that differ are `substitution`, however many residues differ and wherever they are (2.4.0 called more than 10 differences, or 3 or more covering over half their stretch, `frameshift`); `n_residue_diffs` and `diff_positions` list every difference as before, and the note `premature_stop` is added whenever the genome reads a stop among them. A different length is still `indel`. In `adjusted_domains.bed`, orange is left for `indel` and `not_compared`: a domain 2.4.0 coloured orange as `frameshift` takes the colour of its `coordinate_status` (red adjusted, grey unchanged, blue recovered).
 

@@ -54,6 +54,20 @@ std::string join(const std::string& dir, const std::string& name) {
     return dir + "/" + name;
 }
 
+// Close an output and check it was written whole: a failed write (disk full,
+// I/O error) leaves the stream failed, and close() fails if its final flush
+// does. "Wrote" is printed only for a complete file.
+ErrorCode close_checked(std::ofstream& f, const std::string& path) {
+    f.close();
+    if (f.fail()) {
+        std::cerr << "Error: could not write " << path
+                  << " completely (disk full or I/O error)" << std::endl;
+        return ErrorCode::WRITE_ERROR;
+    }
+    std::cerr << "Wrote " << path << std::endl;
+    return ErrorCode::SUCCESS;
+}
+
 void w_int_or_na(std::ostream& f, uint32_t v) {
     if (v == 0) f << "NA"; else f << v;
 }
@@ -406,70 +420,86 @@ void write_metadata_file(std::ostream& f,
 
 ErrorCode write_summary(const std::string& path, const std::vector<DomainResult>& results) {
     BufferedOfstream f(path);
-    if (!f.is_open()) return ErrorCode::FILE_NOT_FOUND;
+    if (!f.is_open()) {
+        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
+        return ErrorCode::FILE_NOT_FOUND;
+    }
     f << kSummaryHeader;
     for (const auto& r : results) append_summary_row(f, r);
-    std::cerr << "Wrote " << path << std::endl;
-    return ErrorCode::SUCCESS;
+    return close_checked(f, path);
 }
 
 ErrorCode write_isoform_tsv(const std::string& path, const std::vector<DomainResult>& results) {
     BufferedOfstream f(path);
-    if (!f.is_open()) return ErrorCode::FILE_NOT_FOUND;
+    if (!f.is_open()) {
+        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
+        return ErrorCode::FILE_NOT_FOUND;
+    }
     f << kFeatureTsvHeader;
     for (const auto& r : results) append_isoform_rows(f, r);
-    std::cerr << "Wrote " << path << std::endl;
-    return ErrorCode::SUCCESS;
+    return close_checked(f, path);
 }
 
 ErrorCode write_coding_tsv(const std::string& path, const std::vector<DomainResult>& results) {
     BufferedOfstream f(path);
-    if (!f.is_open()) return ErrorCode::FILE_NOT_FOUND;
+    if (!f.is_open()) {
+        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
+        return ErrorCode::FILE_NOT_FOUND;
+    }
     f << kFeatureTsvHeader;
     for (const auto& r : results) append_coding_rows(f, r);
-    std::cerr << "Wrote " << path << std::endl;
-    return ErrorCode::SUCCESS;
+    return close_checked(f, path);
 }
 
 ErrorCode write_introns_tsv(const std::string& path, const std::vector<DomainResult>& results) {
     BufferedOfstream f(path);
-    if (!f.is_open()) return ErrorCode::FILE_NOT_FOUND;
+    if (!f.is_open()) {
+        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
+        return ErrorCode::FILE_NOT_FOUND;
+    }
     f << kFeatureTsvHeader;
     for (const auto& r : results) append_introns_rows(f, r);
-    std::cerr << "Wrote " << path << std::endl;
-    return ErrorCode::SUCCESS;
+    return close_checked(f, path);
 }
 
 ErrorCode write_coding_bed(const std::string& path, const std::vector<DomainResult>& results) {
     BufferedOfstream f(path);
-    if (!f.is_open()) return ErrorCode::FILE_NOT_FOUND;
+    if (!f.is_open()) {
+        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
+        return ErrorCode::FILE_NOT_FOUND;
+    }
     for (const auto& r : results) append_coding_bed_rows(f, r);
-    std::cerr << "Wrote " << path << std::endl;
-    return ErrorCode::SUCCESS;
+    return close_checked(f, path);
 }
 
 ErrorCode write_introns_bed(const std::string& path, const std::vector<DomainResult>& results) {
     BufferedOfstream f(path);
-    if (!f.is_open()) return ErrorCode::FILE_NOT_FOUND;
+    if (!f.is_open()) {
+        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
+        return ErrorCode::FILE_NOT_FOUND;
+    }
     for (const auto& r : results) append_introns_bed_rows(f, r);
-    std::cerr << "Wrote " << path << std::endl;
-    return ErrorCode::SUCCESS;
+    return close_checked(f, path);
 }
 
 ErrorCode write_bed12(const std::string& path, const std::vector<DomainResult>& results) {
     BufferedOfstream f(path);
-    if (!f.is_open()) return ErrorCode::FILE_NOT_FOUND;
+    if (!f.is_open()) {
+        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
+        return ErrorCode::FILE_NOT_FOUND;
+    }
     for (const auto& r : results) append_bed12_row(f, r);
-    std::cerr << "Wrote " << path << std::endl;
-    return ErrorCode::SUCCESS;
+    return close_checked(f, path);
 }
 
 ErrorCode write_span_bed(const std::string& path, const std::vector<DomainResult>& results) {
     BufferedOfstream f(path);
-    if (!f.is_open()) return ErrorCode::FILE_NOT_FOUND;
+    if (!f.is_open()) {
+        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
+        return ErrorCode::FILE_NOT_FOUND;
+    }
     for (const auto& r : results) append_span_bed_row(f, r);
-    std::cerr << "Wrote " << path << std::endl;
-    return ErrorCode::SUCCESS;
+    return close_checked(f, path);
 }
 
 ErrorCode write_unmapped(const std::string& path, const std::vector<DomainResult>& results) {
@@ -477,11 +507,13 @@ ErrorCode write_unmapped(const std::string& path, const std::vector<DomainResult
     for (const auto& r : results) if (!r.mapped) { any = true; break; }
     if (!any) return ErrorCode::SUCCESS;
     BufferedOfstream f(path);
-    if (!f.is_open()) return ErrorCode::FILE_NOT_FOUND;
+    if (!f.is_open()) {
+        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
+        return ErrorCode::FILE_NOT_FOUND;
+    }
     f << kUnmappedHeader;
     for (const auto& r : results) append_unmapped_row(f, r);
-    std::cerr << "Wrote " << path << std::endl;
-    return ErrorCode::SUCCESS;
+    return close_checked(f, path);
 }
 
 ErrorCode write_metadata(const std::string& path,
@@ -490,7 +522,10 @@ ErrorCode write_metadata(const std::string& path,
                          const std::string& source,
                          const std::vector<std::string>& cli_args) {
     BufferedOfstream f(path);
-    if (!f.is_open()) return ErrorCode::FILE_NOT_FOUND;
+    if (!f.is_open()) {
+        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
+        return ErrorCode::FILE_NOT_FOUND;
+    }
     size_t mapped = 0, unmapped = 0, no_domain = 0;
     for (const auto& r : results) {
         if (r.mapped) ++mapped; else ++unmapped;
@@ -498,8 +533,7 @@ ErrorCode write_metadata(const std::string& path,
     }
     write_metadata_file(f, kind, results.size(), mapped, unmapped, no_domain,
                         source, cli_args);
-    std::cerr << "Wrote " << path << std::endl;
-    return ErrorCode::SUCCESS;
+    return close_checked(f, path);
 }
 
 } // namespace
@@ -625,7 +659,10 @@ ErrorCode StreamingWriter::open() {
 
     auto open_with_header = [&](std::ofstream& s, const char* name, const char* header) {
         s.open(join(out_dir_, name));
-        if (!s.is_open()) return false;
+        if (!s.is_open()) {
+            std::cerr << "Error: cannot open " << join(out_dir_, name) << " for writing" << std::endl;
+            return false;
+        }
         if (header) s << header;
         return true;
     };
@@ -704,10 +741,11 @@ void StreamingWriter::append(const std::vector<DomainResult>& chunk) {
 
 ErrorCode StreamingWriter::finalize(const std::string& gtf_or_index_path,
                                     const std::vector<std::string>& cli_args) {
+    ErrorCode rc = ErrorCode::SUCCESS;
     auto close_and_log = [&](std::ofstream& s, const char* name) {
         if (s.is_open()) {
-            s.close();
-            std::cerr << "Wrote " << join(out_dir_, name) << std::endl;
+            ErrorCode r = close_checked(s, join(out_dir_, name));
+            if (r != ErrorCode::SUCCESS) rc = r;
         }
     };
     close_and_log(summary_,     "domain_mapping_summary.tsv");
@@ -718,17 +756,29 @@ ErrorCode StreamingWriter::finalize(const std::string& gtf_or_index_path,
     close_and_log(span_bed_,    "domain_span_with_introns.bed");
     close_and_log(isoform_tsv_, "isoform_structure.tsv");
     close_and_log(bed12_,       "domain_blocks.bed");
-    if (unmapped_) close_and_log(*unmapped_, "unmapped_domains.tsv");
+    if (unmapped_) {
+        if (!unmapped_->is_open()) {
+            std::cerr << "Error: cannot open " << join(out_dir_, "unmapped_domains.tsv")
+                      << " for writing" << std::endl;
+            rc = ErrorCode::WRITE_ERROR;
+        } else {
+            close_and_log(*unmapped_, "unmapped_domains.tsv");
+        }
+    }
 
     if (kind_ == OutputKind::ALL) {
         std::string mpath = join(out_dir_, "run_metadata.json");
         std::ofstream m(mpath);
-        if (!m.is_open()) return ErrorCode::FILE_NOT_FOUND;
+        if (!m.is_open()) {
+            std::cerr << "Error: cannot open " << mpath << " for writing" << std::endl;
+            return ErrorCode::FILE_NOT_FOUND;
+        }
         write_metadata_file(m, kind_, total_, mapped_, n_unmapped_, no_domain_,
                             gtf_or_index_path, cli_args);
-        std::cerr << "Wrote " << mpath << std::endl;
+        ErrorCode r = close_checked(m, mpath);
+        if (r != ErrorCode::SUCCESS) rc = r;
     }
-    return ErrorCode::SUCCESS;
+    return rc;
 }
 
 } // namespace output

@@ -289,7 +289,7 @@ When half or more of the query ids are not in the index, or they come from anoth
 | Exit status | Meaning |
 |---|---|
 | `0` | success (unresolved queries are listed in `unmapped_domains.tsv`) |
-| `1` | bad arguments or unreadable input |
+| `1` | bad arguments or unreadable input, or an output that could not be written whole (disk full, I/O error: the file is named on stderr and no `Wrote` line is printed for it) |
 | `3` | nothing mapped because the query ids belong to another annotation |
 
 ### `run_metadata.json`

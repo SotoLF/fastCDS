@@ -377,6 +377,42 @@ def _int(x: str) -> int | None:
     return None if x in ("", "NA") else int(x)
 
 
+TRUNCATED_HINT = ("the table is truncated or malformed (an interrupted map run or a full "
+                  "disk?); run map again")
+
+
+def _table_error(path: str, line: int | None, what: str) -> SystemExit:
+    where = f"{path}, line {line}" if line else path
+    return SystemExit(f"{where}: {what}; {TRUNCATED_HINT}")
+
+
+def check_table_complete(path: str) -> None:
+    """A table map wrote is not empty and ends with a newline: a write cut
+    short (full disk, killed run) leaves the last line incomplete."""
+    if os.path.getsize(path) == 0:
+        raise _table_error(path, None, "empty file")
+    with open(path, "rb") as fh:
+        fh.seek(-1, os.SEEK_END)
+        if fh.read(1) != b"\n":
+            raise _table_error(path, None, "the last line is incomplete")
+
+
+def read_summary(results: str):
+    """Rows of the run's domain_mapping_summary.tsv as dicts, refusing a
+    truncated or malformed table with a clear error."""
+    path = os.path.join(results, SUMMARY)
+    check_table_complete(path)
+    with open(path) as fh:
+        reader = csv.DictReader(fh, delimiter="\t")
+        if not reader.fieldnames:
+            raise _table_error(path, 1, "no header")
+        for r in reader:
+            if None in r or None in r.values():
+                raise _table_error(path, reader.line_num,
+                                   f"not {len(reader.fieldnames)} fields")
+            yield r
+
+
 def segment_file(results: str, prefer_utr: bool = False) -> str | None:
     """isoform_structure.tsv has UTRs; domain_cds_segments.tsv is smaller."""
     order = SEGMENT_FILES if prefer_utr else SEGMENT_FILES[::-1]
@@ -393,10 +429,10 @@ def read_run(results: str, prefer_utr: bool = False) -> tuple[list[Query], bool]
     """
     seg_path = segment_file(results, prefer_utr)
     queries: list[Query] = []
-    with open(os.path.join(results, SUMMARY)) as fh:
-        for r in csv.DictReader(fh, delimiter="\t"):
-            if map_refused(r):
-                continue
+    for r in read_summary(results):
+        if map_refused(r):
+            continue
+        try:
             queries.append(Query(
                 input_id=r["input_id"], protein_id=r["protein_id"],
                 transcript_id=r["transcript_id"], gene_name=r["gene_name"],
@@ -404,6 +440,9 @@ def read_run(results: str, prefer_utr: bool = False) -> tuple[list[Query], bool]
                 aa_start=_int(r["aa_start"]), aa_end=_int(r["aa_end"]),
                 cds_start_phase=_int(r.get("cds_start_phase", "NA")),
             ))
+        except (KeyError, ValueError) as exc:
+            raise _table_error(os.path.join(results, SUMMARY), None,
+                               f"bad value or missing column ({exc})") from None
 
     has_utr = seg_path.endswith("isoform_structure.tsv")
     qi = -1
@@ -422,51 +461,69 @@ def read_run(results: str, prefer_utr: bool = False) -> tuple[list[Query], bool]
             queries[qi].exons = [(s, e, k) for _, s, e, k in exon_rows]
         exon_rows.clear()
 
+    check_table_complete(seg_path)
     with open(seg_path) as fh:
         reader = csv.reader(fh, delimiter="\t")
-        col = {name: i for i, name in enumerate(next(reader))}
-        c_type, c_id, c_pid = col["feature_type"], col["input_id"], col["protein_id"]
-        c_order, c_otx = col["feature_order_genomic"], col["feature_order_transcript"]
-        c_gs, c_ge = col["feature_genomic_start"], col["feature_genomic_end"]
-        # Rows are split at the domain borders, so a coding_overlap row lies
-        # wholly in the domain. Runs written before v9 also carry that
-        # interval as domain_overlap_genomic_start/_end; read it when present.
-        c_ds = col.get("domain_overlap_genomic_start", c_gs)
-        c_de = col.get("domain_overlap_genomic_end", c_ge)
-        for r in reader:
-            key = (r[c_id], r[c_pid])
-            order = int(r[c_order])
-            if new_query_block(prev_key, prev_order, key, order):
-                close_block()
-                qi += 1
-                tkey = (key[1], queries[qi].transcript_id if qi < len(queries) else "")
-                full = tkey not in seen
-                seen.add(tkey)
-            prev_key, prev_order = key, order
-            kind = r[c_type]
-            if kind == "intron" and int(r[col["feature_length_nt"]]) < SHORT_GAP_NT:
-                kind = "gap"          # runs from before the gap feature type
-            if kind not in EXONIC and kind != "gap":
-                continue
-            q = queries[qi]
-            if (q.input_id, q.protein_id) != key:
-                raise SystemExit(f"{seg_path}: rows out of step with {SUMMARY} "
-                                 f"at query {key}")
-            if full:
-                exon_rows.append((int(r[c_otx]), int(r[c_gs]), int(r[c_ge]), kind))
-            if kind != "CDS":
-                continue
-            in_dom = r[col["overlaps_domain"]] == "coding_overlap"
-            if not full and not in_dom:
-                continue
-            q.rows.append(CdsRow(
-                g_start=int(r[c_gs]), g_end=int(r[c_ge]),
-                nt_start=int(r[col["cds_nt_start"]]),
-                nt_end=int(r[col["cds_nt_end"]]),
-                in_domain=in_dom,
-                dom_g_start=int(r[c_ds]) if in_dom else 0,
-                dom_g_end=int(r[c_de]) if in_dom else 0,
-            ))
+        try:
+            header = next(reader)
+        except StopIteration:
+            raise _table_error(seg_path, 1, "no header") from None
+        col = {name: i for i, name in enumerate(header)}
+        ncol = len(header)
+        try:
+            c_type, c_id, c_pid = col["feature_type"], col["input_id"], col["protein_id"]
+            c_order, c_otx = col["feature_order_genomic"], col["feature_order_transcript"]
+            c_gs, c_ge = col["feature_genomic_start"], col["feature_genomic_end"]
+            # Rows are split at the domain borders, so a coding_overlap row lies
+            # wholly in the domain. Runs written before v9 also carry that
+            # interval as domain_overlap_genomic_start/_end; read it when present.
+            c_ds = col.get("domain_overlap_genomic_start", c_gs)
+            c_de = col.get("domain_overlap_genomic_end", c_ge)
+        except KeyError as exc:
+            raise _table_error(seg_path, 1, f"no column {exc}") from None
+        try:
+            for r in reader:
+                if len(r) != ncol:
+                    raise _table_error(seg_path, reader.line_num,
+                                       f"{len(r)} fields, expected {ncol}")
+                key = (r[c_id], r[c_pid])
+                order = int(r[c_order])
+                if new_query_block(prev_key, prev_order, key, order):
+                    close_block()
+                    qi += 1
+                    tkey = (key[1], queries[qi].transcript_id if qi < len(queries) else "")
+                    full = tkey not in seen
+                    seen.add(tkey)
+                prev_key, prev_order = key, order
+                kind = r[c_type]
+                if kind == "intron" and int(r[col["feature_length_nt"]]) < SHORT_GAP_NT:
+                    kind = "gap"          # runs from before the gap feature type
+                if kind not in EXONIC and kind != "gap":
+                    continue
+                if qi >= len(queries):
+                    raise SystemExit(f"{seg_path}: rows out of step with {SUMMARY} "
+                                     f"at query {key}")
+                q = queries[qi]
+                if (q.input_id, q.protein_id) != key:
+                    raise SystemExit(f"{seg_path}: rows out of step with {SUMMARY} "
+                                     f"at query {key}")
+                if full:
+                    exon_rows.append((int(r[c_otx]), int(r[c_gs]), int(r[c_ge]), kind))
+                if kind != "CDS":
+                    continue
+                in_dom = r[col["overlaps_domain"]] == "coding_overlap"
+                if not full and not in_dom:
+                    continue
+                q.rows.append(CdsRow(
+                    g_start=int(r[c_gs]), g_end=int(r[c_ge]),
+                    nt_start=int(r[col["cds_nt_start"]]),
+                    nt_end=int(r[col["cds_nt_end"]]),
+                    in_domain=in_dom,
+                    dom_g_start=int(r[c_ds]) if in_dom else 0,
+                    dom_g_end=int(r[c_de]) if in_dom else 0,
+                ))
+        except (KeyError, ValueError) as exc:
+            raise _table_error(seg_path, reader.line_num, f"bad value ({exc})") from None
         close_block()
     return queries, has_utr
 
@@ -493,8 +550,8 @@ def regenerate_structure(results: str, annotation: str, out_dir: str) -> str:
     work = os.path.join(out_dir, "validate_structure")
     os.makedirs(work, exist_ok=True)
     bed = os.path.join(work, "queries.bed")
-    with open(os.path.join(results, SUMMARY)) as fh, open(bed, "w") as out:
-        for r in csv.DictReader(fh, delimiter="\t"):
+    with open(bed, "w") as out:
+        for r in read_summary(results):
             if map_refused(r):
                 continue
             qid = r["protein_id"] if r["protein_id"] != "NA" else r["transcript_id"]
@@ -545,12 +602,11 @@ def recover_beyond_length(results: str, queries: list[Query], annotation: str | 
     by `query_ids`[transcript] when given (copies: the copy's own id, since
     its protein id names the queried placement)."""
     refused = []
-    with open(os.path.join(results, SUMMARY)) as fh:
-        for r in csv.DictReader(fh, delimiter="\t"):
-            reason = r.get("map_incomplete_reason", r.get("status"))
-            if map_refused(r) and reason == RECOVERABLE_REASON \
-                    and r["aa_start"] not in ("", "NA") and r["transcript_id"] not in ("", "NA"):
-                refused.append(r)
+    for r in read_summary(results):
+        reason = r.get("map_incomplete_reason", r.get("status"))
+        if map_refused(r) and reason == RECOVERABLE_REASON \
+                and r["aa_start"] not in ("", "NA") and r["transcript_id"] not in ("", "NA"):
+            refused.append(r)
     if not refused:
         return []
     tmpl: dict[str, Query] = {}

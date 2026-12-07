@@ -115,7 +115,8 @@ enum class ErrorCode {
     PARSE_ERROR,
     MEMORY_ERROR,
     INVALID_FORMAT,
-    INDEX_VERSION_MISMATCH
+    INDEX_VERSION_MISMATCH,
+    WRITE_ERROR       // an output could not be written whole (disk full, I/O error)
 };
 
 constexpr inline FeatureType operator|(FeatureType a, FeatureType b) {
