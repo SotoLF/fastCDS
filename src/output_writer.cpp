@@ -128,7 +128,7 @@ const char* kSummaryHeader =
 "aa_start\taa_end\trequested_length_nt\tmapped_length_nt\tmap_completeness\tmap_incomplete_reason\t"
 "mapped_genomic_start\tmapped_genomic_end\tn_coding_segments\t"
 "gtf_protein_length_aa\tcds_start_phase\tcds_incomplete\tcds_length_mismatch\tcds_nt_remainder\t"
-"is_mane_select\tis_ensembl_canonical\tn_transcript_gaps\t"
+"is_mane_select\tis_ensembl_canonical\t"
 "is_single_cds_segment\tn_introns_spanned\tspanned_intron_nt\tfraction_domain_in_largest_cds_segment\n";
 
 // Header + columns shared by isoform_structure.tsv, domain_cds_segments.tsv, domain_introns.tsv.
@@ -184,10 +184,9 @@ void append_summary_row(std::ostream& f, const DomainResult& r) {
             f << "\t" << (k.cds_length_mismatch ? "true" : "false")
               << "\t" << static_cast<int>(k.cds_nt_remainder)
               << "\t" << tribool_to_string(k.is_mane_select)
-              << "\t" << tribool_to_string(k.is_ensembl_canonical)
-              << "\t" << k.n_short_introns;
+              << "\t" << tribool_to_string(k.is_ensembl_canonical);
         } else {
-            f << "\tNA\tNA\tNA\tNA\tNA\tNA\tNA\tNA";
+            f << "\tNA\tNA\tNA\tNA\tNA\tNA\tNA";
         }
         f << "\tNA\tNA\tNA\tNA\n";                           // architecture
         return;
@@ -220,8 +219,7 @@ void append_summary_row(std::ostream& f, const DomainResult& r) {
     f << "\t" << (s.cds_length_mismatch ? "true" : "false")
       << "\t" << static_cast<int>(s.cds_nt_remainder)
       << "\t" << tribool_to_string(s.is_mane_select)
-      << "\t" << tribool_to_string(s.is_ensembl_canonical)
-      << "\t" << s.n_short_introns;
+      << "\t" << tribool_to_string(s.is_ensembl_canonical);
     // the domain's architecture. NA for no-domain queries (nothing to count).
     if (s.no_domain_mode) {
         f << "\tNA\tNA\tNA\tNA";

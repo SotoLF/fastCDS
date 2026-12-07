@@ -75,10 +75,8 @@ enum class PlotFeatureType {
     FIVE_PRIME_UTR,
     CDS,
     THREE_PRIME_UTR,
-    INTRON,
-    // Space between exons shorter than --short-intron-nt: in RefSeq these
-    // are genome-only bases of the transcript/genome alignment, not introns.
-    GAP
+    // Every space between two exon lines of the GTF, whatever its length.
+    INTRON
 };
 
 // Domain-overlap classification for a feature in isoform_structure.tsv.

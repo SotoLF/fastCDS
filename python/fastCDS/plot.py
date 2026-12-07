@@ -68,7 +68,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 # --------------------------------------------------------------------------- #
 
 def _as_intron(kind: str) -> str:
-    """Alignment gaps (a few nt between exons) are drawn like introns."""
+    """`gap` rows (runs before v14: spaces under 30 nt) are drawn like introns."""
     return "intron" if kind == "gap" else kind
 
 

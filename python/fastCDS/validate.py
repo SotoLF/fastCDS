@@ -73,8 +73,13 @@ from dataclasses import dataclass, field
 SUMMARY = "domain_mapping_summary.tsv"
 SEGMENT_FILES = ("isoform_structure.tsv", "domain_cds_segments.tsv")
 EXONIC = {"five_prime_UTR", "CDS", "three_prime_UTR"}
-# Spaces between exons shorter than this (map's `gap` rows) are aligned too:
-# the mRNA may or may not contain those genome bases.
+# Alignment, not structure: map writes every space between exon lines as an
+# intron; validate aligns the spaces shorter than this as part of the
+# transcript (as `gap` pieces), since the annotation often splits an exon
+# around a transcript/genome indel and the mRNA may or may not contain those
+# genome bases (POLR2A: a 2-nt deletion). A real intron that short (XBP1,
+# 26 nt) is then aligned as a deletion. Leaving them out would make an
+# --alignments record that aligns those bases unusable (exon_mismatch).
 SHORT_GAP_NT = 30
 UNMAPPED_STATUSES = {
     "protein_not_in_index", "no_CDS_for_protein",
@@ -497,7 +502,8 @@ def read_run(results: str, prefer_utr: bool = False) -> tuple[list[Query], bool]
                 prev_key, prev_order = key, order
                 kind = r[c_type]
                 if kind == "intron" and int(r[col["feature_length_nt"]]) < SHORT_GAP_NT:
-                    kind = "gap"          # runs from before the gap feature type
+                    kind = "gap"          # aligned with the exons (SHORT_GAP_NT);
+                                          # runs before v14 already write `gap`
                 if kind not in EXONIC and kind != "gap":
                     continue
                 if qi >= len(queries):

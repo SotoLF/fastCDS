@@ -144,7 +144,7 @@ Field-by-field meaning in [Output description](#output-description).
 
 ## Get the transcript structure (`--output isoform`)
 
-`--output isoform` writes the plot-ready `isoform_structure.tsv`: one row per structural feature of the transcript - `five_prime_UTR`, `CDS`, `three_prime_UTR`, and inferred `intron` rows, plus `gap` rows for spaces between exons too short to be introns (see [Short gaps between exons](#short-gaps-between-exons-gap)). CDS exons that the domain only partially covers are *split* into separate rows (the overlapping and non-overlapping portions), and every row carries a `plot_group` string for direct colour mapping.
+`--output isoform` writes the plot-ready `isoform_structure.tsv`: one row per structural feature of the transcript - `five_prime_UTR`, `CDS`, `three_prime_UTR`, and inferred `intron` rows, one for every space between two exon lines of the GTF, whatever its length (see [Short introns, split exons and programmed frameshifts](#short-introns-split-exons-and-programmed-frameshifts)). CDS exons that the domain only partially covers are *split* into separate rows (the overlapping and non-overlapping portions), and every row carries a `plot_group` string for direct colour mapping.
 
 <p align="center"><img alt="isoform output: the whole transcript structure with the domain marked" src="images/output_isoform.png" width="560"></p>
 
@@ -215,33 +215,32 @@ One row per input query (refused ones included), written for every `--output` mo
 | `cds_nt_remainder` | int (0, 1, 2) / NA | Leftover nt after the last full codon, counted from the first CDS's frame. The CDS columns (`gtf_protein_length_aa` to `cds_nt_remainder`) are `NA` only for a refused query whose CDS `map` had not resolved (`protein_not_in_index`, `no_CDS_for_protein`, `invalid_aa_range`); for `domain_beyond_protein_length` / `no_overlap` they describe the annotated CDS |
 | `is_mane_select` | `true` / `false` / `NA` | MANE Select transcript (GENCODE `tag "MANE_Select"`, RefSeq `tag "MANE Select"`)? `NA` if the annotation uses no MANE Select tag at all |
 | `is_ensembl_canonical` | `true` / `false` / `NA` | Ensembl_canonical transcript (`tag "Ensembl_canonical"`)? `NA` if the annotation uses no Ensembl_canonical tag at all (RefSeq never does) |
-| `n_transcript_gaps` | int | Spaces between exons of the transcript shorter than `--short-intron-nt` (the `gap` rows): a property of the transcript, not of the domain |
-| `is_single_cds_segment` | bool / NA | One CDS segment (one CDS line of the GTF) codes the range, i.e. `n_coding_segments = 1`. A segment is not always an exon: the GTF splits an exon around a transcript/genome indel, and at a programmed frameshift RefSeq writes two CDS lines in one exon line (see [Short gaps between exons](#short-gaps-between-exons-gap)) |
-| `n_introns_spanned` | int / NA | Introns (not gaps) inside the genomic envelope of the projected nt |
+| `is_single_cds_segment` | bool / NA | One CDS segment (one CDS line of the GTF) codes the range, i.e. `n_coding_segments = 1`. A segment is not always an exon: at a programmed frameshift RefSeq writes two CDS lines in one exon line (see [Short introns, split exons and programmed frameshifts](#short-introns-split-exons-and-programmed-frameshifts)) |
+| `n_introns_spanned` | int / NA | Introns (every space between exon lines, any length) inside the genomic envelope of the projected nt |
 | `spanned_intron_nt` | int / NA | Summed length of the introns counted in `n_introns_spanned` |
-| `fraction_domain_in_largest_cds_segment` | float / NA | Largest share of `requested_length_nt` coded by one CDS segment (summed `domain_overlap_fraction_of_domain`); in [0, 1]. Below 1 when the range spans several segments or is `partial`. Per segment, not per exon: across a RefSeq programmed frameshift the largest exon holds more of the range |
+| `fraction_domain_in_largest_cds_segment` | float / NA | Largest share of `requested_length_nt` coded by one CDS segment (summed `domain_overlap_fraction_of_domain`); in [0, 1]. Below 1 when the range spans several segments or is `partial`. Per segment, not per exon: across a programmed frameshift the largest exon holds more of the range |
 
 A refused query (`map_completeness = unmapped`) keeps what `map` had resolved before refusing it: the ids and `input_id_type` (all reasons but `protein_not_in_index` and `invalid_aa_range`) and, for `domain_beyond_protein_length` and `no_overlap`, also gene, contig, strand and the annotated-CDS columns - `gtf_protein_length_aa` then shows why a range was beyond the protein (e.g. SHANK3 residues 1801-1806 on a 1,793-aa GTF protein). Coordinates and architecture are `NA`; `mapped_length_nt` and `n_coding_segments` are `0`.
 
 ### Feature TSVs (`domain_cds_segments.tsv`, `domain_introns.tsv`, `isoform_structure.tsv`)
 
-All three share the same 26 columns and describe the **whole transcript**, not only the domain; they differ only in which feature rows they hold - `domain_cds_segments.tsv` the CDS rows, `domain_introns.tsv` the introns, `isoform_structure.tsv` every 5'UTR / CDS / 3'UTR / intron / gap row. The companion BEDs hold only the domain rows. Transcript-level CDS flags (`cds_length_mismatch`, `cds_nt_remainder`, `cds_start_phase`, ...) are in the summary: join on `input_id`.
+All three share the same 26 columns and describe the **whole transcript**, not only the domain; they differ only in which feature rows they hold - `domain_cds_segments.tsv` the CDS rows, `domain_introns.tsv` the introns, `isoform_structure.tsv` every 5'UTR / CDS / 3'UTR / intron row. The companion BEDs hold only the domain rows. Transcript-level CDS flags (`cds_length_mismatch`, `cds_nt_remainder`, `cds_start_phase`, ...) are in the summary: join on `input_id`.
 
 | Column(s) | Meaning |
 |---|---|
 | `input_id`, `protein_id`, `transcript_id`, `gene_id`, `gene_name`, `chrom`, `strand` | the query (its BED column 4 label, or `id:start-end` / the id as given without one) and its transcript; same value on every row of a query |
 | `is_mane_select`, `is_ensembl_canonical` | transcript flags, as in the summary |
-| `feature_type` | `five_prime_UTR`, `CDS`, `three_prime_UTR`, `intron`, or `gap` (space between exons shorter than `--short-intron-nt`) |
-| `feature_id` | stable id in translation order (`CDS_1` = most 5' CDS segment, i.e. GTF CDS line; UTRs/introns/gaps numbered separately, e.g. `gap_1`). **Unchanged when a CDS is split** |
+| `feature_type` | `five_prime_UTR`, `CDS`, `three_prime_UTR` or `intron` (any space between two exon lines) |
+| `feature_id` | stable id in translation order (`CDS_1` = most 5' CDS segment, i.e. GTF CDS line; UTRs/introns numbered separately, e.g. `intron_1`). **Unchanged when a CDS is split** |
 | `feature_part` | `1..K` for the pieces of a CDS segment split at the domain borders (same `feature_id`); always `1` otherwise |
-| `gtf_exon_number` | the GTF `exon_number` of the line (UTR / CDS rows); `NA` for introns and gaps. Not a real exon index: the GTF numbers each piece of an exon split by an indel separately (see [Short gaps](#short-gaps-between-exons-gap)) |
+| `gtf_exon_number` | the GTF `exon_number` of the line (UTR / CDS rows); `NA` for introns. Not a real exon index: the GTF numbers each piece of an exon split by an indel separately (see [Short introns](#short-introns-split-exons-and-programmed-frameshifts)) |
 | `feature_genomic_start` / `_end`, `feature_length_nt` | genomic span of the row (1-based inclusive) and its length (`end - start + 1`) |
 | `feature_order_genomic` / `feature_order_transcript` | position `1..N` along the chromosome / in translation order (equal on `+` strand, reversed on `-`). `N` counts the split parts, so these orders are per query: compare queries with `feature_id` |
-| `cds_nt_start` / `_end`, `aa_start_encoded` / `aa_end_encoded` | this row's CDS-relative nt offsets and the aa it encodes (`aa = ceil((cds_nt + lead) / 3)`, where `lead` is 0 unless the CDS is 5'-incomplete, see [Incomplete CDS](#incomplete-cds-and-cds-length-mismatch)); a codon split across two rows appears in both; `NA` on UTR / intron / gap rows |
-| `overlaps_domain` | `coding_overlap` (the row codes the domain; rows are split at the domain borders, so the whole row lies in the domain), `inside_domain_genomic_span` (intron or gap between two coding rows), `no` (outside the domain; UTRs are always `no`), or `NA` (no-domain query) |
+| `cds_nt_start` / `_end`, `aa_start_encoded` / `aa_end_encoded` | this row's CDS-relative nt offsets and the aa it encodes (`aa = ceil((cds_nt + lead) / 3)`, where `lead` is 0 unless the CDS is 5'-incomplete, see [Incomplete CDS](#incomplete-cds-and-cds-length-mismatch)); a codon split across two rows appears in both; `NA` on UTR / intron rows |
+| `overlaps_domain` | `coding_overlap` (the row codes the domain; rows are split at the domain borders, so the whole row lies in the domain), `inside_domain_genomic_span` (intron between two coding rows), `no` (outside the domain; UTRs are always `no`), or `NA` (no-domain query) |
 | `fraction_of_domain_in_cds_segment` | on `coding_overlap` rows, row length / `requested_length_nt`: the share of the requested nt coded here. It sums to `mapped_length_nt / requested_length_nt` across a domain's coding rows (`1.0` when `complete`, less when `partial`); `NA` on every other row |
 | `fraction_of_cds_segment_in_domain` | on `coding_overlap` rows, row length / length of the whole CDS segment (the sum of its `feature_part` rows): how much of the segment the domain covers, in (0, 1]; `1` when the domain covers the segment. `NA` on every other row (including the other parts of a split segment) |
-| `plot_group` | single string for colour mapping, from `feature_type` and `overlaps_domain`: `CDS_domain`, `CDS_no_domain`, `intron_domain_span`, `five_prime_UTR`, `three_prime_UTR`, `intron`, `gap` (also for a gap inside the domain span); just the feature type in no-domain mode |
+| `plot_group` | single string for colour mapping, from `feature_type` and `overlaps_domain`: `CDS_domain`, `CDS_no_domain`, `intron_domain_span`, `five_prime_UTR`, `three_prime_UTR`, `intron`; just the feature type in no-domain mode |
 
 A CDS segment that a domain only partially covers is split into rows that share a `feature_id` and differ by `feature_part` (e.g. a domain ending mid-`CDS_2` gives `CDS_2` part 1 = `coding_overlap`, part 2 = `no`). Group by `(input_id, feature_id)` to re-aggregate the original segment. For `-` strand genes, plot on `feature_genomic_start/end` but read 5'->3' order from `feature_order_transcript`.
 
@@ -254,7 +253,7 @@ All three are 6-column standard BED (`chrom`, `start_0based`, `end`, `name`, `sc
 | File | Rows |
 |---|---|
 | `domain_cds_segments.bed` | CDS rows with `overlaps_domain == coding_overlap` |
-| `domain_introns.bed` | intron rows with `overlaps_domain == inside_domain_genomic_span` (gap rows are not included) |
+| `domain_introns.bed` | intron rows with `overlaps_domain == inside_domain_genomic_span` |
 | `domain_span_with_introns.bed` | one row per domain (genomic envelope, introns included) |
 
 `name` is `protein_id[_domain_id]_<aa_start>-<aa_end>`. No-domain queries contribute zero rows to any companion BED.
@@ -330,17 +329,18 @@ Any other CDS that does not end on a codon boundary is mapped but flagged: `cds_
 
 The tags are stored from index format v4 on. An older (v3) index still loads: the frame is known, so 5'-incomplete models are numbered correctly, but `cds_end_NF` is not, so 3'-incomplete models are still flagged as mismatches. Rebuild the index to get the tags.
 
-### Short gaps between exons (`gap`)
+### Short introns, split exons and programmed frameshifts
 
-NCBI RefSeq models follow the mRNA. Where the mRNA lacks a few bases of the reference genome, the GTF splits the exon around them, and the space left between the two pieces is not an intron. GENCODE does the same where the reference genome has an error, and also for programmed ribosomal frameshifts (e.g. OAZ1-3, 1 nt). In both annotations the two pieces are separate `exon` (and `CDS`) lines with their own `exon_number`, so the GTF alone does not tell such a space from an intron. fastCDS writes any space between exons shorter than `--short-intron-nt` (default 30 nt) as a `gap` row instead of an `intron` row:
+`map` follows the exon structure of the GTF: every space between two `exon` lines of a transcript is an `intron` row, whatever its length, and counts in `domain_introns.tsv` / `.bed`, `n_introns_spanned` and `spanned_intron_nt`. The GTF alone does not say what a short space is:
 
-- `feature_type = gap`, `feature_id = gap_1`, `gap_2`, ..., `plot_group = gap`.
-- Gap rows appear in `isoform_structure.tsv` only. They are left out of `domain_introns.tsv` / `domain_introns.bed` and of `n_introns_spanned` / `spanned_intron_nt`; the summary counts them in `n_transcript_gaps`.
-- Plots draw them like introns.
+- **A transcript/genome indel.** NCBI RefSeq models follow the mRNA: where the mRNA lacks a few bases of the reference genome, the GTF splits the exon around them (POLR2A `NM_000937.5`: 2 nt). GENCODE does the same where the reference has an error.
+- **A real short intron.** XBP1 `NM_001079539` has a 26-nt unconventional intron.
 
-**The threshold is a heuristic, not a calibrated boundary.** In RefSeq GRCh38 (primary chromosomes), NCBI's own alignments (`knownrefseq_alns`) show that most coding-region spaces under 30 nt are indels (`D` or next to an `I` in the CIGAR) and that the aligned spaces of 30-59 nt are introns (`N`). But a few real introns are shorter: XBP1 has a 26-nt unconventional intron, written as a `gap`. Lower the threshold to keep such introns, or pass `--short-intron-nt 0` to report every space between exons as an intron. Only the CDS segment columns (`n_coding_segments`, `is_single_cds_segment`, `fraction_domain_in_largest_cds_segment`) are independent of it: a segment is one CDS line of the GTF, so a range across an indel spans two segments whatever the threshold. To see what the mRNA has at a gap, run `fastCDS validate --transcripts` (below). `validate` aligns every space under 30 nt with the exons, whatever `--short-intron-nt` `map` used; with `--alignments`, a space that the record skips exactly with an `N` is an intron (XBP1 then comes out `identical`), and one it covers with a `D` stays a deletion (POLR2A `NM_000937.5`, 2 nt). Without a record, a genome-only stretch of the same length near the space goes onto it when the mRNA aligns there no worse than where the alignment put it.
+NCBI's alignments tell them apart (`D` or an insertion next to it, against `N`), and so does `fastCDS validate --transcripts` / `--alignments`: it aligns the mRNA to the exons together with the spaces under 30 nt, so an indel shows up as a transcript difference. Without a usable `--alignments` record a real 26-nt intron shows up as a 26-nt deletion; with one, a space the record skips exactly with an `N` is an intron (XBP1 then comes out `identical`), and one it covers with a `D` stays a deletion (POLR2A). Without a record, a genome-only stretch of the same length near the space goes onto it when the mRNA aligns there no worse than where the alignment put it.
 
-**Programmed ribosomal frameshifts** are modelled differently by the two annotations. RefSeq writes two `CDS` lines in one `exon` line: OAZ1-3 skip 1 nt (+1), PEG10 reads 1 nt twice (the two CDS lines overlap by 1 nt; -1). GENCODE splits the exon instead (OAZ1 leaves 1 nt, PEG10 2 nt between two exon lines), which `map` reports as `gap` rows. A CDS segment is one `CDS` line, so a range across a RefSeq frameshift spans two segments inside one exon: `fraction_domain_in_largest_cds_segment` is per segment (a 10-aa range across the OAZ1 +1 frameshift: 0.5 per segment, 1.0 in its single exon). At the PEG10 -1 frameshift the shared base belongs to both CDS lines: `mapped_length_nt` counts it twice (CDS coordinates), `domain_blocks.bed` merges the overlapping blocks, and `validate` reads that base twice, as the ribosome does.
+**Programmed ribosomal frameshifts** are modelled differently by the two annotations. RefSeq writes two `CDS` lines in one `exon` line: OAZ1-3 skip 1 nt (+1), PEG10 reads 1 nt twice (the two CDS lines overlap by 1 nt; -1). GENCODE splits the exon instead (OAZ1 leaves 1 nt, PEG10 2 nt between two exon lines), which `map` reports as introns. At the PEG10 -1 frameshift the shared base belongs to both CDS lines: `mapped_length_nt` counts it twice (CDS coordinates), `domain_blocks.bed` merges the overlapping blocks, and `validate` reads that base twice, as the ribosome does.
+
+**Exon and segment counts.** A CDS segment is one `CDS` line, so a range across such a frameshift spans two segments inside one exon. With every space between exon lines an intron, the exon lines a range touches are `n_introns_spanned + 1`, and they are fewer than `n_coding_segments` only at a RefSeq frameshift of this kind. That holds in the structures evaluated (RefSeq GRCh37/GRCh38, GENCODE v49), but it is a property of how those annotations are written, not a rule: an annotation that puts several CDS lines in one exon for another reason would break it. Likewise `fraction_domain_in_largest_cds_segment` is measured per segment, not per exon, and can be lower than the share in the largest exon (a 10-aa range across the OAZ1 +1 frameshift: 0.5 per segment, 1.0 in its single exon).
 
 ### Codons split across exons
 

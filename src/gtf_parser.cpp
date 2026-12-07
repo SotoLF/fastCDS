@@ -709,7 +709,6 @@ std::string plot_feature_to_string(PlotFeatureType t) {
         case PlotFeatureType::CDS:             return "CDS";
         case PlotFeatureType::THREE_PRIME_UTR: return "three_prime_UTR";
         case PlotFeatureType::INTRON:          return "intron";
-        case PlotFeatureType::GAP:             return "gap";
     }
     return "unknown";
 }
@@ -732,8 +731,6 @@ std::string plot_group_for(PlotFeatureType t, DomainOverlapKind k) {
         case PlotFeatureType::INTRON:
             return (k == DomainOverlapKind::INSIDE_DOMAIN_GENOMIC_SPAN)
                 ? "intron_domain_span" : "intron";
-        case PlotFeatureType::GAP:
-            return "gap";
     }
     return "unknown";
 }

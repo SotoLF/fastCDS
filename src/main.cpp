@@ -31,7 +31,6 @@ struct Config {
     // 0 = process all queries at once (current default; lowest overhead,
     // highest peak RAM). > 0 = stream results to disk in chunks of N queries.
     size_t batch_size = 0;
-    uint32_t short_intron_nt = 30;
 };
 
 void print_usage(const char* program_name) {
@@ -88,19 +87,6 @@ void print_usage(const char* program_name) {
 << "                     of holding the full result set in RAM. Bounds peak\n"
 << "                     memory at roughly O(N * per-query result size).\n"
 << "                     0 (default) = process all queries at once.\n"
-<< "    --short-intron-nt N\n"
-<< "                     Spaces between exons shorter than N nt are reported as\n"
-<< "                     feature_type gap (not intron), counted in the summary\n"
-<< "                     column n_transcript_gaps and left out of\n"
-<< "                     n_introns_spanned / spanned_intron_nt. Default: 30.\n"
-<< "                     The threshold is a heuristic, not a measured boundary:\n"
-<< "                     the GTF does not say whether a space is an indel or an\n"
-<< "                     intron. Most shorter spaces are transcript/genome\n"
-<< "                     indels, but a few are real (XBP1, 26 nt), and GENCODE\n"
-<< "                     also models programmed frameshifts this way. 0 reports\n"
-<< "                     every space as an intron. CDS segment columns do not\n"
-<< "                     depend on it. validate aligns spaces under 30 nt with\n"
-<< "                     the exons whatever value map used.\n"
 << "    --verbose        Log progress to stderr.\n"
 << "    --version        Print version and exit.\n"
 << "    --help           This message.\n"
@@ -243,18 +229,22 @@ void print_usage(const char* program_name) {
 << "    is_mane_select, is_ensembl_canonical\n"
 << "                          true | false | NA (the annotation does not use\n"
 << "                          that tag)\n"
-<< "    n_transcript_gaps     spaces between exons of the transcript shorter\n"
-<< "                          than --short-intron-nt (gap rows; heuristic)\n"
 << "  Domain architecture (NA without a range or when unmapped)\n"
 << "    is_single_cds_segment one CDS segment (GTF CDS line) codes the range.\n"
-<< "                          A segment is not always an exon: the GTF splits\n"
-<< "                          an exon around a transcript/genome indel\n"
-<< "    n_introns_spanned     introns (spaces >= --short-intron-nt) inside the\n"
-<< "                          genomic envelope\n"
+<< "                          A segment is not always an exon: RefSeq writes\n"
+<< "                          two CDS lines in one exon line at a programmed\n"
+<< "                          frameshift (OAZ1-3 +1, PEG10 -1); an exon split\n"
+<< "                          around an indel is two exon lines\n"
+<< "    n_introns_spanned     introns (every space between exon lines, any\n"
+<< "                          length) inside the genomic envelope. Exon lines\n"
+<< "                          touched = n_introns_spanned + 1; fewer than\n"
+<< "                          n_coding_segments only at a frameshift as above\n"
 << "    spanned_intron_nt     their summed length\n"
 << "    fraction_domain_in_largest_cds_segment\n"
 << "                          largest share of requested_length_nt coded by\n"
-<< "                          one CDS segment, in [0, 1]\n"
+<< "                          one CDS segment, in [0, 1]. Per segment, not per\n"
+<< "                          exon: across such a frameshift the largest exon\n"
+<< "                          holds more of the range than the largest segment\n"
 << "  Refused queries keep what map resolved before refusing them: ids and\n"
 << "  input_id_type (all but protein_not_in_index), and for\n"
 << "  domain_beyond_protein_length / no_overlap also gene, contig, strand and\n"
@@ -268,7 +258,7 @@ void print_usage(const char* program_name) {
 << "  (not only the domain); they differ only in which feature types they hold:\n"
 << "    domain_cds_segments.tsv  -> CDS rows only\n"
 << "    domain_introns.tsv       -> intron rows only\n"
-<< "    isoform_structure.tsv    -> 5'UTR + CDS + 3'UTR + intron + gap rows\n"
+<< "    isoform_structure.tsv    -> 5'UTR + CDS + 3'UTR + intron rows\n"
 << "  Transcript-level CDS flags (cds_length_mismatch, cds_nt_remainder, ...)\n"
 << "  are in the summary; join on input_id.\n"
 << "\n"
@@ -276,17 +266,17 @@ void print_usage(const char* program_name) {
 << "    input_id, protein_id, transcript_id, gene_id, gene_name, chrom, strand\n"
 << "    is_mane_select, is_ensembl_canonical   true | false | NA\n"
 << "  Feature:\n"
-<< "    feature_type    five_prime_UTR | CDS | three_prime_UTR | intron | gap\n"
-<< "                    gap: space between exons shorter than --short-intron-nt;\n"
-<< "                    usually transcript/genome indels, not introns (a\n"
-<< "                    heuristic: a few real introns are shorter), left out of\n"
-<< "                    domain_introns.tsv and the intron counts\n"
+<< "    feature_type    five_prime_UTR | CDS | three_prime_UTR | intron\n"
+<< "                    intron: any space between two exon lines of the GTF,\n"
+<< "                    whatever its length (a few nt can be a transcript/\n"
+<< "                    genome indel the annotation models by splitting the\n"
+<< "                    exon; validate tells them apart by alignment)\n"
 << "    feature_id      stable across splits, e.g. CDS_3 for all parts of CDS\n"
 << "                    segment 3 (GTF CDS line, translation-order numbering)\n"
 << "    feature_part    1..K within rows sharing the same feature_id (a CDS\n"
 << "                    segment split at the domain borders), in translation\n"
-<< "                    order. Always 1 for UTR, intron and gap rows\n"
-<< "    gtf_exon_number exon_number of the GTF line; NA for introns and gaps.\n"
+<< "                    order. Always 1 for UTR and intron rows\n"
+<< "    gtf_exon_number exon_number of the GTF line; NA for introns.\n"
 << "                    Not a real exon index: the GTF gives a new number to\n"
 << "                    each piece of an exon split by an indel\n"
 << "  Coordinates (of the row, i.e. of the part):\n"
@@ -296,7 +286,7 @@ void print_usage(const char* program_name) {
 << "    feature_order_transcript  1..N in translation direction\n"
 << "                              (= feature_order_genomic on +, reversed on -)\n"
 << "                              N counts the parts, so it is per query\n"
-<< "  CDS coordinates (NA for UTR / intron / gap rows):\n"
+<< "  CDS coordinates (NA for UTR / intron rows):\n"
 << "    cds_nt_start, cds_nt_end       CDS-relative nt offsets (1-based)\n"
 << "    aa_start_encoded, aa_end_encoded\n"
 << "                                   aa range that this row encodes; a codon\n"
@@ -307,7 +297,7 @@ void print_usage(const char* program_name) {
 << "      coding_overlap              - CDS row that encodes part of the domain;\n"
 << "                                    rows are split at the domain borders,\n"
 << "                                    so the whole row is in the domain\n"
-<< "      inside_domain_genomic_span  - intron or gap between two\n"
+<< "      inside_domain_genomic_span  - intron between two\n"
 << "                                    coding_overlap rows\n"
 << "    fraction_of_domain_in_cds_segment\n"
 << "                      on coding_overlap rows: row length /\n"
@@ -323,9 +313,9 @@ void print_usage(const char* program_name) {
 << "      With a domain:\n"
 << "        five_prime_UTR | three_prime_UTR\n"
 << "        CDS_no_domain | CDS_domain\n"
-<< "        intron | intron_domain_span | gap (also for a gap inside the span)\n"
+<< "        intron | intron_domain_span\n"
 << "      No-domain mode (just the feature type, no overlap info):\n"
-<< "        five_prime_UTR | three_prime_UTR | CDS | intron | gap\n"
+<< "        five_prime_UTR | three_prime_UTR | CDS | intron\n"
 << "\n"
 << "SCHEMA: companion BED files\n"
 << "  domain_cds_segments.bed     CDS rows with overlaps_domain == coding_overlap\n"
@@ -484,7 +474,6 @@ int parse_arguments(int argc, char* argv[], Config& config) {
         {"bed12",       no_argument,       0, 'Z'},
         {"threads",     required_argument, 0, 't'},
         {"batch-size",  required_argument, 0, 'B'},
-        {"short-intron-nt", required_argument, 0, 'S'},
         {"verbose",     no_argument,       0, 'v'},
         {"help",        no_argument,       0, 'h'},
         {"version",     no_argument,       0, 'V'},
@@ -492,7 +481,7 @@ int parse_arguments(int argc, char* argv[], Config& config) {
     };
     int option_index = 0;
     int c;
-    while ((c = getopt_long(argc, argv, "g:b:O:o:ix:U:Zt:B:S:vhV", long_options, &option_index)) != -1) {
+    while ((c = getopt_long(argc, argv, "g:b:O:o:ix:U:Zt:B:vhV", long_options, &option_index)) != -1) {
         switch (c) {
             case 'g': config.gtf_file = optarg; break;
             case 'b': config.bed_file = optarg; break;
@@ -517,12 +506,6 @@ int parse_arguments(int argc, char* argv[], Config& config) {
                 long long b = std::stoll(optarg);
                 if (b < 0) { std::cerr << "Error: --batch-size must be >= 0\n"; return 1; }
                 config.batch_size = static_cast<size_t>(b);
-                break;
-            }
-            case 'S': {
-                long long n = std::stoll(optarg);
-                if (n < 0) { std::cerr << "Error: --short-intron-nt must be >= 0\n"; return 1; }
-                config.short_intron_nt = static_cast<uint32_t>(n);
                 break;
             }
             case 'v': config.verbose = true; break;
@@ -644,7 +627,6 @@ int main(int argc, char* argv[]) {
         }
 
         DomainMapper mapper(parser, config.output_kind);
-        mapper.set_short_intron_nt(config.short_intron_nt);
         {
             Timer t("Domain loading");
             ErrorCode rc = mapper.load_domains(config.bed_file);

@@ -210,8 +210,10 @@ def test_validate_flags_old_runs_that_ignored_frame(binary, tmp_path):
     assert domains["D"]["map_vs_protein"] != "ok"
 
 
-def test_short_intron_counted(binary, tmp_path):
-    """A 1-nt gap between exons is an alignment artefact, not an intron."""
+def test_short_space_is_an_intron(binary, tmp_path):
+    """v14: a 1-nt space between exon lines is an intron in map's tables (no
+    gap rows, no n_transcript_gaps, no --short-intron-nt); validate still
+    aligns it with the exons (SHORT_GAP_NT, test_gap_bases_are_aligned)."""
     cds_seq = "ATG" + "".join(CODONS[:9])
     gtf, fa = build(tmp_path, chrom="chrG", strand="+",
                     exons=[(10, 30), (32, 60)], cds=[(10, 30), (32, 40)],
@@ -219,18 +221,14 @@ def test_short_intron_counted(binary, tmp_path):
     idx = index(binary, gtf, tmp_path)
     out = tmp_path / "out"
     run_mapping(binary, idx, "ENSPT\t1\t5\tD\n", out)
-    assert summary_by_id(out)["D"]["n_transcript_gaps"] == "1"
-    # Reported as an alignment gap, not as an intron.
+    assert "n_transcript_gaps" not in summary_by_id(out)["D"]
     iso = read_tsv(out / "isoform_structure.tsv")
     assert [(r["feature_type"], r["feature_genomic_start"], r["feature_length_nt"])
-            for r in iso if r["feature_type"] in ("gap", "intron")] == [("gap", "31", "1")]
-    assert read_tsv(out / "domain_introns.tsv") == []
-
-    subprocess.run([str(binary), "map", "--index", str(idx),
-                    "--bed", str(out / "queries.bed"), "--out-dir", str(out),
-                    "--short-intron-nt", "1"],
-                   check=True, capture_output=True, text=True)
-    assert summary_by_id(out)["D"]["n_transcript_gaps"] == "0"
+            for r in iso if r["feature_type"] in ("gap", "intron")] == [("intron", "31", "1")]
+    assert [r["feature_genomic_start"] for r in read_tsv(out / "domain_introns.tsv")] == ["31"]
+    # validate reads it as a piece to align with the exons
+    queries, has_utr = fv.read_run(str(out), True)
+    assert (31, 31, "gap") in queries[0].exons
 
 
 def test_compare_tolerates_known_translation_quirks():

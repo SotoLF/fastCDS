@@ -41,13 +41,13 @@ def _read_tsv(path: str) -> pd.DataFrame:
 _INT_COLS = {
     "aa_start", "aa_end", "requested_length_nt", "mapped_length_nt",
     "gtf_protein_length_aa", "mapped_genomic_start", "mapped_genomic_end",
-    "n_transcript_gaps", "n_introns_spanned", "spanned_intron_nt",
+    "n_introns_spanned", "spanned_intron_nt",
     # names used by runs written before the renames / removals
     "requested_length_aa", "domain_genomic_start", "domain_genomic_end",
     "n_coding_exons_touched", "intron_burden_nt",
     "domain_length_aa", "domain_length_nt", "protein_length_aa",
     "n_coding_segments", "cds_nt_remainder", "cds_start_phase",
-    "n_short_introns",
+    "n_short_introns", "n_transcript_gaps",
     "feature_part", "gtf_exon_number", "exon_number",
     "feature_genomic_start", "feature_genomic_end", "feature_length_nt",
     "feature_order_genomic", "feature_order_transcript",

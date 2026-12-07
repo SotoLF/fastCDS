@@ -84,7 +84,7 @@ def test_refused_rows_keep_what_map_resolved(binary, tmp_path):
     ok, b = s["OK"], s["BEYOND"]
     same = ("input_id_type", "transcript_id", "gene_id", "gene_name", "chrom", "strand",
             "gtf_protein_length_aa", "cds_start_phase", "cds_incomplete", "cds_length_mismatch",
-            "cds_nt_remainder", "is_mane_select", "is_ensembl_canonical", "n_transcript_gaps")
+            "cds_nt_remainder", "is_mane_select", "is_ensembl_canonical")
     assert {k: b[k] for k in same} == {k: ok[k] for k in same}
     assert b["gtf_protein_length_aa"] == "30" and int(b["aa_start"]) > 30
     assert (b["map_completeness"], b["mapped_length_nt"], b["n_coding_segments"],

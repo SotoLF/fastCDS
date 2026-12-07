@@ -136,7 +136,6 @@ struct MappingSummaryRow {
     uint8_t cds_nt_remainder = 0;     // 0, 1 or 2
     uint8_t cds_start_phase = 0;      // GTF frame of the first CDS
     std::string cds_incomplete;       // no | start | end | both | NA
-    uint32_t n_short_introns = 0;     // introns shorter than --short-intron-nt
     // How the query id resolved: "protein" (protein index; ENSP, NP_, ...) or
     // "transcript" (transcript index; ENST, NM_, ...), whatever the
     // annotation. Written to the summary (NA for refused queries).
@@ -177,17 +176,6 @@ class DomainMapper {
 public:
     DomainMapper(const GTFParser& parser, OutputKind output_kind);
 
-    // Spaces between exons shorter than this are written as gap rows and
-    // counted in n_transcript_gaps, not as introns. The default (30) is a
-    // heuristic, not a calibrated boundary: the GTF does not tell an indel
-    // from an intron (both are a new exon line with its own exon_number, in
-    // RefSeq and GENCODE). Most shorter spaces are transcript/genome indels,
-    // but a few are real introns (XBP1's 26-nt unconventional intron) and
-    // GENCODE also models programmed frameshifts (OAZ1-3) this way. Only an
-    // alignment (BAM N vs D/I) tells them apart. The CDS segment metrics do not
-    // depend on this threshold.
-    void set_short_intron_nt(uint32_t nt) { short_intron_nt_ = nt; }
-
     ErrorCode load_domains(const std::string& bed_filename);
     ErrorCode process_domains();
 
@@ -215,7 +203,6 @@ private:
     OutputKind output_kind_;
     std::vector<ProteinDomain> domains_;
     std::vector<DomainResult> results_;
-    uint32_t short_intron_nt_ = 30;
     // Tracked separately so the streaming path (which never populates
     // results_) can still answer mapped_count() / unmapped_count().
     size_t streamed_mapped_ = 0;

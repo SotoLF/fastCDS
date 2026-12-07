@@ -87,7 +87,7 @@ def test_fraction_partial_and_structure_only(binary, with_tags_index, tmp_path):
                    ("CDS_2", "2"): ("no", "NA", "NA"),
                    ("CDS_3", "1"): ("no", "NA", "NA")}
     assert {r["fraction_of_cds_segment_in_domain"] for r in iso
-            if r["feature_type"] in ("intron", "gap", "five_prime_UTR", "three_prime_UTR")} == {"NA"}
+            if r["feature_type"] in ("intron", "five_prime_UTR", "three_prime_UTR")} == {"NA"}
     for q in ("SO_LAB", "ENSP1"):
         rows = [r for r in iso if r["input_id"] == q]
         assert {r["overlaps_domain"] for r in rows} == {"NA"}

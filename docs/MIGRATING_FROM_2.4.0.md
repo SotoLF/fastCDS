@@ -9,7 +9,7 @@ What changes for a pipeline written against fastCDS 2.4.0 (GitHub `1ea540e`; PyP
 
 ## `map`
 
-**`domain_mapping_summary.tsv`** (32 → 29 columns):
+**`domain_mapping_summary.tsv`** (32 → 28 columns):
 
 | 2.4.0 | Now |
 |---|---|
@@ -18,13 +18,14 @@ What changes for a pipeline written against fastCDS 2.4.0 (GitHub `1ea540e`; PyP
 | `domain_length_aa`, `domain_length_nt` | `requested_length_nt` (= 3 × residues) and `mapped_length_nt` (nt actually projected) |
 | `domain_genomic_start` / `_end` | `mapped_genomic_start` / `_end` |
 | `protein_length_aa` | `gtf_protein_length_aa` (length implied by the annotated CDS) |
-| `n_short_introns` | `n_transcript_gaps` |
+| `n_short_introns` | removed: every space between two exon lines is now an `intron` (no `gap` rows, no `--short-intron-nt`); short introns count in `domain_introns.*`, `n_introns_spanned` and `spanned_intron_nt` |
 | `n_coding_exons_touched` | removed (= `n_coding_segments`) |
 | `is_single_exon_domain`, `fraction_domain_in_largest_exon` | `is_single_cds_segment`, `fraction_domain_in_largest_cds_segment` (per CDS line of the GTF, which is not always an exon) |
 | `intron_burden_nt` | `spanned_intron_nt` |
 
 **Feature tables** (`isoform_structure.tsv`, `domain_cds_segments.tsv`, `domain_introns.tsv`; 35 → 26 columns):
 - removed: `domain_id`; `cds_length_mismatch` and `cds_nt_remainder` (in the summary); the 6 `domain_overlap_*` coordinate columns (rows are split at the domain borders, so a `coding_overlap` row's own coordinates are the overlap);
+- `feature_type` / `plot_group` `gap` and `feature_id` `gap_k` no longer occur (they are `intron` rows);
 - renamed: `exon_number` → `gtf_exon_number`; `domain_overlap_fraction_of_domain` → `fraction_of_domain_in_cds_segment`; `domain_overlap_fraction_of_feature` → `fraction_of_cds_segment_in_domain`.
 
 **Values that change without a column rename:**

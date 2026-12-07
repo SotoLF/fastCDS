@@ -381,13 +381,6 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
                                            ? "no"
                                            : "NA";
 
-    uint32_t n_short_introns = 0;
-    for (size_t i = 1; i < exons.size(); ++i) {
-        if (exons[i - 1].end + 1 < exons[i].start
-                && exons[i].start - exons[i - 1].end - 1 < short_intron_nt_) {
-            ++n_short_introns;
-        }
-    }
 
     DomainGenomic dg = map_domain_to_genomic(d, cds_tx, lead);
 
@@ -415,7 +408,6 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
             s.cds_nt_remainder = cds_remainder;
             s.is_mane_select = is_mane;
             s.is_ensembl_canonical = is_canon;
-            s.n_short_introns = n_short_introns;
             R.refused_known = 2;
         }
         R.unmapped.reason = dg.total_protein_length_aa == 0
@@ -481,7 +473,6 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
         s.cds_nt_remainder = cds_remainder;
         s.cds_start_phase = cds_start_phase;
         s.cds_incomplete = cds_incomplete;
-        s.n_short_introns = n_short_introns;
         s.input_id_type = input_id_type;
         R.summary = s;
     }
@@ -526,8 +517,11 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
                 ir.feature_genomic_start = prev.end + 1;
                 ir.feature_genomic_end = cur.start - 1;
                 ir.feature_length_nt = ir.feature_genomic_end - ir.feature_genomic_start + 1;
-                ir.feature_type = ir.feature_length_nt < short_intron_nt_
-                    ? PlotFeatureType::GAP : PlotFeatureType::INTRON;
+                // Every space between two exon lines is an intron, whatever its
+                // length: the GTF does not tell an intron from an indel the
+                // annotation models by splitting the exon (validate's
+                // alignment does).
+                ir.feature_type = PlotFeatureType::INTRON;
                 rows.push_back(std::move(ir));
             }
         }
@@ -646,7 +640,6 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
 
         std::unordered_map<int, uint32_t> per_utr_counter;       // by PlotFeatureType
         uint32_t intron_counter = 0;
-        uint32_t gap_counter = 0;
         // For CDS: source_cds_index -> running part counter
         std::unordered_map<uint32_t, uint32_t> cds_part_counter;
 
@@ -661,11 +654,6 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
                 case PlotFeatureType::INTRON: {
                     ++intron_counter;
                     r.feature_id = "intron_" + std::to_string(intron_counter);
-                    r.feature_part = 1;
-                    break;
-                }
-                case PlotFeatureType::GAP: {
-                    r.feature_id = "gap_" + std::to_string(++gap_counter);
                     r.feature_part = 1;
                     break;
                 }
@@ -717,8 +705,7 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
             } else {
                 r.overlap = DomainOverlapKind::NO;
             }
-        } else if (r.feature_type == PlotFeatureType::INTRON
-                   || r.feature_type == PlotFeatureType::GAP) {
+        } else if (r.feature_type == PlotFeatureType::INTRON) {
             r.overlap = (r.feature_genomic_start >= domain_g_min && r.feature_genomic_end <= domain_g_max)
                 ? DomainOverlapKind::INSIDE_DOMAIN_GENOMIC_SPAN
                 : DomainOverlapKind::NO;
