@@ -4,7 +4,7 @@
 
 ## Input: the query BED
 
-fastCDS reads whitespace-separated, BED-like text. Lines starting with `#` and blank lines are ignored.
+fastCDS reads BED-like text. Lines starting with `#` and blank lines are ignored. A row with a tab is split on tabs, so a field (for example the `domain_id`) may contain spaces; a row without tabs is split on whitespace, as in the example below. The Python API writes tab-separated rows.
 
 ```
 # rows with a domain (ENSP or ENST, with or without version)
@@ -18,12 +18,14 @@ ENSP00000418960
 | # | Required | Meaning |
 |---|---|---|
 | 1 | yes | `id` - `ENSP*` (protein) or `ENST*` (transcript). Versioned or unversioned; a numeric `.N` version is stripped on both sides before lookup and anything after it is kept (`NM_000009.2_1` -> `NM_000009_1`, `ENST00000381192.10_PAR_Y` -> `ENST00000381192_PAR_Y`). RefSeq (`NP_*`, `NM_*`) and custom IDs also work as long as the GTF/index has them. |
-| 2 | no  | `aa_start` - 1-based inclusive. Omit (or set to 0) for no-domain mode. |
+| 2 | no  | `aa_start` - 1-based inclusive. Omit both coordinates (or set both to 0) for no-domain mode. |
 | 3 | no  | `aa_end` - 1-based inclusive. |
 | 4 | no  | `domain_id` (used as `input_id` for tracking through the outputs). |
 | 5+ | no | Ignored - free space for human-readable metadata. |
 
 Without column 4, `input_id` falls back to `id:aa_start-aa_end` (or just `id` in no-domain mode).
+
+Any other range must be two whole numbers with 1 <= `aa_start` <= `aa_end` <= 1,431,655,765 (so the nt arithmetic fits 32 bits). A row with a single coordinate, a single `0`, `aa_start` > `aa_end`, a negative, a fraction or a non-number is refused as `invalid_aa_range`: it is listed in `unmapped_domains.tsv` with `aa_start` / `aa_end` = `NA`, its `input_id` is the row as written (`id:5-3`) when there is no column 4, and the rest of the batch runs. fastCDS 2.4.0 accepted these rows (`5 3` was mapped as `complete` with 4,294,967,293 nt; `0 10`, `abc 10` or a single coordinate became no-domain rows). From Python, `Mapper.map` / `map_batch` raise `ValueError` for the same inputs, and for a tab or line break in a `domain_id`.
 
 An ENST resolves to the same intervals as its matching ENSP, so the two produce identical mapping output; the summary's `input_id_type` column records which form you supplied (`transcript` / `protein`). A *non-coding* ENST (no CDS in the GTF) is reported in `unmapped_domains.tsv` with `reason = no_CDS_for_protein`. A row that is just an id with no aa range is processed in **no-domain (structure-only) mode**: the overlap columns are `NA` and the companion BEDs are empty, but `isoform_structure.tsv` is still fully populated so the transcript can be plotted as-is.
 
@@ -194,23 +196,23 @@ One row per input query (refused ones included), written for every `--output` mo
 | Column | Type | Meaning |
 |---|---|---|
 | `input_id` | string | Row identifier: BED column 4 if given, else `id:aa_start-aa_end` (or the id alone) |
-| `input_id_type` | `protein` / `transcript` / `NA` | How the query id resolved: through the protein index (ENSP, NP_, ...) or the transcript index (ENST, NM_, ...); `NA` when it did not resolve (`protein_not_in_index`) |
+| `input_id_type` | `protein` / `transcript` / `NA` | How the query id resolved: through the protein index (ENSP, NP_, ...) or the transcript index (ENST, NM_, ...); `NA` when it did not resolve (`protein_not_in_index`, `invalid_aa_range`) |
 | `protein_id` | string | Protein, version suffix stripped - in every row and every output file, refused queries included; `NA` for a non-coding transcript query |
 | `transcript_id` | string | Transcript of the protein, version stripped (RefSeq copy suffixes such as `_1` kept). For a refused query, the transcript map had resolved before refusing it (`domain_beyond_protein_length`, `no_overlap`, `no_CDS_for_protein`); `NA` when nothing was resolved (`protein_not_in_index`) |
 | `gene_id`, `gene_name` | string | Gene id and symbol from the GTF (in RefSeq both hold the symbol) |
 | `chrom`, `strand` | | Chromosome and strand of the transcript |
-| `aa_start`, `aa_end` | int / NA | Requested residues (1-based, inclusive); `NA` without a range |
+| `aa_start`, `aa_end` | int / NA | Requested residues (1-based, inclusive); `NA` without a range and for `invalid_aa_range` |
 | `requested_length_nt` | int / NA | `3 x (aa_end - aa_start + 1)`: the nt asked for, whatever was projected |
 | `mapped_length_nt` | int / NA | nt of the requested range projected onto the annotated CDS: equal to `requested_length_nt` when `map_completeness = complete`, fewer when `partial`, `0` when `unmapped`, `NA` in no-domain mode. It equals the summed lengths of the `coding_overlap` rows. Counted in CDS coordinates: with a programmed frameshift (two CDS pieces sharing a genome base) the shared base counts twice |
 | `map_completeness` | `complete` / `partial` / `unmapped` / `structure_only` | `complete`: all 3 × n requested nt were projected onto the annotated CDS. `partial`: only part of them, because the range runs past the CDS end or covers residue 1 of a 5'-incomplete CDS (the partial first codon: its upstream bases are not in the annotation). `unmapped`: the query was refused (no feature rows; also in `unmapped_domains.tsv`). `structure_only`: no aa range. It describes the projection from the GTF only, not whether those coordinates are biologically correct (see `validate`) |
-| `map_incomplete_reason` | string | `-` for `complete` and `structure_only`; `gtf_incomplete` for `partial`; for `unmapped`, the refusal reason: `domain_beyond_protein_length`, `no_overlap`, `no_CDS_for_protein`, `protein_not_in_index` |
+| `map_incomplete_reason` | string | `-` for `complete` and `structure_only`; `gtf_incomplete` for `partial`; for `unmapped`, the refusal reason: `domain_beyond_protein_length`, `no_overlap`, `no_CDS_for_protein`, `protein_not_in_index`, `invalid_aa_range` |
 | `mapped_genomic_start` / `_end` | int / NA | Genomic envelope of the projected nt (1-based, introns included) |
 | `n_coding_segments` | int / NA | CDS pieces of the GTF that code the projected nt (the BED12 blocks); `0` when unmapped |
-| `gtf_protein_length_aa` | int | protein length implied by the annotated CDS, in whole codons; on a 5'-incomplete CDS the partial first codon counts as residue 1. It can differ from the source protein (e.g. RefSeq proteins whose mRNA has bases the genome lacks) |
-| `cds_start_phase` | int (0, 1, 2) | GTF frame of the first CDS; non-zero on 5'-incomplete models, where residue 1 is a partial codon |
+| `gtf_protein_length_aa` | int / NA | protein length implied by the annotated CDS, in whole codons; on a 5'-incomplete CDS the partial first codon counts as residue 1. It can differ from the source protein (e.g. RefSeq proteins whose mRNA has bases the genome lacks) |
+| `cds_start_phase` | int (0, 1, 2) / NA | GTF frame of the first CDS; non-zero on 5'-incomplete models, where residue 1 is a partial codon |
 | `cds_incomplete` | `no` / `start` / `end` / `both` / `internal` / `NA` | Which end of the CDS the GTF says is missing: the `cds_start_NF` / `cds_end_NF` tags (GENCODE / Ensembl), `partial "true"` on the CDS lines and the `start_codon` / `stop_codon` lines (RefSeq), and the first-CDS frame (any GTF). `internal`: RefSeq partial CDS with both codons present. `NA` when the GTF uses neither vocabulary and the first CDS has frame 0 (see [Incomplete CDS](#incomplete-cds-and-cds-length-mismatch)) |
-| `cds_length_mismatch` | `true` / `false` / `NA` | `true` if the CDS does not end on a codon boundary and its 3' end is not known to be missing (`cds_incomplete` not `end` / `both`: Sec, readthrough); `false` otherwise; `NA` for refused queries (`map_completeness = unmapped`), whose CDS is not reported |
-| `cds_nt_remainder` | int (0, 1, 2) | Leftover nt after the last full codon, counted from the first CDS's frame |
+| `cds_length_mismatch` | `true` / `false` / `NA` | `true` if the CDS does not end on a codon boundary and its 3' end is not known to be missing (`cds_incomplete` not `end` / `both`: Sec, readthrough); `false` otherwise |
+| `cds_nt_remainder` | int (0, 1, 2) / NA | Leftover nt after the last full codon, counted from the first CDS's frame. The CDS columns (`gtf_protein_length_aa` to `cds_nt_remainder`) are `NA` only for a refused query whose CDS `map` had not resolved (`protein_not_in_index`, `no_CDS_for_protein`, `invalid_aa_range`); for `domain_beyond_protein_length` / `no_overlap` they describe the annotated CDS |
 | `is_mane_select` | `true` / `false` / `NA` | MANE Select transcript (GENCODE `tag "MANE_Select"`, RefSeq `tag "MANE Select"`)? `NA` if the annotation uses no MANE Select tag at all |
 | `is_ensembl_canonical` | `true` / `false` / `NA` | Ensembl_canonical transcript (`tag "Ensembl_canonical"`)? `NA` if the annotation uses no Ensembl_canonical tag at all (RefSeq never does) |
 | `n_transcript_gaps` | int | Spaces between exons of the transcript shorter than `--short-intron-nt` (the `gap` rows): a property of the transcript, not of the domain |
@@ -219,7 +221,7 @@ One row per input query (refused ones included), written for every `--output` mo
 | `spanned_intron_nt` | int / NA | Summed length of the introns counted in `n_introns_spanned` |
 | `fraction_domain_in_largest_cds_segment` | float / NA | Largest share of `requested_length_nt` coded by one CDS segment (summed `domain_overlap_fraction_of_domain`); in [0, 1]. Below 1 when the range spans several segments or is `partial` |
 
-A refused query (`map_completeness = unmapped`) keeps what `map` had resolved before refusing it: the ids and `input_id_type` (all reasons but `protein_not_in_index`) and, for `domain_beyond_protein_length` and `no_overlap`, also gene, contig, strand and the annotated-CDS columns - `gtf_protein_length_aa` then shows why a range was beyond the protein (e.g. SHANK3 residues 1801-1806 on a 1,793-aa GTF protein). Coordinates and architecture are `NA`; `mapped_length_nt` and `n_coding_segments` are `0`.
+A refused query (`map_completeness = unmapped`) keeps what `map` had resolved before refusing it: the ids and `input_id_type` (all reasons but `protein_not_in_index` and `invalid_aa_range`) and, for `domain_beyond_protein_length` and `no_overlap`, also gene, contig, strand and the annotated-CDS columns - `gtf_protein_length_aa` then shows why a range was beyond the protein (e.g. SHANK3 residues 1801-1806 on a 1,793-aa GTF protein). Coordinates and architecture are `NA`; `mapped_length_nt` and `n_coding_segments` are `0`.
 
 ### Feature TSVs (`domain_cds_segments.tsv`, `domain_introns.tsv`, `isoform_structure.tsv`)
 
@@ -280,7 +282,7 @@ Written only when at least one query failed.
 | Column | Meaning |
 |---|---|
 | `input_id`, `protein_id`, `aa_start`, `aa_end`, `domain_id` | identity; `protein_id` version stripped as in the summary (`NA` for non-coding transcript queries) |
-| `reason` | one of: `protein_not_in_index`, `no_CDS_for_protein`, `domain_beyond_protein_length`, `no_overlap` |
+| `reason` | one of: `protein_not_in_index`, `no_CDS_for_protein`, `domain_beyond_protein_length`, `no_overlap`, `invalid_aa_range` (then `aa_start` / `aa_end` are `NA`) |
 
 When half or more of the query ids are not in the index, or they come from another annotation, `map` also prints to stderr which kind of ids the BED and the index hold (Ensembl, RefSeq, UniProt, other), with a few examples. If nothing maps because the ids belong to another annotation (UniProt accessions or RefSeq ids against an Ensembl index, for example), the outputs are still written but `map` exits with status 3. UniProt accessions must first be converted to the index's protein ids, e.g. with `parsing/prepare_from_uniprot_features.py`.
 

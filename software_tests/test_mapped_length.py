@@ -38,7 +38,7 @@ def test_mapped_length_by_outcome(binary, tmp_path):
            f'chrM\tt\tCDS\t300\t389\t.\t+\t0\t{a} protein_id "P1";\n')     # 60 aa
     out = run_gtf(binary, tmp_path, gtf,
                   "P1\t1\t10\tFULL\nP1\t25\t35\tTWO_EXONS\nP1\t55\t64\tPAST_END\n"
-                  "P1\t61\t70\tBEYOND\nPX\t1\t10\tNOT_FOUND\nP1\tSTRUCT\n")
+                  "P1\t61\t70\tBEYOND\nPX\t1\t10\tNOT_FOUND\nP1\n")   # protein id only: structure_only
     s = summary_by_id(out)
     want = {"FULL": ("complete", "30", "30"), "TWO_EXONS": ("complete", "33", "33"),
             "PAST_END": ("partial", "30", "18"), "BEYOND": ("unmapped", "30", "0"),

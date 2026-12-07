@@ -169,6 +169,10 @@ DomainMapper::DomainMapper(const GTFParser& parser, OutputKind output_kind)
     domains_.reserve(100000);
 }
 
+// Largest aa coordinate a query may give: 3 x end must fit the 32-bit nt
+// arithmetic (no protein comes near it).
+static constexpr unsigned long long kMaxQueryAa = 0xFFFFFFFFull / 3;
+
 ErrorCode DomainMapper::load_domains(const std::string& bed_filename) {
     std::ifstream file(bed_filename);
     if (!file.is_open()) {
@@ -179,26 +183,60 @@ ErrorCode DomainMapper::load_domains(const std::string& bed_filename) {
     std::string line;
     while (std::getline(file, line)) {
         if (line.empty() || line[0] == '#') continue;
-        std::istringstream iss(line);
+        // Tab-separated rows keep spaces inside a field (a domain_id such as
+        // "zinc finger 1"); rows without a tab are split on whitespace, as
+        // before (fields 5+ are free metadata in both).
         std::vector<std::string> cols;
-        std::string tok;
-        while (iss >> tok) cols.push_back(tok);
-        if (cols.empty()) continue;
+        if (line.find('\t') != std::string::npos) {
+            std::istringstream iss(line);
+            std::string field;
+            while (std::getline(iss, field, '\t')) {
+                const size_t a = field.find_first_not_of(" \r\n\v\f");
+                const size_t b = field.find_last_not_of(" \r\n\v\f");
+                cols.push_back(a == std::string::npos ? std::string() : field.substr(a, b - a + 1));
+            }
+            while (!cols.empty() && cols.back().empty()) cols.pop_back();
+        } else {
+            std::istringstream iss(line);
+            std::string tok;
+            while (iss >> tok) cols.push_back(tok);
+        }
+        if (cols.empty() || cols[0].empty()) continue;
 
         ProteinDomain d;
         d.protein_id = cols[0];
 
-        // Domain coords are optional. Missing -> no-domain mode.
-        if (cols.size() >= 3) {
-            try {
-                d.start = static_cast<uint32_t>(std::stoul(cols[1]));
-                d.end   = static_cast<uint32_t>(std::stoul(cols[2]));
-            } catch (...) { d.start = 0; d.end = 0; }
+        // Domain coords are optional: none, or 0 0 -> no-domain mode. Anything
+        // else must be two whole numbers 1 <= start <= end, small enough for
+        // the nt arithmetic (3 x end fits in 32 bits); otherwise the row is
+        // refused as invalid_aa_range (the batch goes on).
+        auto aa_value = [](const std::string& s, uint32_t& v) {
+            if (s.empty() || s.size() > 10) return false;
+            for (char c : s) if (c < '0' || c > '9') return false;
+            const unsigned long long x = std::stoull(s);
+            if (x > kMaxQueryAa) return false;
+            v = static_cast<uint32_t>(x);
+            return true;
+        };
+        if (cols.size() == 2) {
+            d.invalid_range = true;
+        } else if (cols.size() >= 3) {
+            uint32_t s = 0, e = 0;
+            if (!aa_value(cols[1], s) || !aa_value(cols[2], e)
+                    || (s == 0) != (e == 0) || s > e) {
+                d.invalid_range = true;
+            } else {
+                d.start = s;
+                d.end = e;
+            }
         }
         if (cols.size() >= 4) d.domain_id = cols[3];
 
         if (!d.domain_id.empty()) {
             d.input_id = d.domain_id;
+        } else if (d.invalid_range) {
+            // the row as written, so it can be found in the input
+            d.input_id = d.protein_id + ":" + cols[1] + (cols.size() >= 3 ? "-" + cols[2] : "");
         } else if (d.has_domain()) {
             std::ostringstream oss;
             oss << d.protein_id << ":" << d.start << "-" << d.end;
@@ -215,7 +253,17 @@ ErrorCode DomainMapper::load_domains(const std::string& bed_filename) {
 DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
     DomainResult R;
     R.domain = d;
-    R.no_domain_mode = !d.has_domain();
+    R.no_domain_mode = !d.has_domain() && !d.invalid_range;
+
+    if (d.invalid_range) {
+        // Refused before any lookup: aa_start / aa_end are written NA.
+        R.unmapped.input_id = d.input_id;
+        R.unmapped.protein_id = utils::strip_version(d.protein_id);
+        R.unmapped.domain_id = d.domain_id;
+        R.unmapped.aa_start = R.unmapped.aa_end = 0;
+        R.unmapped.reason = "invalid_aa_range";
+        return R;
+    }
 
     // The BED's "protein_id" field can in fact be an ENSP or an ENST. Try the
     // protein index first; if the id starts with ENST or simply isn't found

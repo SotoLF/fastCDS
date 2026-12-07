@@ -11,8 +11,12 @@ struct ProteinDomain {
     uint32_t start;              // 1-based aa; 0 means "no domain"
     uint32_t end;                // 1-based aa, inclusive
     std::string domain_id;
+    // The BED row's range is not a valid aa range (one coordinate, a single
+    // 0, start > end, not a whole number, negative or too large): refused as
+    // invalid_aa_range; start / end are then 0.
+    bool invalid_range;
 
-    ProteinDomain() : start(0), end(0) {}
+    ProteinDomain() : start(0), end(0), invalid_range(false) {}
     bool has_domain() const { return start != 0 && end != 0; }
 };
 
