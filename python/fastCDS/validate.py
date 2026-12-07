@@ -797,7 +797,7 @@ def _notes(notes: set[str]) -> str:
 def check_proteins(queries: list[Query], genome: Genome, proteins: dict[str, str],
                    id_map: dict[str, str] | None = None, max_positions: int = 20,
                    protein_rows=None, domain_rows=None,
-                   copy_notes: dict[str, str] | None = None,
+                   copy_counts: dict[str, tuple[int, int, int]] | None = None,
                    statuses: dict[str, str] | None = None):
     """Rows of validation_proteins.tsv and validation_domains.tsv, appended to
     the given sinks (lists by default). One protein row per placement: copies
@@ -841,7 +841,8 @@ def check_proteins(queries: list[Query], genome: Genome, proteins: dict[str, str
                            diff_window_end=cmp.window[1] if cmp.window else "NA",
                            diff_positions=_fmt_diffs(cmp.diffs, max_positions),
                            notes=_notes(cmp.notes))
-            row["copies"] = (copy_notes or {}).get(q.transcript_id, "NA")
+            row.update(zip(("n_copies", "n_copies_matching_protein", "n_copies_unchecked"),
+                           _counts(copy_counts, q.transcript_id)))
             if statuses is not None:
                 statuses[q.transcript_id] = seen[key][0]
             protein_rows.append(_row(PROTEIN_HEADER, row))
@@ -1364,6 +1365,10 @@ class TxAlignment:
     # Per mRNA base, (genomic coordinate or -1, genome-side base or '-'): set
     # only to renumber a shifted CDS through an --alignments record.
     t2g: list[tuple[int, str]] | None = None
+    # Every annotated coding base has an mRNA base in the alignment. identical /
+    # utr_only alone do not say so: an alignment that stops inside the CDS
+    # leaves the rest without an event.
+    cds_aligned: bool = False
 
 
 def _outside_exons(T: str, blocks: list[tuple[int, int, int]]) -> int:
@@ -1444,12 +1449,12 @@ def align_transcript(q: Query, genome: Genome, contig: str, T: str,
     else:
         if use_utr and G == T:
             return TxAlignment("identical", mode, [], cds_first, cds_last, cds_first,
-                               source=source)
+                               source=source, cds_aligned=True)
         if not use_utr:
             off = T.find(G)
             if off >= 0:
                 return TxAlignment("identical", mode, [], 0, len(G) - 1, off, source=source,
-                                   outside_nt=-1)
+                                   outside_nt=-1, cds_aligned=True)
 
         gi = tj = 0
         if not use_utr:
@@ -1485,6 +1490,8 @@ def align_transcript(q: Query, genome: Genome, contig: str, T: str,
                       if g2t[g] >= 0), cds_first)
     tx = TxAlignment("aligned", mode, events, cds_first, cds_last, cds_t, source=source)
     tx.blocks = blocks
+    g_index = {p: i for i, p in enumerate(gpos)}
+    tx.cds_aligned = all(p in g_index and g2t[g_index[p]] >= 0 for p in _coding_positions(q))
     tx.outside_nt = _outside_exons(T, blocks) if use_utr else -1
     tx.differences = _located_differences(q, G, gpos, T, events, cds_first, cds_last, cds_t)
     if not any(cds_first <= e.g <= cds_last for e in events):
@@ -1880,8 +1887,9 @@ def check_transcripts(queries: list[Query], genome: Genome, transcripts: dict[st
                       max_positions: int, tx_rows=None, dom_rows=None, bed=None,
                       diff_rows=None, alignments: dict[str, list[Alignment]] | None = None,
                       scoring=None, sources: Counter | None = None,
-                      copy_notes: dict[str, str] | None = None,
-                      statuses: dict[str, str] | None = None):
+                      copy_counts: dict[str, tuple[int, int, int]] | None = None,
+                      statuses: dict[str, str] | None = None,
+                      cds_aligned: dict[str, bool] | None = None):
     """Rows of validation_transcripts.tsv, adjusted_domains.tsv and the BED12,
     appended to the given sinks (lists by default). With `alignments`, each
     transcript's record on the run's contig replaces validate's alignment."""
@@ -1927,9 +1935,12 @@ def check_transcripts(queries: list[Query], genome: Genome, transcripts: dict[st
                 diff_rows.append(d)
             tx.differences = []
             row = _transcript_row(q, tid, tx, T, genome, contig, proteins, protein_map)
-            row["copies"] = (copy_notes or {}).get(q.transcript_id, "NA")
+            row.update(zip(("n_copies", "n_copies_matching_cds", "n_copies_unchecked"),
+                           _counts(copy_counts, q.transcript_id)))
             if statuses is not None:
                 statuses[q.transcript_id] = row["genome_vs_mrna"]
+            if cds_aligned is not None:
+                cds_aligned[q.transcript_id] = tx.cds_aligned
             tx_rows.append(_row(TRANSCRIPT_HEADER, row))
         tx = done[q.transcript_id]
 
@@ -2090,7 +2101,8 @@ def check_share(label: str, bad: int, total: int, hint: str) -> None:
 PROTEIN_HEADER = [
     "protein_id", "transcript_id", "gene_name", "chrom", "strand", "fasta_protein_id",
     "genome_vs_protein", "protein_length_aa", "translated_length_aa", "n_residue_diffs",
-    "diff_window_start", "diff_window_end", "diff_positions", "notes", "copies",
+    "diff_window_start", "diff_window_end", "diff_positions", "notes",
+    "n_copies", "n_copies_matching_protein", "n_copies_unchecked",
 ]
 DOMAIN_HEADER = [
     "input_id", "protein_id", "transcript_id", "aa_start", "aa_end", "map_vs_protein",
@@ -2101,7 +2113,7 @@ TRANSCRIPT_HEADER = [
     "genome_vs_mrna", "mrna_vs_protein", "alignment_source", "aligned_on",
     "cds_substituted_nt", "cds_indels", "cds_transcript_only_nt", "cds_genome_only_nt",
     "utr_events", "cds_ambiguous_repeat", "first_coordinate_shift_aa",
-    "mrna_outside_exons_nt", "copies",
+    "mrna_outside_exons_nt", "n_copies", "n_copies_matching_cds", "n_copies_unchecked",
 ]
 DIFFERENCE_HEADER = [
     "transcript_id", "gene_name", "chrom", "strand", "region", "kind", "genomic_start",
@@ -2138,7 +2150,8 @@ class CopyChecks:
     copies: dict[str, list[tuple[str, str, str]]]   # find_copies
     where: dict[str, tuple[str, str]] = field(default_factory=dict)  # copy: (contig, strand)
     protein: dict[str, str] = field(default_factory=dict)           # copy: --proteins status
-    transcript: dict[str, list] = field(default_factory=dict)       # copy: transcript row
+    transcript: dict[str, dict] = field(default_factory=dict)       # copy: transcript row
+    cds_aligned: dict[str, bool] = field(default_factory=dict)      # copy: whole CDS aligned
     domains: list[list] = field(default_factory=list)               # adjusted_domains rows
 
 
@@ -2190,7 +2203,7 @@ def check_copies(queries: list[Query], found: dict[str, list[tuple[str, str, str
                         cmap.setdefault(c, tx_map[t])
         rows, res.domains, _ = check_transcripts(
             cq, genome, transcripts, True, cmap, proteins, protein_map, max_positions,
-            alignments=alignments, scoring=scoring)
+            alignments=alignments, scoring=scoring, cds_aligned=res.cds_aligned)
         res.transcript = {r["transcript_id"]: r
                           for r in (_named(TRANSCRIPT_HEADER, x) for x in rows)}
     return res
@@ -2206,20 +2219,44 @@ def _copy_status(row: dict) -> str:
     return status
 
 
-def copy_notes(res: CopyChecks, kind: str) -> dict[str, str]:
-    """{run transcript: "contig:status,..."} for the `copies` column."""
+# Copy statuses that say nothing about the copy's sequence: it could not be
+# mapped, aligned or read.
+UNCHECKED_COPY = {
+    "protein": {"not_mapped", "no_reference", "contig_not_in_genome", "unreadable_cds"},
+    "transcript": {"not_mapped", "unalignable", "no_transcript", "contig_not_in_genome"},
+}
+
+
+def copy_counts(res: CopyChecks, kind: str) -> dict[str, tuple[int, int, int]]:
+    """{run transcript: (n_copies, matching, unchecked)}. The copies are the
+    transcript's other placements (never the queried one). matching: protein,
+    the copy's annotated CDS translates to the protein (ok); transcript, the
+    copy's CDS is the mRNA's: identical or utr_only with every coding base
+    aligned (a `partial` copy does not count). unchecked: the statuses of
+    UNCHECKED_COPY. Run transcripts without copies are absent (0, 0, 0)."""
     out = {}
     for t, cs in res.copies.items():
-        parts = []
-        for c, contig, _ in cs:
+        match = unchecked = 0
+        for c, _, _ in cs:
             if kind == "protein":
                 status = res.protein.get(c, "not_mapped")
+                ok = status == "ok"
             else:
                 row = res.transcript.get(c)
                 status = _copy_status(row) if row else "not_mapped"
-            parts.append(f"{res.where.get(c, (contig,))[0]}:{status}")
-        out[t] = ",".join(parts)
+                ok = status in ("identical", "utr_only") and res.cds_aligned.get(c, False)
+            match += ok
+            unchecked += status in UNCHECKED_COPY[kind]
+        out[t] = (len(cs), match, unchecked)
     return out
+
+
+def _counts(counts: dict[str, tuple[int, int, int]] | None, transcript: str) -> tuple:
+    """The three copy columns of a run transcript: NA when copies were not
+    checked, (0, 0, 0) when it has none."""
+    if counts is None:
+        return ("NA", "NA", "NA")
+    return counts.get(transcript, (0, 0, 0))
 
 
 def copy_rows(res: CopyChecks, queries: list[Query], tx_status: dict[str, str],
@@ -2388,10 +2425,18 @@ def main(argv: list[str] | None = None) -> int:
                "internal:<reason> when --alignments had no usable record "
                "(not_in_file, other_contig, no_overlap, sequence_differs, "
                "length_differs, exon_mismatch, low_coverage, not_colinear). "
-               "copies: contig:status of each copy of the transcript on another "
-               "contig; partial when the copy's exons cover only part of the mRNA "
-               "(mrna_outside_exons_nt > 0, poly(A) excluded), not_mapped when `map` "
-               "could not place the query on it (e.g. no CDS annotated on the copy).")
+               "n_copies (validation_proteins, validation_transcripts): the other "
+               "placements of the transcript (patch, alt locus, PAR), never the "
+               "queried one; 0 when it has none, NA when copies were not checked "
+               "(--no-copies, annotation unknown). n_copies_matching_protein: copies "
+               "whose annotated CDS translates to the protein (ok). "
+               "n_copies_matching_cds: copies whose CDS is the mRNA's (identical or "
+               "utr_only, every coding base aligned; a copy whose exons cover only "
+               "part of the mRNA is partial and does not count). n_copies_unchecked: "
+               "copies that could not be mapped, aligned or read (not_mapped, "
+               "unalignable, no_transcript, no_reference, contig_not_in_genome, "
+               "unreadable_cds). Each copy, with these statuses, is in "
+               "transcript_copies.tsv.")
     p.add_argument("--results", required=True,
                    help="Output directory of `fastCDS map` (any --output).")
     p.add_argument("--genome", required=True,
@@ -2530,7 +2575,7 @@ def main(argv: list[str] | None = None) -> int:
         drow = TableSink(os.path.join(out_dir, "validation_domains.tsv"), DOMAIN_HEADER,
                          "map_vs_protein")
         check_proteins(queries, genome, proteins, protein_map, args.max_positions,
-                       prow, drow, copy_notes(copies, "protein") if copies else None,
+                       prow, drow, copy_counts(copies, "protein") if copies is not None else None,
                        prot_status)
         prow.close()
         drow.close()
@@ -2553,7 +2598,7 @@ def main(argv: list[str] | None = None) -> int:
         check_transcripts(queries, genome, transcripts, has_utr, tx_map, proteins,
                           protein_map, args.max_positions, trows, arows, bed, diffs,
                           alignments, scoring, sources,
-                          copy_notes(copies, "transcript") if copies else None, tx_status)
+                          copy_counts(copies, "transcript") if copies is not None else None, tx_status)
         for sink in (trows, arows, bed, diffs):
             sink.close()
         print(f"[validate] transcripts: {trows.tally()}", file=sys.stderr)

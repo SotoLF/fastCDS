@@ -664,11 +664,12 @@ def test_copies_on_other_contigs_are_checked(binary, tmp_path):
     fv.main(["--results", str(out), "--genome", str(fa), "--transcripts", str(rna),
              "--proteins", str(pep)])
     tx = read_tsv(out / "validation_transcripts.tsv")
-    assert [(t["transcript_id"], t["chrom"], t["genome_vs_mrna"], t["copies"]) for t in tx] == [
-        ("NM_000010", "chrA", "cds_substitution", "chrP:identical")]
+    assert [(t["transcript_id"], t["chrom"], t["genome_vs_mrna"], t["n_copies"],
+             t["n_copies_matching_cds"], t["n_copies_unchecked"]) for t in tx] == [
+        ("NM_000010", "chrA", "cds_substitution", "1", "1", "0")]
     prot = read_tsv(out / "validation_proteins.tsv")
-    assert [(p["chrom"], p["genome_vs_protein"], p["copies"]) for p in prot] == [
-        ("chrA", "substitution", "chrP:ok")]
+    assert [(p["chrom"], p["genome_vs_protein"], p["n_copies"], p["n_copies_matching_protein"],
+             p["n_copies_unchecked"]) for p in prot] == [("chrA", "substitution", "1", "1", "0")]
     copies = read_tsv(out / "transcript_copies.tsv")
     assert len(copies) == 1
     c = copies[0]
@@ -694,6 +695,11 @@ def test_copy_on_a_contig_missing_from_the_genome(binary, tmp_path, capsys):
     c = read_tsv(tmp_path / "v" / "transcript_copies.tsv")[0]
     assert (c["copy_genome_vs_mrna"], c["copy_genome_vs_protein"]) == (
         "contig_not_in_genome", "contig_not_in_genome")
+    tx = read_tsv(tmp_path / "v" / "validation_transcripts.tsv")[0]
+    pr = read_tsv(tmp_path / "v" / "validation_proteins.tsv")[0]
+    assert (tx["n_copies"], tx["n_copies_matching_cds"], tx["n_copies_unchecked"]) == ("1", "0", "1")       # listed, not evaluable
+    assert (pr["n_copies"], pr["n_copies_matching_protein"], pr["n_copies_unchecked"]) == (
+        "1", "0", "1")
     assert "on contigs missing from the genome FASTA" in capsys.readouterr().err
 
 
@@ -702,7 +708,8 @@ def test_no_copies_flag_and_annotation_listing(binary, tmp_path):
     fv.main(["--results", str(out), "--genome", str(fa), "--transcripts", str(rna),
              "--no-copies", "--out-dir", str(tmp_path / "v")])
     assert not (tmp_path / "v" / "transcript_copies.tsv").exists()
-    assert read_tsv(tmp_path / "v" / "validation_transcripts.tsv")[0]["copies"] == "NA"
+    tx = read_tsv(tmp_path / "v" / "validation_transcripts.tsv")[0]
+    assert (tx["n_copies"], tx["n_copies_matching_cds"], tx["n_copies_unchecked"]) == ("NA", "NA", "NA")    # not checked
     # The index and the GTF list the same placements.
     expected = {"NM_000010": ("chrA", "NM_000010.1"), "NM_000010_1": ("chrP", "NM_000010.1_1")}
     assert fv.annotation_transcripts(str(gtf)) == expected
@@ -737,7 +744,7 @@ def test_copy_cut_by_the_end_of_its_contig_is_partial(binary, tmp_path):
     assert (tx["genome_vs_mrna"], tx["mrna_outside_exons_nt"]) == ("identical", "0")   # poly(A) only
     c = read_tsv(out / "transcript_copies.tsv")[0]
     assert (c["copy_genome_vs_mrna"], c["copy_mrna_outside_exons_nt"]) == ("partial", "15")
-    assert tx["copies"] == "chrP:partial"
+    assert (tx["n_copies"], tx["n_copies_matching_cds"], tx["n_copies_unchecked"]) == ("1", "0", "0")       # partial: neither matching nor unchecked
 
 
 def test_correction_the_protein_does_not_confirm_is_unverified(binary, tmp_path):
@@ -823,3 +830,19 @@ def test_validate_table_layout(binary, tmp_path):
     a = {r["input_id"]: r for r in read_tsv(out / "adjusted_domains.tsv")}["D"]
     assert (a["corrected_genomic_start"], a["corrected_genomic_end"], a["corrected_blocks"]) == (
         "27", "38", "27-38")
+
+
+def test_copy_counts_zero_and_cds_coverage():
+    """copy_counts: a run transcript without copies gives (0, 0, 0); an
+    identical / utr_only copy counts as matching the CDS only when every coding
+    base is aligned."""
+    res = fv.CopyChecks({"T1": [("T1_1", "chrP", "+"), ("T1_2", "chrQ", "+"),
+                                ("T1_3", "chrR", "+")]})
+    row = lambda st: {"genome_vs_mrna": st, "mrna_outside_exons_nt": 0}
+    res.transcript = {"T1_1": row("identical"), "T1_2": row("utr_only"), "T1_3": row("unalignable")}
+    res.cds_aligned = {"T1_1": True, "T1_2": False, "T1_3": False}
+    res.protein = {"T1_1": "ok", "T1_2": "ok"}
+    tx = fv.copy_counts(res, "transcript")
+    assert tx == {"T1": (3, 1, 1)}                 # T1_2: CDS not fully aligned
+    assert fv.copy_counts(res, "protein") == {"T1": (3, 2, 1)}   # T1_3: not_mapped
+    assert fv._counts(tx, "T2") == (0, 0, 0) and fv._counts(None, "T1") == ("NA", "NA", "NA")
