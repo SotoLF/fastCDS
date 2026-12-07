@@ -681,12 +681,12 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
     // Computed here (not in the summary block above) because they need the
     // fully classified `rows2`. Zero/false for no-domain or unmapped queries.
     if (d.has_domain()) {
-        std::unordered_map<uint32_t, double> fraction_by_exon;   // source_cds_index → Σ fraction_of_domain
+        std::unordered_map<uint32_t, double> fraction_by_segment;   // source_cds_index (CDS line) → Σ fraction_of_domain
         uint32_t n_introns_spanned = 0;
         uint32_t intron_burden_nt = 0;
         for (const auto& r : rows2) {
             if (r.overlap == DomainOverlapKind::CODING_OVERLAP) {
-                fraction_by_exon[r.source_cds_index] += r.domain_overlap_fraction_of_domain;
+                fraction_by_segment[r.source_cds_index] += r.domain_overlap_fraction_of_domain;
             } else if (r.overlap == DomainOverlapKind::INSIDE_DOMAIN_GENOMIC_SPAN
                        && r.feature_type == PlotFeatureType::INTRON) {
                 ++n_introns_spanned;
@@ -694,13 +694,13 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
             }
         }
         double max_fraction = 0.0;
-        for (const auto& kv : fraction_by_exon) {
+        for (const auto& kv : fraction_by_segment) {
             if (kv.second > max_fraction) max_fraction = kv.second;
         }
-        R.summary.n_coding_exons_touched = static_cast<uint32_t>(fraction_by_exon.size());
+        R.summary.n_coding_exons_touched = static_cast<uint32_t>(fraction_by_segment.size());
         R.summary.n_introns_spanned = n_introns_spanned;
-        R.summary.is_single_exon_domain = (fraction_by_exon.size() == 1);
-        R.summary.fraction_domain_in_largest_exon = max_fraction;
+        R.summary.is_single_cds_segment = (fraction_by_segment.size() == 1);
+        R.summary.fraction_domain_in_largest_cds_segment = max_fraction;
         R.summary.intron_burden_nt = intron_burden_nt;
     }
 

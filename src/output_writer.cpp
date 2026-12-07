@@ -115,7 +115,7 @@ const char* kSummaryHeader =
 "mapped_genomic_start\tmapped_genomic_end\tn_coding_segments\t"
 "gtf_protein_length_aa\tcds_start_phase\tcds_incomplete\tcds_length_mismatch\tcds_nt_remainder\t"
 "is_mane_select\tis_ensembl_canonical\tn_transcript_gaps\t"
-"is_single_exon_domain\tn_introns_spanned\tspanned_intron_nt\tfraction_domain_in_largest_exon\n";
+"is_single_cds_segment\tn_introns_spanned\tspanned_intron_nt\tfraction_domain_in_largest_cds_segment\n";
 
 // Header + columns shared by isoform_structure.tsv, domain_cds_segments.tsv, domain_introns.tsv.
 const char* kFeatureTsvHeader =
@@ -216,10 +216,10 @@ void append_summary_row(std::ostream& f, const DomainResult& r) {
     if (s.no_domain_mode) {
         f << "\tNA\tNA\tNA\tNA";
     } else {
-        f << "\t" << (s.is_single_exon_domain ? "true" : "false")
+        f << "\t" << (s.is_single_cds_segment ? "true" : "false")
           << "\t" << s.n_introns_spanned
           << "\t" << s.intron_burden_nt
-          << "\t"; w_double(f, s.fraction_domain_in_largest_exon);
+          << "\t"; w_double(f, s.fraction_domain_in_largest_cds_segment);
     }
     f << "\n";
 }

@@ -214,10 +214,10 @@ One row per input query (refused ones included), written for every `--output` mo
 | `is_mane_select` | `true` / `false` / `NA` | MANE Select transcript (GENCODE `tag "MANE_Select"`, RefSeq `tag "MANE Select"`)? `NA` if the annotation uses no MANE Select tag at all |
 | `is_ensembl_canonical` | `true` / `false` / `NA` | Ensembl_canonical transcript (`tag "Ensembl_canonical"`)? `NA` if the annotation uses no Ensembl_canonical tag at all (RefSeq never does) |
 | `n_transcript_gaps` | int | Spaces between exons of the transcript shorter than `--short-intron-nt` (the `gap` rows): a property of the transcript, not of the domain |
-| `is_single_exon_domain` | bool / NA | One CDS piece codes the range (a gap of the annotation splits a piece in two) |
+| `is_single_cds_segment` | bool / NA | One CDS segment (one CDS line of the GTF) codes the range, i.e. `n_coding_segments = 1`. A segment is not always an exon: the GTF splits an exon around a transcript/genome indel (see [Short gaps between exons](#short-gaps-between-exons-gap)) |
 | `n_introns_spanned` | int / NA | Introns (not gaps) inside the genomic envelope of the projected nt |
 | `spanned_intron_nt` | int / NA | Summed length of the introns counted in `n_introns_spanned` |
-| `fraction_domain_in_largest_exon` | float / NA | Largest share of the requested nt in one CDS piece (summed `domain_overlap_fraction_of_domain`); in [0, 1] |
+| `fraction_domain_in_largest_cds_segment` | float / NA | Largest share of `requested_length_nt` coded by one CDS segment (summed `domain_overlap_fraction_of_domain`); in [0, 1]. Below 1 when the range spans several segments or is `partial` |
 
 A refused query (`map_completeness = unmapped`) keeps what `map` had resolved before refusing it: the ids and `input_id_type` (all reasons but `protein_not_in_index`) and, for `domain_beyond_protein_length` and `no_overlap`, also gene, contig, strand and the annotated-CDS columns - `gtf_protein_length_aa` then shows why a range was beyond the protein (e.g. SHANK3 residues 1801-1806 on a 1,793-aa GTF protein). Coordinates and architecture are `NA`; `mapped_length_nt` and `n_coding_segments` are `0`.
 
@@ -313,13 +313,13 @@ The tags are stored from index format v4 on. An older (v3) index still loads: th
 
 ### Short gaps between exons (`gap`)
 
-NCBI RefSeq models follow the mRNA. Where the mRNA lacks a few bases of the reference genome, the GTF splits the exon around them, and the space left between the two pieces is not an intron. fastCDS writes any space between exons shorter than `--short-intron-nt` (default 30 nt; spliceosomal introns are rarely shorter) as a `gap` row instead of an `intron` row:
+NCBI RefSeq models follow the mRNA. Where the mRNA lacks a few bases of the reference genome, the GTF splits the exon around them, and the space left between the two pieces is not an intron. GENCODE does the same where the reference genome has an error, and also for programmed ribosomal frameshifts (e.g. OAZ1-3, 1 nt). In both annotations the two pieces are separate `exon` (and `CDS`) lines with their own `exon_number`, so the GTF alone does not tell such a space from an intron. fastCDS writes any space between exons shorter than `--short-intron-nt` (default 30 nt) as a `gap` row instead of an `intron` row:
 
 - `feature_type = gap`, `feature_id = gap_1`, `gap_2`, ..., `plot_group = gap`.
-- Gap rows appear in `isoform_structure.tsv` only. They are left out of `domain_introns.tsv` / `domain_introns.bed` and of `n_introns_spanned` / `intron_burden_nt`; the summary counts them in `n_short_introns`.
+- Gap rows appear in `isoform_structure.tsv` only. They are left out of `domain_introns.tsv` / `domain_introns.bed` and of `n_introns_spanned` / `spanned_intron_nt`; the summary counts them in `n_transcript_gaps`.
 - Plots draw them like introns.
 
-A few real introns are also this short. Lower the threshold to keep them as introns, or pass `--short-intron-nt 0` to report every space between exons as an intron. To see what the mRNA has at a gap, run `fastCDS validate --transcripts` (below).
+**The threshold is a heuristic, not a calibrated boundary.** In RefSeq GRCh38 (primary chromosomes), NCBI's own alignments (`knownrefseq_alns`) show that most coding-region spaces under 30 nt are indels (`D` or next to an `I` in the CIGAR) and that the aligned spaces of 30-59 nt are introns (`N`). But a few real introns are shorter: XBP1 has a 26-nt unconventional intron, written as a `gap`. Lower the threshold to keep such introns, or pass `--short-intron-nt 0` to report every space between exons as an intron. Only the CDS segment columns (`n_coding_segments`, `is_single_cds_segment`, `fraction_domain_in_largest_cds_segment`) are independent of it: a segment is one CDS line of the GTF, so a range across an indel spans two segments whatever the threshold. To see what the mRNA has at a gap, run `fastCDS validate --transcripts` (below).
 
 ### Codons split across exons
 

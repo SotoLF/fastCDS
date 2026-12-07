@@ -190,7 +190,7 @@ Inputs from different sources are checked before anything runs. If none of the r
 
 `fastCDS map` also explains queries it cannot resolve: when most query ids are missing from the index it reports what kind of ids the BED and the index contain (Ensembl, RefSeq, UniProt), and it exits with status 3 when nothing maps because the ids come from another annotation.
 
-The summary also reports `cds_start_phase`, `cds_incomplete` (from `cds_start_NF`/`cds_end_NF` tags) and `n_transcript_gaps`. The last one counts spaces between exons of the transcript shorter than `--short-intron-nt` (default 30). In RefSeq these are genome bases missing from the mRNA (alignment gaps), so the structure tables report them as `feature_type` `gap`, not `intron`, and leave them out of `domain_introns.tsv` and the intron counts.
+The summary also reports `cds_start_phase`, `cds_incomplete` (from `cds_start_NF`/`cds_end_NF` tags) and `n_transcript_gaps`. The last one counts spaces between exons of the transcript shorter than `--short-intron-nt` (default 30). Most of these are transcript/genome indels (in RefSeq, genome bases missing from the mRNA), so the structure tables report them as `feature_type` `gap`, not `intron`, and leave them out of `domain_introns.tsv` and the intron counts. The 30-nt default is a heuristic: the GTF does not say which spaces are indels, and a few real introns are shorter (see the wiki, *Short gaps between exons*). `is_single_cds_segment` and `fraction_domain_in_largest_cds_segment` count CDS segments (CDS lines of the GTF) and do not depend on the threshold.
 
 ## Validation + benchmarks
 

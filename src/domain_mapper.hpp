@@ -121,8 +121,12 @@ struct MappingSummaryRow {
     // so users don't have to re-aggregate from the segment TSVs every time.
     uint32_t n_coding_exons_touched = 0;        // distinct GTF CDS exons that overlap the domain
     uint32_t n_introns_spanned      = 0;        // introns between two coding_overlap CDS rows
-    bool     is_single_exon_domain  = false;    // n_coding_exons_touched == 1
-    double   fraction_domain_in_largest_exon = 0.0;  // [0,1]; sums of overlap_fraction_of_domain
+    // A CDS segment is one CDS line of the GTF. It is not always an exon:
+    // RefSeq and GENCODE split an exon in two around a transcript/genome
+    // indel (or a programmed frameshift), with a new exon_number.
+    bool     is_single_cds_segment  = false;    // n_coding_exons_touched == 1
+    double   fraction_domain_in_largest_cds_segment = 0.0;  // [0,1]; largest per-segment sum of
+                                                    // overlap_fraction_of_domain (over requested nt)
     uint32_t intron_burden_nt       = 0;        // sum of lengths of the introns spanned
 
     // New in v2.2: transcript-level flags & CDS-mismatch.
@@ -173,9 +177,15 @@ class DomainMapper {
 public:
     DomainMapper(const GTFParser& parser, OutputKind output_kind);
 
-    // Introns shorter than this are counted in n_short_introns. Real
-    // spliceosomal introns are rarely below ~30 nt; shorter gaps usually come
-    // from transcript-to-genome alignment indels (RefSeq).
+    // Spaces between exons shorter than this are written as gap rows and
+    // counted in n_transcript_gaps, not as introns. The default (30) is a
+    // heuristic, not a calibrated boundary: the GTF does not tell an indel
+    // from an intron (both are a new exon line with its own exon_number, in
+    // RefSeq and GENCODE). Most shorter spaces are transcript/genome indels,
+    // but a few are real introns (XBP1's 26-nt unconventional intron) and
+    // GENCODE also models programmed frameshifts (OAZ1-3) this way. Only an
+    // alignment (BAM N vs D/I) tells them apart. The CDS segment metrics do not
+    // depend on this threshold.
     void set_short_intron_nt(uint32_t nt) { short_intron_nt_ = nt; }
 
     ErrorCode load_domains(const std::string& bed_filename);
