@@ -1379,6 +1379,11 @@ class TxAlignment:
     # utr_only alone do not say so: an alignment that stops inside the CDS
     # leaves the rest without an event.
     cds_aligned: bool = False
+    # Annotated coding bases with no mRNA base and no event that explains it
+    # (not a genome-only base): the alignment stops before them (a BAM record
+    # ending inside the CDS, validate's own alignment failing to re-anchor).
+    # They are left unplaced in cds_bases. None: not assessed (no alignment).
+    cds_unaligned_nt: int | None = None
     # Genomic coordinate of each base of the spliced annotated sequence the
     # alignment refers to (kept for map_displacement).
     gpos: list[int] = field(default_factory=list)
@@ -1464,12 +1469,14 @@ def align_transcript(q: Query, genome: Genome, contig: str, T: str,
     else:
         if use_utr and G == T:
             return TxAlignment("identical", mode, [], cds_first, cds_last, cds_first,
-                               source=source, cds_aligned=True, gpos=gpos)
+                               source=source, cds_aligned=True, gpos=gpos,
+                               cds_unaligned_nt=0)
         if not use_utr:
             off = T.find(G)
             if off >= 0:
                 return TxAlignment("identical", mode, [], 0, len(G) - 1, off, source=source,
-                                   outside_nt=-1, cds_aligned=True, gpos=gpos)
+                                   outside_nt=-1, cds_aligned=True, gpos=gpos,
+                                   cds_unaligned_nt=0)
 
         gi = tj = 0
         if not use_utr:
@@ -1507,19 +1514,28 @@ def align_transcript(q: Query, genome: Genome, contig: str, T: str,
                      gpos=gpos)
     tx.blocks = blocks
     g_index = {p: i for i, p in enumerate(gpos)}
-    tx.cds_aligned = all(p in g_index and g2t[g_index[p]] >= 0 for p in _coding_positions(q))
+    coding = _coding_positions(q)
+    tx.cds_aligned = all(p in g_index and g2t[g_index[p]] >= 0 for p in coding)
+    dropped = {e.g + k for e in events if e.kind == "del" for k in range(e.n)}
+    # Coding bases without an mRNA base that no genome-only event explains:
+    # nothing says where the mRNA has them, so they get no coordinate.
+    unplaced = {g for g in (g_index.get(p) for p in coding)
+                if g is not None and g2t[g] < 0 and g not in dropped}
+    tx.cds_unaligned_nt = sum(1 for p in coding if g_index.get(p) in unplaced)
     tx.outside_nt = _outside_exons(T, blocks) if use_utr else -1
     tx.differences = _located_differences(q, G, gpos, T, events, cds_first, cds_last, cds_t)
-    if not any(cds_first <= e.g <= cds_last for e in events):
+    if not unplaced and not any(cds_first <= e.g <= cds_last for e in events):
         return tx                       # coding bases untouched
 
     # Walk the annotated CDS and apply the genome/mRNA differences: bases the
     # mRNA has and the genome lacks are inserted (no genomic coordinate) and
     # genome-only bases are dropped. A base the annotation itself skips
-    # (programmed frameshift) is in both sequences, so it stays skipped.
-    g_of = {p: i for i, p in enumerate(gpos)}
+    # (programmed frameshift) is in both sequences, so it stays skipped. A
+    # coding base the alignment leaves without an mRNA base and no event
+    # explains is unplaced (-1, -1), as a base an --alignments record does not
+    # place: its residue is counted as without coordinate.
+    g_of = g_index
     insert_at = {e.g: e for e in events if e.kind == "ins"}
-    dropped = {e.g + k for e in events if e.kind == "del" for k in range(e.n)}
     gap_pos = {p for s, e, kind in _pieces(q, use_utr) if kind == "gap"
                for p in range(s, e + 1)}
     bases: list[tuple[int, int, str]] = []
@@ -1549,11 +1565,15 @@ def align_transcript(q: Query, genome: Genome, contig: str, T: str,
                 prev_g = gg
                 if gg not in dropped:
                     moved()
-                    bases.append((gpos[gg], g2t[gg], G[gg]))
+                    bases.append((gpos[gg], g2t[gg], G[gg]) if g2t[gg] >= 0 else (-1, -1, "-"))
         mrna_only_before(g)
         prev_g = g
         if g in dropped:
             moved()
+            continue
+        if g in unplaced:
+            moved()
+            bases.append((-1, -1, "-"))
             continue
         bases.append((p, g2t[g], G[g]))
     tx.cds_bases = bases
@@ -2154,18 +2174,24 @@ def _transcript_row(q: Query, tid: str, tx: TxAlignment, T: str,
                 "aligned_on": tx.mode if tx.status == "unalignable" else "NA",
                 **{k: "NA" for k in ("cds_substituted_nt", "cds_indels",
                                      "cds_transcript_only_nt", "cds_genome_only_nt",
+                                     "cds_unaligned_nt",
                                      "utr_events", "cds_ambiguous_repeat",
                                      "first_coordinate_shift_aa", "mrna_outside_exons_nt")}}
     in_cds = [e for e in tx.events if tx.cds_first <= e.g <= tx.cds_last]
     in_utr = [e for e in tx.events if not tx.cds_first <= e.g <= tx.cds_last]
     cds_subs = sum(e.n for e in in_cds if e.kind == "sub")
     cds_indels = [e for e in in_cds if e.kind != "sub"]
-    if not tx.events:
-        status = "identical"
-    elif cds_indels:
+    if cds_indels:
         status = "cds_indel"
     elif cds_subs:
         status = "cds_substitution"
+    elif tx.cds_unaligned_nt:
+        # No difference in the CDS, but the alignment does not reach all of
+        # it: identical / utr_only would claim a whole CDS the alignment does
+        # not show.
+        status = "cds_unaligned"
+    elif not tx.events:
+        status = "identical"
     else:
         status = "utr_only"
     lead = _lead(q.cds_start_phase)
@@ -2175,7 +2201,13 @@ def _transcript_row(q: Query, tid: str, tx: TxAlignment, T: str,
     if proteins is not None:
         ref = proteins.get((protein_map or {}).get(q.protein_id, q.protein_id))
         if ref is not None:
-            if tx.cds_bases is not None:
+            if tx.cds_unaligned_nt and tx.cds_t >= 0:
+                # Part of the CDS is not aligned: its mRNA bases exist but have
+                # no place in cds_bases (they would read N, translate to X and
+                # be ignored by compare()). Translate the mRNA itself, from
+                # the start of its annotated CDS.
+                coding = T[tx.cds_t:tx.cds_t + 3 * len(ref) - lead]
+            elif tx.cds_bases is not None:
                 coding = "".join(T[t] if t >= 0 else "N" for _, t, _ in tx.cds_bases)
             else:
                 # No coding differences: the annotated CDS read from the genome
@@ -2188,6 +2220,7 @@ def _transcript_row(q: Query, tid: str, tx: TxAlignment, T: str,
             "cds_substituted_nt": cds_subs, "cds_indels": len(cds_indels),
             "cds_transcript_only_nt": sum(e.n for e in cds_indels if e.kind == "ins"),
             "cds_genome_only_nt": sum(e.n for e in cds_indels if e.kind == "del"),
+            "cds_unaligned_nt": "NA" if tx.cds_unaligned_nt is None else tx.cds_unaligned_nt,
             "utr_events": len(in_utr),
             "cds_ambiguous_repeat": str(any(e.ambiguous for e in in_cds)).lower(),
             "first_coordinate_shift_aa": first_shift,
@@ -2256,7 +2289,7 @@ TRANSCRIPT_HEADER = [
     "transcript_id", "protein_id", "gene_name", "chrom", "strand", "fasta_transcript_id",
     "genome_vs_mrna", "mrna_vs_protein", "alignment_source", "aligned_on",
     "cds_substituted_nt", "cds_indels", "cds_transcript_only_nt", "cds_genome_only_nt",
-    "utr_events", "cds_ambiguous_repeat", "first_coordinate_shift_aa",
+    "cds_unaligned_nt", "utr_events", "cds_ambiguous_repeat", "first_coordinate_shift_aa",
     "mrna_outside_exons_nt", "n_copies", "n_copies_matching_cds", "n_copies_unchecked",
 ]
 DIFFERENCE_HEADER = [
@@ -2508,9 +2541,16 @@ def main(argv: list[str] | None = None) -> int:
                "beyond_reference, no_reference, contig_not_in_genome, unreadable_cds. "
                "validation_domains joins validation_proteins on (protein_id, "
                "transcript_id): one protein can sit on several transcripts or copies. "
-               "genome_vs_mrna (validation_transcripts): identical, utr_only, "
+               "genome_vs_mrna (validation_transcripts): identical, utr_only (both: the "
+               "whole CDS is aligned), cds_unaligned (no difference in the CDS, but the "
+               "alignment leaves coding bases unplaced: its end stops inside the CDS), "
                "cds_substitution, cds_indel, unalignable, no_transcript, "
-               "contig_not_in_genome; mrna_vs_protein: the mRNA's translation against "
+               "contig_not_in_genome; cds_unaligned_nt: annotated coding bases the "
+               "alignment leaves without an mRNA base that no genome-only event "
+               "explains (0: the whole CDS is aligned or explained; NA: the transcript "
+               "could not be aligned or checked); "
+               "mrna_vs_protein: the mRNA's translation (from the "
+               "start of its CDS when part of the CDS is not aligned) against "
                "the protein. first_coordinate_shift_aa: the first residue whose genomic "
                "coordinate differs from map's (NA when none moves, also when the GTF "
                "already models the indels; in a repeat it can be one residue before "
@@ -2587,8 +2627,11 @@ def main(argv: list[str] | None = None) -> int:
                "validate_incomplete_reason, when not complete: gtf_incomplete (residues the "
                "annotated CDS does not number, or numbers differently and is not "
                "renumbered), bam_unaligned "
-               "(bases the --alignments record leaves unplaced), internal_unaligned "
-               "(bases validate's own alignment leaves unplaced), no_transcript (the "
+               "(bases the --alignments record leaves unplaced, including coding bases "
+               "past the end of the record), internal_unaligned (bases validate's own "
+               "alignment leaves unplaced, including coding bases after the point where "
+               "it cannot re-anchor; no event explains them, so they get no coordinate "
+               "and their residues are in unresolved_aa_positions), no_transcript (the "
                "transcript is not in --transcripts / --alignments), "
                "contig_not_in_genome (its contig is not in --genome), unknown; several "
                "are joined with '+'. "
@@ -2779,7 +2822,7 @@ def main(argv: list[str] | None = None) -> int:
         if arows.counts:
             print(f"[validate] domain coordinates: {arows.tally()}", file=sys.stderr)
         statuses = trows.counts
-        checked = sum(statuses[s] for s in ("identical", "utr_only",
+        checked = sum(statuses[s] for s in ("identical", "utr_only", "cds_unaligned",
                                             "cds_substitution", "cds_indel"))
         check_share("transcripts", statuses["cds_indel"] + statuses["cds_substitution"]
                     + statuses["unalignable"], checked + statuses["unalignable"],
