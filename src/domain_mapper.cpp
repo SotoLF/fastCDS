@@ -316,17 +316,22 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
     const uint32_t lead = codon_lead(cds_tx);
     const uint8_t cds_start_phase = static_cast<uint8_t>(cds_tx.front().phase % 3);
     uint8_t cds_remainder = static_cast<uint8_t>((cds_total_nt + lead) % 3);
-    TriBool start_nf = gtf_.cds_start_nf(transcript_id);
-    TriBool end_nf = gtf_.cds_end_nf(transcript_id);
-    bool start_incomplete = lead != 0 || start_nf == TriBool::TRUE_;
-    bool end_incomplete = end_nf == TriBool::TRUE_;
+    // CDS ends from the GTF (cds_*_NF tags, RefSeq `partial` + codon lines;
+    // see GTFParser::cds_ends) and the first-CDS frame, which shows a missing
+    // 5' end in any GTF and any index version. `internal`: the GTF marks the
+    // CDS incomplete with both ends present. NA: the GTF does not say.
+    const CdsEnds ends = gtf_.cds_ends(transcript_id);
+    bool start_incomplete = lead != 0 || ends.start_missing == TriBool::TRUE_;
+    bool end_incomplete = ends.end_missing == TriBool::TRUE_;
     bool cds_mismatch = cds_remainder != 0 && !end_incomplete;
     const char* cds_incomplete =
         start_incomplete && end_incomplete ? "both"
         : start_incomplete                 ? "start"
         : end_incomplete                   ? "end"
-        : start_nf == TriBool::NA          ? "NA"
-                                           : "no";
+        : ends.internal                    ? "internal"
+        : (ends.start_missing == TriBool::FALSE_ && ends.end_missing == TriBool::FALSE_)
+                                           ? "no"
+                                           : "NA";
 
     uint32_t n_short_introns = 0;
     for (size_t i = 1; i < exons.size(); ++i) {

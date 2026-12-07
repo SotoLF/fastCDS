@@ -102,7 +102,11 @@ constexpr size_t MAX_LINE_LENGTH = 8192;
 // cds_start_NF / cds_end_NF tags. v3 indices are still readable; those two
 // flags come back as NA.
 constexpr uint32_t INDEX_FORMAT_MAGIC = 0x50324538; // "P2E8"
-constexpr uint32_t INDEX_FORMAT_VERSION = 4;
+// v5: one byte after the tag byte with the CDS-incompleteness vocabulary the
+// GTF uses (bit 0 cds_*_NF tags, bit 1 `partial` on CDS lines, bit 2 codon
+// lines), and bits 3-5 of the per-transcript flag byte: CDS partial, has a
+// start_codon line, has a stop_codon line. v3 / v4 indices are still read.
+constexpr uint32_t INDEX_FORMAT_VERSION = 5;
 constexpr uint32_t INDEX_FORMAT_MIN_READABLE = 3;
 
 enum class ErrorCode {

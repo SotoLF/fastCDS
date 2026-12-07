@@ -208,8 +208,8 @@ One row per input query (refused ones included), written for every `--output` mo
 | `n_coding_segments` | int / NA | CDS pieces of the GTF that code the projected nt (the BED12 blocks); `0` when unmapped |
 | `gtf_protein_length_aa` | int | protein length implied by the annotated CDS, in whole codons; on a 5'-incomplete CDS the partial first codon counts as residue 1. It can differ from the source protein (e.g. RefSeq proteins whose mRNA has bases the genome lacks) |
 | `cds_start_phase` | int (0, 1, 2) | GTF frame of the first CDS; non-zero on 5'-incomplete models, where residue 1 is a partial codon |
-| `cds_incomplete` | `no` / `start` / `end` / `both` / `NA` | From the `cds_start_NF` / `cds_end_NF` tags and the first-CDS frame. `NA` if the GTF (or an index older than format v4) carries no tags and the first CDS has frame 0 |
-| `cds_length_mismatch` | `true` / `false` / `NA` | `true` if the CDS does not end on a codon boundary and the transcript is not tagged `cds_end_NF` (Sec, readthrough); `false` otherwise; `NA` for refused queries (`map_completeness = unmapped`), whose CDS is not reported |
+| `cds_incomplete` | `no` / `start` / `end` / `both` / `internal` / `NA` | Which end of the CDS the GTF says is missing: the `cds_start_NF` / `cds_end_NF` tags (GENCODE / Ensembl), `partial "true"` on the CDS lines and the `start_codon` / `stop_codon` lines (RefSeq), and the first-CDS frame (any GTF). `internal`: RefSeq partial CDS with both codons present. `NA` when the GTF uses neither vocabulary and the first CDS has frame 0 (see [Incomplete CDS](#incomplete-cds-and-cds-length-mismatch)) |
+| `cds_length_mismatch` | `true` / `false` / `NA` | `true` if the CDS does not end on a codon boundary and its 3' end is not known to be missing (`cds_incomplete` not `end` / `both`: Sec, readthrough); `false` otherwise; `NA` for refused queries (`map_completeness = unmapped`), whose CDS is not reported |
 | `cds_nt_remainder` | int (0, 1, 2) | Leftover nt after the last full codon, counted from the first CDS's frame |
 | `is_mane_select` | `true` / `false` / `NA` | MANE Select transcript (GENCODE `tag "MANE_Select"`, RefSeq `tag "MANE Select"`)? `NA` if the annotation uses no MANE Select tag at all |
 | `is_ensembl_canonical` | `true` / `false` / `NA` | Ensembl_canonical transcript (`tag "Ensembl_canonical"`)? `NA` if the annotation uses no Ensembl_canonical tag at all (RefSeq never does) |
@@ -304,10 +304,25 @@ awk -F'\t' 'NR==1 || $23=="true"' domain_mapping_summary.tsv   # col 23 = is_man
 
 ### Incomplete CDS and CDS-length mismatch
 
-GENCODE and Ensembl tag models whose CDS is cut short: `cds_start_NF` (5' end missing) and `cds_end_NF` (3' end missing). `cds_incomplete` reports which end is missing (`no` / `start` / `end` / `both`).
+GENCODE and Ensembl tag models whose CDS is cut short: `cds_start_NF` (5' end missing) and `cds_end_NF` (3' end missing). RefSeq writes `partial "true"` on the CDS lines instead, without saying which end, and a `start_codon` / `stop_codon` line only when that codon is in the genome. `cds_incomplete` reports which end is missing (`no` / `start` / `end` / `both` / `internal` / `NA`).
 
 - **5'-incomplete.** The first CDS has a GTF frame of 1 or 2 (`cds_start_phase`): its first bases finish a codon that started upstream. fastCDS counts that partial codon as residue 1, as Ensembl does when it translates these models (the residue is usually `X` in the peptide), so residue 2 starts at CDS nt `frame + 1`. Domain coordinates taken from those Ensembl peptides land on the right bases. A range that includes residue 1 of such a model gets only the 1-2 bases of that codon that lie in the CDS, so it is reported as `map_completeness = partial`, `map_incomplete_reason = gtf_incomplete` (fastCDS 2.4.0 reported `fully_mapped = true`, `status = ok`); its coordinates do not change.
-- **3'-incomplete.** The CDS can stop mid-codon. The trailing 1-2 nt are not a whole residue and are not counted in `gtf_protein_length_aa`. Models tagged `cds_end_NF` are not flagged as a mismatch.
+- **3'-incomplete.** The CDS can stop mid-codon. The trailing 1-2 nt are not a whole residue and are not counted in `gtf_protein_length_aa`. Models whose 3' end is missing (`cds_end_NF`, or RefSeq partial without `stop_codon`) are not flagged as a mismatch.
+
+How each value is decided (the vocabulary is judged for the whole GTF: a missing tag only means "complete" in a GTF that uses that tag somewhere):
+
+| Value | GENCODE / Ensembl (`cds_*_NF` tags) | RefSeq (`partial "true"` on CDS lines) | GTF with neither |
+|---|---|---|---|
+| `start` | `cds_start_NF`, or first-CDS frame 1-2 | partial and no `start_codon` line, or frame 1-2 | frame 1-2 |
+| `end` | `cds_end_NF` | partial and no `stop_codon` line | - |
+| `both` | both of the above | partial and neither codon line | - |
+| `internal` | - | partial with both codon lines and frame 0: the model says the CDS is incomplete and both ends are there, so the missing part is inside (assembly gaps, VNTRs such as NBPF). It says neither where nor how much | - |
+| `no` | no tag, frame 0 | not partial | - |
+| `NA` | - | partial, frame 0, and the GTF has no codon lines at all | frame 0: the GTF does not record CDS completeness, so the absence of a tag proves nothing |
+
+When a model lacks an end **and** has an internal gap, the end wins (`start` / `end` / `both`). `internal` does not change the coordinates, `gtf_protein_length_aa`, `map_completeness` or refusals: like the other values, it describes the annotation.
+
+`partial`, `start_codon` and `stop_codon` are stored from index format v5 on. A v4 index (fastCDS 2.4.0, including the published indexes) still loads: GENCODE results are unchanged; a RefSeq or generic one reports `start` from the frame and `NA` otherwise (instead of `no`). Rebuild it to get `end` / `both` / `internal` for RefSeq.
 
 Any other CDS that does not end on a codon boundary is mapped but flagged: `cds_length_mismatch = true` and `cds_nt_remainder` (`1`/`2`), independently of `map_completeness`. This catches selenoproteins (internal `TGA` re-coded as Sec, plus a C-terminal extension) and stop-codon readthrough.
 

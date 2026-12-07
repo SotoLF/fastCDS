@@ -643,7 +643,9 @@ def annotation_transcripts(path: str) -> dict[str, tuple[str, str]]:
                 off += 2 + k + _INTERVAL_FIXED
             return contig, off
 
-        off = 9                               # magic, version, has-tags flag
+        # magic, version, has-tags flag; since index v5 also the CDS
+        # incompleteness vocabulary byte
+        off = 10 if u32(buf, 4)[0] >= 5 else 9
         n = u32(buf, off)[0]
         off += 4
         for _ in range(n):                    # section 1: proteins
@@ -657,7 +659,7 @@ def annotation_transcripts(path: str) -> dict[str, tuple[str, str]]:
             tid, off = text(off)
             for _ in range(3):                # protein, gene name, gene id
                 off += 2 + u16(buf, off)[0]
-            off += 2                          # MANE / canonical flags
+            off += 2                          # per-transcript flags (MANE, CDS ends; canonical)
             contig, off = first_contig(off)
             if tid and contig:
                 out[strip_version(tid)] = (contig, tid)
