@@ -48,7 +48,7 @@ _INT_COLS = {
     "domain_length_aa", "domain_length_nt", "protein_length_aa",
     "n_coding_segments", "cds_nt_remainder", "cds_start_phase",
     "n_short_introns",
-    "feature_part", "exon_number",
+    "feature_part", "gtf_exon_number", "exon_number",
     "feature_genomic_start", "feature_genomic_end", "feature_length_nt",
     "feature_order_genomic", "feature_order_transcript",
     "cds_nt_start", "cds_nt_end", "aa_start_encoded", "aa_end_encoded",
@@ -57,6 +57,8 @@ _INT_COLS = {
     "domain_overlap_aa_start", "domain_overlap_aa_end",
 }
 _FLOAT_COLS = {
+    "fraction_of_domain_in_cds_segment", "fraction_of_cds_segment_in_domain",
+    # names used by runs written before v9
     "domain_overlap_fraction_of_feature",
     "domain_overlap_fraction_of_domain",
 }

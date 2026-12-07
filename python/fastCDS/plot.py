@@ -95,6 +95,24 @@ class Segment:
     is_ensembl_canonical: str = "NA"
 
 
+def _query_label(row, get=lambda r, k: r.get(k, "")) -> str:
+    """The label shown as ``domain=...``: the BED column 4 of the query.
+
+    Runs written before v9 have a ``domain_id`` column (``NA`` when the BED
+    had no column 4). Newer runs drop it and carry the label in ``input_id``;
+    a query without a label then has input_id = the protein / transcript id
+    as given (structure only) or ``id:start-end``. Only the bare id gives no
+    label, since it would repeat protein_id / transcript_id."""
+    if "domain_id" in row:
+        v = str(get(row, "domain_id") or "")
+        return "" if v in ("NA", "nan") else v
+    iid = str(get(row, "input_id") or "")
+    bare = iid.rsplit(".", 1)[0] if iid.rsplit(".", 1)[-1].isdigit() else iid
+    if bare in (str(get(row, "protein_id") or ""), str(get(row, "transcript_id") or "")):
+        return ""
+    return iid
+
+
 def _i_or_none(x: str) -> int | None:
     if x == "NA" or x == "":
         return None
@@ -124,7 +142,7 @@ def load_isoform_tsv(path: str) -> dict[str, list[Segment]]:
                 gene_name=row.get("gene_name", "") or "",
                 transcript_id=row.get("transcript_id", "") or "",
                 protein_id=row.get("protein_id", "") or "",
-                domain_id=row.get("domain_id", "") or "",
+                domain_id=_query_label(row),
                 chrom=row.get("chrom", "") or "",
                 strand=row.get("strand", "+") or "+",
                 feature_type=_as_intron(row.get("feature_type", "") or ""),
@@ -823,7 +841,7 @@ def _segments_from_dataframe(df) -> dict[str, list[Segment]]:
                 gene_name=str(_get(r, "gene_name")),
                 transcript_id=str(_get(r, "transcript_id")),
                 protein_id=str(_get(r, "protein_id")),
-                domain_id=str(_get(r, "domain_id")),
+                domain_id=_query_label(r, _get),
                 chrom=str(_get(r, "chrom")),
                 strand=str(_get(r, "strand") or "+"),
                 feature_type=_as_intron(str(_get(r, "feature_type"))),

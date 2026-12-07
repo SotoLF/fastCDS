@@ -223,25 +223,27 @@ A refused query (`map_completeness = unmapped`) keeps what `map` had resolved be
 
 ### Feature TSVs (`domain_cds_segments.tsv`, `domain_introns.tsv`, `isoform_structure.tsv`)
 
-All three share one column layout; they differ only in which feature rows they hold - `domain_cds_segments.tsv` the CDS rows, `domain_introns.tsv` the introns, `isoform_structure.tsv` every 5'UTR / CDS / 3'UTR / intron / gap row.
+All three share the same 26 columns and describe the **whole transcript**, not only the domain; they differ only in which feature rows they hold - `domain_cds_segments.tsv` the CDS rows, `domain_introns.tsv` the introns, `isoform_structure.tsv` every 5'UTR / CDS / 3'UTR / intron / gap row. The companion BEDs hold only the domain rows. Transcript-level CDS flags (`cds_length_mismatch`, `cds_nt_remainder`, `cds_start_phase`, ...) are in the summary: join on `input_id`.
 
 | Column(s) | Meaning |
 |---|---|
-| `input_id`, `gene_id`, `gene_name`, `transcript_id`, `protein_id`, `domain_id` | the query and its IDs |
-| `chrom`, `strand` | chromosome and `+` / `-` |
-| `feature_genomic_start` / `_end`, `feature_length_nt` | genomic span (1-based inclusive) and its length (`end - start + 1`) |
+| `input_id`, `protein_id`, `transcript_id`, `gene_id`, `gene_name`, `chrom`, `strand` | the query (its BED column 4 label, or `id:start-end` / the id as given without one) and its transcript; same value on every row of a query |
+| `is_mane_select`, `is_ensembl_canonical` | transcript flags, as in the summary |
 | `feature_type` | `five_prime_UTR`, `CDS`, `three_prime_UTR`, `intron`, or `gap` (space between exons shorter than `--short-intron-nt`) |
-| `feature_id` | stable id in translation order (`CDS_1` = most 5' CDS; UTRs/introns/gaps numbered separately, e.g. `gap_1`). **Unchanged when a CDS is split** |
-| `feature_part` | `1..K` for the pieces of a CDS split by partial domain overlap (same `feature_id`); always `1` otherwise |
-| `exon_number` | source GTF `exon_number` (UTR / CDS rows); `NA` for introns and gaps |
-| `feature_order_genomic` / `feature_order_transcript` | position `1..N` along the chromosome / in translation order (equal on `+` strand, reversed on `-`) |
-| `cds_nt_start` / `_end`, `aa_start_encoded` / `aa_end_encoded` | this slice's CDS-relative nt offsets and the aa it encodes (`aa = ceil((cds_nt + lead) / 3)`, where `lead` is 0 unless the CDS is 5'-incomplete, see [Incomplete CDS](#incomplete-cds-and-cds-length-mismatch)); `NA` on UTR / intron / gap rows |
-| `overlaps_domain` | `coding_overlap` (CDS interval codes the domain), `inside_domain_genomic_span` (intron or gap between two coding rows), `no` (outside the domain; UTRs are always `no`), or `NA` (no-domain query) |
-| `domain_overlap_genomic_start` / `_end`, `domain_overlap_cds_nt_start` / `_end`, `domain_overlap_aa_start` / `_end` | the sub-interval of this row that codes the domain, in genomic / CDS-nt / aa coordinates (filled only on `coding_overlap` rows) |
-| `domain_overlap_fraction_of_feature` / `_of_domain` | overlap / feature length, and overlap / `requested_length_nt` (the latter sums to `mapped_length_nt / requested_length_nt` across a domain's coding rows: `1.0` when `map_completeness = complete`, less when `partial`) |
-| `plot_group` | single string for colour mapping: `CDS_domain`, `CDS_no_domain`, `intron_domain_span`, `five_prime_UTR`, `three_prime_UTR`, `intron`, `gap` (just the feature type in no-domain mode) |
+| `feature_id` | stable id in translation order (`CDS_1` = most 5' CDS segment, i.e. GTF CDS line; UTRs/introns/gaps numbered separately, e.g. `gap_1`). **Unchanged when a CDS is split** |
+| `feature_part` | `1..K` for the pieces of a CDS segment split at the domain borders (same `feature_id`); always `1` otherwise |
+| `gtf_exon_number` | the GTF `exon_number` of the line (UTR / CDS rows); `NA` for introns and gaps. Not a real exon index: the GTF numbers each piece of an exon split by an indel separately (see [Short gaps](#short-gaps-between-exons-gap)) |
+| `feature_genomic_start` / `_end`, `feature_length_nt` | genomic span of the row (1-based inclusive) and its length (`end - start + 1`) |
+| `feature_order_genomic` / `feature_order_transcript` | position `1..N` along the chromosome / in translation order (equal on `+` strand, reversed on `-`). `N` counts the split parts, so these orders are per query: compare queries with `feature_id` |
+| `cds_nt_start` / `_end`, `aa_start_encoded` / `aa_end_encoded` | this row's CDS-relative nt offsets and the aa it encodes (`aa = ceil((cds_nt + lead) / 3)`, where `lead` is 0 unless the CDS is 5'-incomplete, see [Incomplete CDS](#incomplete-cds-and-cds-length-mismatch)); a codon split across two rows appears in both; `NA` on UTR / intron / gap rows |
+| `overlaps_domain` | `coding_overlap` (the row codes the domain; rows are split at the domain borders, so the whole row lies in the domain), `inside_domain_genomic_span` (intron or gap between two coding rows), `no` (outside the domain; UTRs are always `no`), or `NA` (no-domain query) |
+| `fraction_of_domain_in_cds_segment` | on `coding_overlap` rows, row length / `requested_length_nt`: the share of the requested nt coded here. It sums to `mapped_length_nt / requested_length_nt` across a domain's coding rows (`1.0` when `complete`, less when `partial`); `NA` on every other row |
+| `fraction_of_cds_segment_in_domain` | on `coding_overlap` rows, row length / length of the whole CDS segment (the sum of its `feature_part` rows): how much of the segment the domain covers, in (0, 1]; `1` when the domain covers the segment. `NA` on every other row (including the other parts of a split segment) |
+| `plot_group` | single string for colour mapping, from `feature_type` and `overlaps_domain`: `CDS_domain`, `CDS_no_domain`, `intron_domain_span`, `five_prime_UTR`, `three_prime_UTR`, `intron`, `gap` (also for a gap inside the domain span); just the feature type in no-domain mode |
 
-A CDS exon that a domain only partially covers is split into rows that share a `feature_id` and differ by `feature_part` (e.g. a domain ending mid-`CDS_2` gives `CDS_2` part 1 = `coding_overlap`, part 2 = `no`). Group by `(input_id, feature_id)` to re-aggregate the original exon. For `-` strand genes, plot on `feature_genomic_start/end` but read 5'->3' order from `feature_order_transcript`.
+A CDS segment that a domain only partially covers is split into rows that share a `feature_id` and differ by `feature_part` (e.g. a domain ending mid-`CDS_2` gives `CDS_2` part 1 = `coding_overlap`, part 2 = `no`). Group by `(input_id, feature_id)` to re-aggregate the original segment. For `-` strand genes, plot on `feature_genomic_start/end` but read 5'->3' order from `feature_order_transcript`.
+
+Runs written before this layout have 35 columns: they also carry `domain_id`, `cds_length_mismatch`, `cds_nt_remainder`, `domain_overlap_genomic/cds_nt/aa_start/_end` (equal to the row's own coordinates on `coding_overlap` rows) and `domain_overlap_fraction_of_feature` (always 1 there: it divided by the part, not by the segment), lack `fraction_of_cds_segment_in_domain`, and name the last two columns `exon_number` and `domain_overlap_fraction_of_domain`. `plot`, the interactive HTML, `validate` and the Python API read both layouts.
 
 ### Companion BEDs
 

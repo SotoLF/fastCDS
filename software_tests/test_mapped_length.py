@@ -25,7 +25,7 @@ def run_gtf(binary, tmp_path, gtf_text, bed):
 
 
 def seg_nt(out, qid):
-    return sum(int(r["domain_overlap_genomic_end"]) - int(r["domain_overlap_genomic_start"]) + 1
+    return sum(int(r["feature_genomic_end"]) - int(r["feature_genomic_start"]) + 1
                for r in read_tsv(out / "domain_cds_segments.tsv")
                if r["input_id"] == qid and r["overlaps_domain"] == "coding_overlap")
 

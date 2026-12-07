@@ -64,8 +64,8 @@ def test_fully_mapped_counts_every_requested_nt(binary, tmp_path, strand, phase,
     for r in read_tsv(out / "domain_cds_segments.tsv"):
         if r["overlaps_domain"] == "coding_overlap":
             seg.setdefault(r["input_id"], set()).update(
-                range(int(r["domain_overlap_genomic_start"]),
-                      int(r["domain_overlap_genomic_end"]) + 1))
+                range(int(r["feature_genomic_start"]),      # the row lies in the domain
+                      int(r["feature_genomic_end"]) + 1))
     for a, b in windows:
         qid = f"W{a}_{b}"
         nts = [3 * (k - 1) + j - lead for k in range(a, b + 1) for j in range(3)]

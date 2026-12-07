@@ -192,13 +192,16 @@ def test_validate_flags_old_runs_that_ignored_frame(binary, tmp_path):
     for r in summary:
         del r["cds_start_phase"]
     write_tsv(out / "domain_mapping_summary.tsv", summary)
+    # Old runs (before v9) also carry the domain interval of a coding row as
+    # domain_overlap_genomic_start/_end; validate reads it when present.
     segments = read_tsv(out / "domain_cds_segments.tsv")
+    assert "domain_overlap_genomic_start" not in segments[0]
     for r in segments:
-        if r["overlaps_domain"] == "coding_overlap":
-            assert (r["domain_overlap_genomic_start"],
-                    r["domain_overlap_genomic_end"]) == ("54", "62")
-            r["domain_overlap_genomic_start"] = "55"
-            r["domain_overlap_genomic_end"] = "63"
+        dom = r["overlaps_domain"] == "coding_overlap"
+        if dom:
+            assert (r["feature_genomic_start"], r["feature_genomic_end"]) == ("54", "62")
+        r["domain_overlap_genomic_start"] = "55" if dom else "NA"
+        r["domain_overlap_genomic_end"] = "63" if dom else "NA"
     write_tsv(out / "domain_cds_segments.tsv", segments)
 
     pep = protein_fasta(tmp_path, "X" + fv.translate("".join(CODONS[:19])))

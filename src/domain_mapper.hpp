@@ -37,13 +37,11 @@ struct IsoformSegmentRow {
     std::string gene_name;
     std::string transcript_id;
     std::string protein_id;
-    std::string domain_id;
 
     // Transcript-level flags (same value on every row of the same query).
+    // The CDS flags (cds_length_mismatch, cds_nt_remainder) are in the summary.
     TriBool is_mane_select = TriBool::NA;
     TriBool is_ensembl_canonical = TriBool::NA;
-    bool cds_length_mismatch = false;
-    uint8_t cds_nt_remainder = 0; // 0, 1 or 2
 
     std::string chrom;
     char strand;
@@ -52,7 +50,7 @@ struct IsoformSegmentRow {
     std::string feature_id;       // e.g. CDS_3 — stable across splits of the same GTF CDS
     uint32_t feature_part;        // 1..K when CDS is split by overlap; else 1
     uint32_t source_cds_index;    // 0-based index in translation order (CDS only); 0 for UTR/intron
-    uint32_t exon_number;         // 0 -> NA
+    uint32_t exon_number;         // GTF exon_number (gtf_exon_number); 0 -> NA
     uint32_t feature_genomic_start;
     uint32_t feature_genomic_end;
     uint32_t feature_length_nt;
@@ -67,14 +65,14 @@ struct IsoformSegmentRow {
 
     DomainOverlapKind overlap;
     bool has_overlap_coords;
+    // Rows are split at the domain borders, so on a coding_overlap row the
+    // overlap is the whole row: these two equal feature_genomic_start/_end.
+    // Kept for the BED writers; not written to the TSVs.
     uint32_t domain_overlap_genomic_start;
     uint32_t domain_overlap_genomic_end;
-    uint32_t domain_overlap_cds_nt_start;
-    uint32_t domain_overlap_cds_nt_end;
-    uint32_t domain_overlap_aa_start;
-    uint32_t domain_overlap_aa_end;
-    double domain_overlap_fraction_of_feature;
-    double domain_overlap_fraction_of_domain;
+    double fraction_of_domain_in_cds_segment;   // overlap / requested_length_nt
+    double fraction_of_cds_segment_in_domain;   // overlap / length of the original CDS
+                                                // segment (all its feature_parts)
 
     bool no_domain_mode;          // true when the input row has no domain at all
     std::string plot_group;
@@ -88,10 +86,8 @@ struct IsoformSegmentRow {
           aa_start_encoded(0), aa_end_encoded(0),
           overlap(DomainOverlapKind::NO), has_overlap_coords(false),
           domain_overlap_genomic_start(0), domain_overlap_genomic_end(0),
-          domain_overlap_cds_nt_start(0), domain_overlap_cds_nt_end(0),
-          domain_overlap_aa_start(0), domain_overlap_aa_end(0),
-          domain_overlap_fraction_of_feature(0.0),
-          domain_overlap_fraction_of_domain(0.0),
+          fraction_of_domain_in_cds_segment(0.0),
+          fraction_of_cds_segment_in_domain(0.0),
           no_domain_mode(false) {}
 };
 

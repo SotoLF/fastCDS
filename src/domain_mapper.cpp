@@ -628,12 +628,9 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
         r.gene_name = gene_name;
         r.transcript_id = transcript_id;
         r.protein_id = resolved_protein_id;
-        r.domain_id = d.domain_id;
         r.no_domain_mode = !d.has_domain();
         r.is_mane_select = is_mane;
         r.is_ensembl_canonical = is_canon;
-        r.cds_length_mismatch = cds_mismatch;
-        r.cds_nt_remainder = cds_remainder;
 
         if (!d.has_domain()) {
             r.overlap = DomainOverlapKind::NO;
@@ -652,16 +649,10 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
                 r.has_overlap_coords = true;
                 r.domain_overlap_genomic_start = ovl_s;
                 r.domain_overlap_genomic_end = ovl_e;
-                size_t tx_i = r.source_cds_index;
-                CdsCoord cc = cds_genomic_to_aa(cds_tx[tx_i], cum_nt[tx_i], ovl_s, ovl_e, lead);
-                r.domain_overlap_cds_nt_start = cc.cds_nt_start;
-                r.domain_overlap_cds_nt_end = cc.cds_nt_end;
-                r.domain_overlap_aa_start = cc.aa_start;
-                r.domain_overlap_aa_end = cc.aa_end;
-                double feat_len = static_cast<double>(r.feature_length_nt);
                 double ovl_len = static_cast<double>(ovl_e - ovl_s + 1);
-                r.domain_overlap_fraction_of_feature = feat_len > 0 ? ovl_len / feat_len : 0.0;
-                r.domain_overlap_fraction_of_domain = domain_length_nt > 0
+                const GenomicInterval& seg = cds_tx[r.source_cds_index];
+                r.fraction_of_cds_segment_in_domain = ovl_len / static_cast<double>(seg.end - seg.start + 1);
+                r.fraction_of_domain_in_cds_segment = domain_length_nt > 0
                     ? ovl_len / static_cast<double>(domain_length_nt) : 0.0;
             } else {
                 r.overlap = DomainOverlapKind::NO;
@@ -686,7 +677,7 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
         uint32_t intron_burden_nt = 0;
         for (const auto& r : rows2) {
             if (r.overlap == DomainOverlapKind::CODING_OVERLAP) {
-                fraction_by_segment[r.source_cds_index] += r.domain_overlap_fraction_of_domain;
+                fraction_by_segment[r.source_cds_index] += r.fraction_of_domain_in_cds_segment;
             } else if (r.overlap == DomainOverlapKind::INSIDE_DOMAIN_GENOMIC_SPAN
                        && r.feature_type == PlotFeatureType::INTRON) {
                 ++n_introns_spanned;

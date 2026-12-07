@@ -53,7 +53,7 @@ GTF ──▶ gtf_parser ──▶ index (.idx)
 - Loads the index from disk (mmap-friendly, ~1.5 s for human).
 - Per query, looks up the transcript, walks its CDS+intron+UTR features, and emits one `Result` per feature plus the global summary row.
 - Annotates each row with whether it overlaps the domain (`coding_overlap`, `inside_domain_genomic_span`, `outside`, `NA`).
-- **CDS splitting**: when a domain partially covers a CDS exon, the exon is emitted as two rows that share `feature_id`/`exon_number` but differ in `feature_part`. This keeps the original CDS number stable while letting the plotter colour the two pieces differently.
+- **CDS splitting**: when a domain partially covers a CDS exon, the CDS segment is emitted as two rows that share `feature_id`/`gtf_exon_number` but differ in `feature_part`. This keeps the original CDS number stable while letting the plotter colour the two pieces differently.
 - Supports streaming via `process_domains_streaming(batch_size, callback)` so the writer can drain results in chunks (see `--batch-size`).
 
 ### `output_writer`

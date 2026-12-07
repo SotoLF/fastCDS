@@ -418,6 +418,11 @@ def read_run(results: str, prefer_utr: bool = False) -> tuple[list[Query], bool]
         c_type, c_id, c_pid = col["feature_type"], col["input_id"], col["protein_id"]
         c_order, c_otx = col["feature_order_genomic"], col["feature_order_transcript"]
         c_gs, c_ge = col["feature_genomic_start"], col["feature_genomic_end"]
+        # Rows are split at the domain borders, so a coding_overlap row lies
+        # wholly in the domain. Runs written before v9 also carry that
+        # interval as domain_overlap_genomic_start/_end; read it when present.
+        c_ds = col.get("domain_overlap_genomic_start", c_gs)
+        c_de = col.get("domain_overlap_genomic_end", c_ge)
         for r in reader:
             key = (r[c_id], r[c_pid])
             order = int(r[c_order])
@@ -449,8 +454,8 @@ def read_run(results: str, prefer_utr: bool = False) -> tuple[list[Query], bool]
                 nt_start=int(r[col["cds_nt_start"]]),
                 nt_end=int(r[col["cds_nt_end"]]),
                 in_domain=in_dom,
-                dom_g_start=int(r[col["domain_overlap_genomic_start"]]) if in_dom else 0,
-                dom_g_end=int(r[col["domain_overlap_genomic_end"]]) if in_dom else 0,
+                dom_g_start=int(r[c_ds]) if in_dom else 0,
+                dom_g_end=int(r[c_de]) if in_dom else 0,
             ))
         close_block()
     return queries, has_utr

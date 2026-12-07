@@ -119,17 +119,13 @@ const char* kSummaryHeader =
 
 // Header + columns shared by isoform_structure.tsv, domain_cds_segments.tsv, domain_introns.tsv.
 const char* kFeatureTsvHeader =
-"input_id\tgene_id\tgene_name\ttranscript_id\tprotein_id\tdomain_id\t"
-"is_mane_select\tis_ensembl_canonical\tcds_length_mismatch\tcds_nt_remainder\t"
-"chrom\tstrand\tfeature_type\tfeature_id\tfeature_part\texon_number\t"
+"input_id\tprotein_id\ttranscript_id\tgene_id\tgene_name\tchrom\tstrand\t"
+"is_mane_select\tis_ensembl_canonical\t"
+"feature_type\tfeature_id\tfeature_part\tgtf_exon_number\t"
 "feature_genomic_start\tfeature_genomic_end\tfeature_length_nt\t"
 "feature_order_genomic\tfeature_order_transcript\t"
 "cds_nt_start\tcds_nt_end\taa_start_encoded\taa_end_encoded\t"
-"overlaps_domain\t"
-"domain_overlap_genomic_start\tdomain_overlap_genomic_end\t"
-"domain_overlap_cds_nt_start\tdomain_overlap_cds_nt_end\t"
-"domain_overlap_aa_start\tdomain_overlap_aa_end\t"
-"domain_overlap_fraction_of_feature\tdomain_overlap_fraction_of_domain\t"
+"overlaps_domain\tfraction_of_domain_in_cds_segment\tfraction_of_cds_segment_in_domain\t"
 "plot_group\n";
 
 const char* kUnmappedHeader =
@@ -226,16 +222,13 @@ void append_summary_row(std::ostream& f, const DomainResult& r) {
 
 void write_feature_tsv_row(std::ostream& f, const IsoformSegmentRow& s) {
     f << s.input_id << "\t";
+    w_str_or_na(f, s.protein_id); f << "\t";
+    w_str_or_na(f, s.transcript_id); f << "\t";
     w_str_or_na(f, s.gene_id); f << "\t";
     w_str_or_na(f, s.gene_name); f << "\t";
-    w_str_or_na(f, s.transcript_id); f << "\t";
-    w_str_or_na(f, s.protein_id); f << "\t";
-    w_str_or_na(f, s.domain_id); f << "\t"
+    f << s.chrom << "\t" << s.strand << "\t"
       << tribool_to_string(s.is_mane_select) << "\t"
       << tribool_to_string(s.is_ensembl_canonical) << "\t"
-      << (s.cds_length_mismatch ? "true" : "false") << "\t"
-      << static_cast<int>(s.cds_nt_remainder) << "\t";
-    f << s.chrom << "\t" << s.strand << "\t"
       << plot_feature_to_string(s.feature_type) << "\t"
       << s.feature_id << "\t"
       << s.feature_part << "\t";
@@ -254,13 +247,10 @@ void write_feature_tsv_row(std::ostream& f, const IsoformSegmentRow& s) {
     else f << overlap_kind_to_string(s.overlap);
     f << "\t";
     if (!s.no_domain_mode && s.has_overlap_coords) {
-        f << s.domain_overlap_genomic_start << "\t" << s.domain_overlap_genomic_end << "\t"
-          << s.domain_overlap_cds_nt_start << "\t" << s.domain_overlap_cds_nt_end << "\t"
-          << s.domain_overlap_aa_start << "\t" << s.domain_overlap_aa_end << "\t";
-        w_double(f, s.domain_overlap_fraction_of_feature); f << "\t";
-        w_double(f, s.domain_overlap_fraction_of_domain);
+        w_double(f, s.fraction_of_domain_in_cds_segment); f << "\t";
+        w_double(f, s.fraction_of_cds_segment_in_domain);
     } else {
-        f << "NA\tNA\tNA\tNA\tNA\tNA\tNA\tNA";
+        f << "NA\tNA";
     }
     f << "\t" << s.plot_group << "\n";
 }
