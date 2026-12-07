@@ -57,6 +57,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import dataclasses
 import gzip
 import json
 import mmap
@@ -358,6 +359,9 @@ class Query:
     rows: list[CdsRow] = field(default_factory=list)
     # Exonic pieces (UTR and CDS) in transcript order, when the run has them.
     exons: list[tuple[int, int, str]] = field(default_factory=list)
+    # A query map refused with domain_beyond_protein_length, placed by validate
+    # (--recover-beyond-length): its rows carry the structure, none in the domain.
+    recovered: bool = False
 
 
 def _int(x: str) -> int | None:
@@ -513,6 +517,82 @@ def annotation_from_metadata(results: str) -> str | None:
         return src if src and os.path.exists(src) else None
     except (OSError, ValueError):
         return None
+
+
+RECOVERABLE_REASON = "domain_beyond_protein_length"
+
+
+def recover_beyond_length(results: str, queries: list[Query], annotation: str | None,
+                          out_dir: str, work_name: str = "validate_recover_structure",
+                          label: str = "", query_ids: dict[str, str] | None = None
+                          ) -> list[Query]:
+    """Queries of `results` map refused with domain_beyond_protein_length, as
+    Query objects carrying their transcript's structure (no row in the domain),
+    for check_transcripts to place through the --alignments record. map's
+    files are only read. The structure is the first query of the transcript in
+    the run (read_run keeps the whole structure there); a transcript with no
+    accepted query is mapped from the annotation without residues
+    (out_dir/<work_name>), whatever --output the run used: by protein id, or
+    by `query_ids`[transcript] when given (copies: the copy's own id, since
+    its protein id names the queried placement)."""
+    refused = []
+    with open(os.path.join(results, SUMMARY)) as fh:
+        for r in csv.DictReader(fh, delimiter="\t"):
+            reason = r.get("map_incomplete_reason", r.get("status"))
+            if map_refused(r) and reason == RECOVERABLE_REASON \
+                    and r["aa_start"] not in ("", "NA") and r["transcript_id"] not in ("", "NA"):
+                refused.append(r)
+    if not refused:
+        return []
+    tmpl: dict[str, Query] = {}
+    for q in queries:
+        tmpl.setdefault(q.transcript_id, q)
+    missing = sorted({r["transcript_id"] for r in refused} - set(tmpl))
+    if missing:
+        binary = find_binary()
+        if annotation is None or binary is None:
+            raise SystemExit(f"--recover-beyond-length: {len(missing)} transcripts have no "
+                             "accepted query in the run; pass --index (or --gtf) and make the "
+                             "fastCDS binary reachable (FASTCDS_BIN) to read their structure")
+        work = os.path.join(out_dir, work_name)
+        os.makedirs(work, exist_ok=True)
+        ids = {}
+        for r in refused:
+            if r["transcript_id"] in missing:
+                if query_ids is not None:
+                    ids[query_ids.get(r["transcript_id"], r["transcript_id"])] = None
+                else:
+                    ids[r["protein_id"] if r["protein_id"] != "NA" else r["transcript_id"]] = None
+        with open(os.path.join(work, "queries.bed"), "w") as out:
+            out.write("\n".join(ids) + "\n")
+        flag = "--gtf" if annotation.endswith((".gtf", ".gtf.gz")) else "--index"
+        proc = subprocess.run([binary, "map", flag, annotation, "--bed",
+                               os.path.join(work, "queries.bed"), "--out-dir", work,
+                               "--output", "isoform"], capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise SystemExit(f"--recover-beyond-length: reading the structure failed:\n{proc.stderr}")
+        for q in read_run(work, True)[0]:
+            tmpl.setdefault(q.transcript_id, q)
+    out: list[Query] = []
+    no_structure = 0
+    for r in refused:
+        t = tmpl.get(r["transcript_id"])
+        if t is None:
+            no_structure += 1
+            continue
+        out.append(dataclasses.replace(
+            t, input_id=r["input_id"], aa_start=int(r["aa_start"]), aa_end=int(r["aa_end"]),
+            rows=[dataclasses.replace(x, in_domain=False, dom_g_start=0, dom_g_end=0)
+                  for x in t.rows],
+            exons=list(t.exons), recovered=True))
+    msg = (f"[validate] --recover-beyond-length{label}: {len(refused)} queries map refused "
+           f"({RECOVERABLE_REASON}); {len(out)} with their transcript's structure")
+    if missing:
+        msg += f" ({len(missing)} transcripts read from the annotation)"
+    if no_structure:
+        msg += f"; {no_structure} without structure (skipped)"
+    print(msg, file=sys.stderr)
+    return out
 
 
 # --------------------------------------------------------------------------- #
@@ -811,7 +891,10 @@ def check_proteins(queries: list[Query], genome: Genome, proteins: dict[str, str
                    statuses: dict[str, str] | None = None):
     """Rows of validation_proteins.tsv and validation_domains.tsv, appended to
     the given sinks (lists by default). One protein row per placement: copies
-    of a transcript on other contigs share the protein id."""
+    of a transcript on other contigs share the protein id. A recovered query
+    (--recover-beyond-length) gives its transcript's protein row when it is
+    the transcript's first query, never a validation_domains row: map placed
+    no domain there."""
     protein_rows = [] if protein_rows is None else protein_rows
     domain_rows = [] if domain_rows is None else domain_rows
     seen: dict[tuple[str, str], tuple[str, Comparison | None]] = {}
@@ -857,7 +940,7 @@ def check_proteins(queries: list[Query], genome: Genome, proteins: dict[str, str
                 statuses[q.transcript_id] = seen[key][0]
             protein_rows.append(_row(PROTEIN_HEADER, row))
 
-        if q.aa_start is None:
+        if q.aa_start is None or q.recovered:
             continue
         pstatus, pcmp = seen[key]
         # The protein's own result is in validation_proteins.tsv, by
@@ -1375,6 +1458,9 @@ class TxAlignment:
     # Per mRNA base, (genomic coordinate or -1, genome-side base or '-'): set
     # only to renumber a shifted CDS through an --alignments record.
     t2g: list[tuple[int, str]] | None = None
+    # The same per-base placement when the numbering is right (numbering_ok
+    # True), computed only to read recovered residues past the annotated CDS.
+    t2g_beyond: list[tuple[int, str]] | None = None
     # Every annotated coding base has an mRNA base in the alignment. identical /
     # utr_only alone do not say so: an alignment that stops inside the CDS
     # leaves the rest without an event.
@@ -1805,12 +1891,17 @@ def _vs_protein(obs: str, ref: str, first: int) -> str:
 
 
 def adjust_domain(q: Query, tx: TxAlignment, T: str, contig: str | None,
-                  ref: str | None = None, genome: Genome | None = None) -> dict:
+                  ref: str | None = None, genome: Genome | None = None,
+                  beyond: tuple[int, list[tuple[int, str]]] | None = None) -> dict:
     """Corrected coordinates of one domain through the transcript alignment.
     With the source protein, also checks what the genome encodes at the
     corrected coordinates (bases the genome lacks count as unknown), and
     reports not_compared when no residue can be checked. `genome` lets the
-    check run when the alignment leaves map's coordinates as they are."""
+    check run when the alignment leaves map's coordinates as they are.
+    `beyond` = (o, per-mRNA-base placement): a residue with no whole codon in
+    the annotated CDS is read at mRNA [o + 3(k-1), o + 3k) with the
+    coordinates of that placement (only for recovered queries, see
+    recover_domain); residues inside the annotated CDS are read as always."""
     original = _blocks([c for s, e in _domain_pieces(q.rows) for c in range(s, e + 1)])
     row = {"original_blocks": original, "corrected_blocks": original,
            "coordinate_status": "unchanged", "genome_nt_diffs": 0, "absent_in_genome_nt": 0,
@@ -1843,7 +1934,7 @@ def adjust_domain(q: Query, tx: TxAlignment, T: str, contig: str | None,
                    vs_protein=NOT_COMPARED if ref is not None else "NA",
                    unresolved=every_residue)
         return row
-    elif tx.cds_bases is None:
+    elif tx.cds_bases is None and beyond is None:
         # No genome/mRNA difference in the CDS: map's coordinates stand. With
         # the protein, check what the genome encodes there (as for any other
         # unmoved domain).
@@ -1863,10 +1954,20 @@ def adjust_domain(q: Query, tx: TxAlignment, T: str, contig: str | None,
         return row
     else:
         lead = _lead(q.cds_start_phase)
-        bases = tx.cds_bases
+        bases = tx.cds_bases or []
         span = bases[max(0, 3 * (q.aa_start - 1) - lead):3 * q.aa_end - lead]
         padded = [(-1, -1, "N")] * lead + bases
         codons = [padded[3 * (k - 1):3 * k] for k in range(q.aa_start, q.aa_end + 1)]
+        if beyond is not None:
+            # Past the annotated CDS (no whole codon in cds_bases): the codon
+            # the protein uses in the mRNA, placed by the --alignments record
+            # (-1: a base it leaves unplaced; past the mRNA: a short codon).
+            o, placed = beyond
+            codons = [c if len(c) == 3 else
+                      [(placed[t][0], t, placed[t][1])
+                       for t in range(o + 3 * (k - 1), min(len(T), o + 3 * k))]
+                      for k, c in zip(every_residue, codons)]
+            span = [b for c in codons for b in c]
     absent = sum(1 for p, _, _ in span if p < 0)
     row["completeness"], row["incomplete_reason"] = _completeness(
         requested, len(span) - absent, requested - len(span), absent, tx.source)
@@ -1923,10 +2024,69 @@ UNCONFIRMED = ("indel", NOT_COMPARED)
 
 def _bed_rgb(coordinate_status: str, vs_protein: str) -> str:
     """BED colour, as before v10: red, adjusted and confirmed by the protein (or
-    no protein given); orange, not confirmed (adjusted or not); grey, unchanged."""
+    no protein given); orange, not confirmed (adjusted, recovered or not); blue,
+    recovered (--recover-beyond-length) and confirmed; grey, unchanged."""
     if vs_protein in UNCONFIRMED:
         return "230,145,56"
+    if coordinate_status == "recovered":
+        return "38,139,210"
     return "220,50,47" if coordinate_status == "adjusted" else "120,120,120"
+
+
+def recover_domain(q: Query, tx: TxAlignment, T: str, contig: str | None,
+                   ref: str | None, genome: Genome) -> dict:
+    """adjust_domain for a query map refused with domain_beyond_protein_length
+    (q.recovered; no row in the domain, so nothing of map's to keep). Placed
+    only through an --alignments record and with the protein, whose length
+    the range is checked against:
+      no_reference         the protein is not in --proteins
+      requires_alignments  the transcript has no usable --alignments record
+                           (alignment_source internal / internal:<reason>):
+                           validate's own alignment is not used here
+      beyond_protein       residues past the end of the protein: all of them
+                           (unmapped), or the tail of the range (the rest is
+                           placed; the tail is unresolved, completeness at
+                           most partial)
+    With a verified numbering (numbering_ok True), residues past the annotated
+    CDS are read in the mRNA through the record (adjust_domain `beyond`);
+    with a shifted one, the renumbering applies; with an unchecked one
+    (numbering_ok None), only the annotated CDS is read.
+    coordinate_status recovered when some base is placed, no_coordinates
+    otherwise."""
+    every = list(range(q.aa_start, q.aa_end + 1))
+    none = {"corrected_blocks": [], "coordinate_status": "no_coordinates",
+            "genome_nt_diffs": "NA", "absent_in_genome_nt": "NA", "ambiguous_repeat": "NA",
+            "aa_changes": [], "unresolved": every, "completeness": "unmapped",
+            "vs_protein": NOT_COMPARED if ref is not None else "NA"}
+    if ref is None:
+        return {**none, "incomplete_reason": "no_reference"}
+    if tx.source != "file":
+        return {**none, "incomplete_reason": "requires_alignments"}
+    if q.aa_start > len(ref):
+        return {**none, "incomplete_reason": "beyond_protein"}
+    inside = q if q.aa_end <= len(ref) else dataclasses.replace(q, aa_end=len(ref))
+    beyond = None
+    if tx.numbering_ok is True and tx.cds_t >= 0 and contig is not None:
+        # Verified numbering: the mRNA encodes the whole protein from the
+        # annotated start, so residues past the annotated CDS are read there,
+        # through the --alignments record (bases it places in the exons the
+        # annotation calls 3' UTR; the rest stay unplaced).
+        if tx.t2g_beyond is None:
+            tx.t2g_beyond = _mrna_to_genome(q, genome, contig, tx, T)
+        beyond = (tx.cds_t - _lead(q.cds_start_phase), tx.t2g_beyond)
+    r = adjust_domain(inside, tx, T, contig, ref, genome, beyond)
+    if inside is not q:
+        r["unresolved"] = list(r["unresolved"]) + list(range(len(ref) + 1, q.aa_end + 1))
+        if r["completeness"] == "complete":
+            r["completeness"], r["incomplete_reason"] = "partial", "beyond_protein"
+        else:
+            r["incomplete_reason"] += "+beyond_protein"
+    if r["corrected_blocks"]:
+        r["coordinate_status"] = "recovered"
+    else:
+        r.update(coordinate_status="no_coordinates", genome_nt_diffs="NA",
+                 absent_in_genome_nt="NA", ambiguous_repeat="NA")
+    return r
 
 
 def offset_model(q: Query, tx: TxAlignment, T: str) -> dict | None:
@@ -2119,7 +2279,8 @@ def check_transcripts(queries: list[Query], genome: Genome, transcripts: dict[st
             dom_rows.append(_row(ADJUSTED_HEADER, {
                 **base, "coordinate_status": "no_coordinates",
                 "validate_completeness": "unmapped",
-                "validate_incomplete_reason": why, "original_blocks": _fmt_blocks(original),
+                "validate_incomplete_reason": why,
+                "original_blocks": "NA" if q.recovered else _fmt_blocks(original),
                 "corrected_genomic_start": "NA", "corrected_genomic_end": "NA",
                 "corrected_blocks": "NA", "corrected_vs_protein": vs,
                 "map_displacement": "NA", "map_offset_pattern": "NA", "substituted_nt": "NA",
@@ -2127,14 +2288,20 @@ def check_transcripts(queries: list[Query], genome: Genome, transcripts: dict[st
                 "mrna_vs_genome_aa_changes": "NA",
                 "unresolved_aa_positions": _ranges(range(q.aa_start, q.aa_end + 1))}))
             continue
-        r = adjust_domain(q, tx, T, contig, ref, genome)
-        disp, pattern = map_displacement(q, tx.offsets)
+        if q.recovered:
+            # No map coordinates to compare with: original_blocks and the
+            # displacement columns are NA.
+            r = recover_domain(q, tx, T, contig, ref, genome)
+            disp = pattern = "NA"
+        else:
+            r = adjust_domain(q, tx, T, contig, ref, genome)
+            disp, pattern = map_displacement(q, tx.offsets)
         cb = r["corrected_blocks"]
         dom_rows.append(_row(ADJUSTED_HEADER, {
             **base, "coordinate_status": r["coordinate_status"],
             "validate_completeness": r["completeness"],
             "validate_incomplete_reason": r["incomplete_reason"],
-            "original_blocks": _fmt_blocks(r["original_blocks"]),
+            "original_blocks": "NA" if q.recovered else _fmt_blocks(r["original_blocks"]),
             "corrected_genomic_start": cb[0][0] if cb else "NA",
             "corrected_genomic_end": cb[-1][1] if cb else "NA",
             "corrected_blocks": _fmt_blocks(cb), "corrected_vs_protein": r["vs_protein"],
@@ -2347,29 +2514,39 @@ def check_copies(queries: list[Query], found: dict[str, list[tuple[str, str, str
                  annotation: str, out_dir: str, genome: Genome,
                  proteins: dict[str, str] | None, protein_map: dict[str, str] | None,
                  transcripts: dict[str, str] | None, tx_map: dict[str, str] | None,
-                 alignments, scoring, max_positions: int) -> CopyChecks | None:
+                 alignments, scoring, max_positions: int,
+                 recover: bool = False) -> CopyChecks | None:
     """Map the queries of the run's transcripts onto each of their copies
     (list_copies) and check the copies as the run's own placements are
-    checked."""
+    checked. `queries` may include recovered ones (--recover-beyond-length):
+    they are mapped onto the copies too, and with `recover` the copy queries
+    map refuses with domain_beyond_protein_length are recovered on the copy
+    as on the run's placement."""
     res = CopyChecks(found)
     if not res.copies:
         return res
     cq = map_copies(queries, res.copies, annotation, out_dir)
     if cq is None:
         return None
-    res.where = {q.transcript_id: (q.chrom, q.strand) for q in cq}
+    rec: list[Query] = []
+    if recover:
+        rec = recover_beyond_length(
+            os.path.join(out_dir, "validate_copies"), cq, annotation, out_dir,
+            "validate_recover_copies_structure", " (copies)",
+            {c: raw for cs in res.copies.values() for c, _, raw in cs})
+    res.where = {q.transcript_id: (q.chrom, q.strand) for q in cq + rec}
     # A copy's protein is the protein of what it copies, whatever its own id
     # (GENCODE PAR copies carry a _PAR_Y suffix).
     owner = {c: t for t, cs in res.copies.items() for c, _, _ in cs}
     run_pid = {q.transcript_id: q.protein_id for q in queries}
     pmap = dict(protein_map or {})
-    for q in cq:
+    for q in cq + rec:
         pid = run_pid.get(owner.get(q.transcript_id, ""))
         if pid and q.protein_id != pid:
             pmap.setdefault(q.protein_id, pmap.get(pid, pid))
     protein_map = pmap or None
     if proteins is not None:
-        rows, _ = check_proteins(cq, genome, proteins, protein_map, max_positions)
+        rows, _ = check_proteins(cq + rec, genome, proteins, protein_map, max_positions)
         res.protein = {r["transcript_id"]: r["genome_vs_protein"]
                        for r in (_named(PROTEIN_HEADER, x) for x in rows)}
     if transcripts is not None:
@@ -2380,7 +2557,7 @@ def check_copies(queries: list[Query], found: dict[str, list[tuple[str, str, str
                     if t in tx_map:
                         cmap.setdefault(c, tx_map[t])
         rows, res.domains, _ = check_transcripts(
-            cq, genome, transcripts, True, cmap, proteins, protein_map, max_positions,
+            cq + rec, genome, transcripts, True, cmap, proteins, protein_map, max_positions,
             alignments=alignments, scoring=scoring, cds_aligned=res.cds_aligned)
         res.transcript = {r["transcript_id"]: r
                           for r in (_named(TRANSCRIPT_HEADER, x) for x in rows)}
@@ -2557,7 +2734,11 @@ def main(argv: list[str] | None = None) -> int:
                "the indel). fasta_protein_id / fasta_transcript_id: the ids looked up "
                "in the FASTA files. coordinate_status (adjusted_domains): unchanged "
                "(corrected_blocks = map's coordinates), adjusted (moved through the "
-               "alignment), no_coordinates (no requested base placed: the alignment "
+               "alignment), recovered (--recover-beyond-length: a query map refused with "
+               "domain_beyond_protein_length, placed through its --alignments record; "
+               "original_blocks, map_displacement and map_offset_pattern NA; with a verified "
+               "numbering, residues past the annotated CDS are read in the mRNA through "
+               "the record), no_coordinates (no requested base placed: the alignment "
                "places none, the transcript could not be aligned or checked, or, with "
                "--proteins, the annotated CDS numbers the residues differently from the "
                "protein, which the mRNA encodes elsewhere, and the domain cannot be "
@@ -2567,7 +2748,8 @@ def main(argv: list[str] | None = None) -> int:
                "protein, substituted_nt whether the mRNA and the genome differ there, "
                "validate_completeness / validate_incomplete_reason whether bases are "
                "missing and why. BED colour: red, adjusted and corrected_vs_protein ok "
-               "or substitution (or no --proteins); orange, corrected_vs_protein "
+               "or substitution (or no --proteins); blue, recovered and ok or "
+               "substitution; orange, corrected_vs_protein "
                "indel or not_compared; grey otherwise. "
                "Renumbering: with --proteins and an --alignments record, when the "
                "annotated CDS numbers the residues differently from the protein and "
@@ -2633,8 +2815,12 @@ def main(argv: list[str] | None = None) -> int:
                "it cannot re-anchor; no event explains them, so they get no coordinate "
                "and their residues are in unresolved_aa_positions), no_transcript (the "
                "transcript is not in --transcripts / --alignments), "
-               "contig_not_in_genome (its contig is not in --genome), unknown; several "
-               "are joined with '+'. "
+               "contig_not_in_genome (its contig is not in --genome), unknown; for the "
+               "recovered queries also no_reference (the protein is not in --proteins), "
+               "requires_alignments (no usable --alignments record: validate's own "
+               "alignment is not used to recover) and beyond_protein (residues past the "
+               "end of the protein: all, unmapped; or the tail of the range, unresolved, "
+               "the rest placed); several are joined with '+'. "
                "alignment_source: file (an --alignments record), internal, or "
                "internal:<reason> when --alignments had no usable record "
                "(not_in_file, other_contig, no_overlap, sequence_differs, "
@@ -2688,6 +2874,19 @@ def main(argv: list[str] | None = None) -> int:
                                    "run has no CDS table. Default: the annotation "
                                    "recorded in the run's run_metadata.json.")
     p.add_argument("--gtf", help="Alternative to --index.")
+    p.add_argument("--recover-beyond-length", action="store_true",
+                   help="Also place the queries map refused with "
+                        "domain_beyond_protein_length (the protein is longer than the "
+                        "annotated CDS), through the --alignments records and the "
+                        "protein; requires --proteins and --alignments. Rows in "
+                        "adjusted_domains.tsv with coordinate_status recovered (or "
+                        "no_coordinates), original_blocks and map_displacement / "
+                        "map_offset_pattern NA; blue in the BED (orange when not "
+                        "confirmed). map's files are only read; transcripts with no "
+                        "accepted query are mapped without residues from --index / "
+                        "--gtf into <out-dir>/validate_recover_structure. The recovered queries "
+                        "are also mapped onto the copies of their transcripts, and "
+                        "recovered there when map refuses them on the copy too.")
     p.add_argument("--no-copies", action="store_true",
                    help="Do not check copies of the run's transcripts on other contigs "
                         "(patches, alt loci, PAR).")
@@ -2697,6 +2896,8 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     if not (args.proteins or args.transcripts or args.alignments):
         p.error("give --proteins and/or --transcripts / --alignments")
+    if args.recover_beyond_length and not (args.proteins and args.alignments):
+        p.error("--recover-beyond-length requires --proteins and --alignments")
     try:
         scoring = tuple(float(x) for x in args.align_scoring.split(","))
         if len(scoring) != 4:
@@ -2717,12 +2918,19 @@ def main(argv: list[str] | None = None) -> int:
                              "pass --index (or --gtf) so the structure can be regenerated")
         run_dir = regenerate_structure(args.results, annotation, out_dir)
     queries, has_utr = read_run(run_dir, want_utr)
-    if not queries:
+    recovered: list[Query] = []
+    if args.recover_beyond_length:
+        recovered = recover_beyond_length(args.results, queries, annotation, out_dir)
+    if not queries and not recovered:
         raise SystemExit("the run has no mapped queries to check")
+    # map's accepted queries and the recovered ones: transcripts and their
+    # copies, protein rows (a transcript with recovered queries only has
+    # one too); validation_domains rows come from map's queries only.
+    all_queries = queries + recovered
 
     aliases = read_chrom_aliases(args.chrom_alias) if args.chrom_alias else None
     genome = Genome(args.genome, aliases)
-    check_contigs(queries, genome)
+    check_contigs(all_queries, genome)
     print(f"[validate] {len(queries)} mapped queries, {len(genome.index)} contigs",
           file=sys.stderr)
 
@@ -2733,13 +2941,13 @@ def main(argv: list[str] | None = None) -> int:
     elif annotation is None:
         print("[validate] copies: not checked (pass --index or --gtf)", file=sys.stderr)
     else:
-        found = list_copies(queries, annotation)
+        found = list_copies(all_queries, annotation)
     copy_ids = {c for cs in (found or {}).values() for c, _, _ in cs}
 
     proteins = protein_map = None
     if args.proteins:
         protein_map = read_id_map(args.id_map) if args.id_map else None
-        needed = {(protein_map or {}).get(q.protein_id, q.protein_id) for q in queries}
+        needed = {(protein_map or {}).get(q.protein_id, q.protein_id) for q in all_queries}
         seqs, sample = read_fasta(args.proteins, needed)
         proteins = {k: v.rstrip("*") for k, v in seqs.items()}
         check_ids("protein", needed, set(proteins), sample, "--id-map")
@@ -2748,7 +2956,7 @@ def main(argv: list[str] | None = None) -> int:
     transcripts = tx_map = alignments = None
     if want_tx:
         tx_map = read_id_map(args.transcript_id_map) if args.transcript_id_map else None
-        ids = {(tx_map or {}).get(q.transcript_id, q.transcript_id) for q in queries}
+        ids = {(tx_map or {}).get(q.transcript_id, q.transcript_id) for q in all_queries}
         wanted = ids | {base_transcript_id(i) for i in ids} | copy_ids
         transcripts, sample = {}, []
         if args.transcripts:
@@ -2777,9 +2985,9 @@ def main(argv: list[str] | None = None) -> int:
 
     copies = None
     if found is not None:
-        copies = check_copies(queries, found, annotation, out_dir, genome, proteins,
+        copies = check_copies(all_queries, found, annotation, out_dir, genome, proteins,
                               protein_map, transcripts, tx_map, alignments, scoring,
-                              args.max_positions)
+                              args.max_positions, args.recover_beyond_length)
     tx_status: dict[str, str] = {}
     prot_status: dict[str, str] = {}
 
@@ -2788,7 +2996,7 @@ def main(argv: list[str] | None = None) -> int:
                          "genome_vs_protein")
         drow = TableSink(os.path.join(out_dir, "validation_domains.tsv"), DOMAIN_HEADER,
                          "map_vs_protein")
-        check_proteins(queries, genome, proteins, protein_map, args.max_positions,
+        check_proteins(all_queries, genome, proteins, protein_map, args.max_positions,
                        prow, drow, copy_counts(copies, "protein") if copies is not None else None,
                        prot_status)
         prow.close()
@@ -2809,7 +3017,7 @@ def main(argv: list[str] | None = None) -> int:
         diffs = TableSink(os.path.join(out_dir, "transcript_differences.tsv"),
                           DIFFERENCE_HEADER, "kind")
         sources: Counter = Counter()
-        check_transcripts(queries, genome, transcripts, has_utr, tx_map, proteins,
+        check_transcripts(all_queries, genome, transcripts, has_utr, tx_map, proteins,
                           protein_map, args.max_positions, trows, arows, bed, diffs,
                           alignments, scoring, sources,
                           copy_counts(copies, "transcript") if copies is not None else None, tx_status)
@@ -2834,7 +3042,7 @@ def main(argv: list[str] | None = None) -> int:
                  "(*_rna_from_genomic.fna)?")
 
     if copies is not None:
-        rows = copy_rows(copies, queries, tx_status, prot_status, want_tx,
+        rows = copy_rows(copies, all_queries, tx_status, prot_status, want_tx,
                          bool(args.proteins))
         sink = TableSink(os.path.join(out_dir, "transcript_copies.tsv"), COPY_HEADER,
                          "copy_genome_vs_mrna")
