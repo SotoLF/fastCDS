@@ -92,7 +92,7 @@ def test_cds_unaligned_copy_does_not_match():
     the status carries the coverage (identical / utr_only need the whole
     reference CDS compared), so an identical copy counts."""
     res = fv.CopyChecks({"T1": [("T1_1", "chrP", "+"), ("T1_2", "chrQ", "+")]})
-    row = lambda st: {"genome_vs_mrna": st, "mrna_outside_exons_nt": 0}
+    row = lambda st: {"genome_vs_mrna": st, "mrna_unaligned_terminal_nt": 0}
     res.transcript = {"T1_1": row("cds_unaligned"), "T1_2": row("identical")}
     assert fv.copy_counts(res, "transcript") == {"T1": (2, 1, 0)}
 

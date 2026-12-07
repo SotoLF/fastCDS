@@ -3,7 +3,7 @@ so they need it compared whole (identical, the whole evaluated mRNA too);
 otherwise cds_unaligned. A difference found in the CDS keeps its status
 whatever the coverage. cds_unaligned_nt counts in the protein's frame (mRNA
 bases) or the annotated one (genome bases); NA when, without the protein's
-frame, an mRNA end outside the exons may be coding. A 3' end past an
+frame, an unaligned mRNA end may be coding. A 3' end past an
 annotated stop that reads as a stop in the mRNA is 3' UTR."""
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ def _run(binary, tmp_path, gtf, fa, mrna, protein=None):
     extra = ["--proteins", tv.protein_fasta(tmp_path, protein)] if protein else []
     tx, adj = tv.run_tx(out, fa, tv.transcript_fasta(tmp_path, mrna), *extra)
     t = tx[0]
-    return (t["genome_vs_mrna"], t["cds_unaligned_nt"], t["mrna_outside_exons_nt"]), adj["D"]
+    return (t["genome_vs_mrna"], t["cds_unaligned_nt"], t["mrna_unaligned_terminal_nt"]), adj["D"]
 
 
 # Annotated CDS 20-94 (25 codons), exons 10-110; the stop codon at 95-97.
@@ -48,7 +48,7 @@ def _stop_case(tmp_path, stop="TAA"):
 
 
 def test_3p_end_past_a_valid_stop_is_utr(binary, tmp_path):
-    """No protein frame: the 3' end outside the exons follows the annotated
+    """No protein frame: the unaligned 3' end follows the annotated
     stop, read as a stop in the mRNA: 3' UTR (before: identical)."""
     gtf, fa, g = _stop_case(tmp_path)
     tx, d = _run(binary, tmp_path, gtf, fa, g[9:110] + EXTRA3)
@@ -79,7 +79,7 @@ def test_stop_out_of_the_mrna_frame_is_not_valid(binary, tmp_path):
 
 
 def test_5p_end_without_a_frame_is_unknown(binary, tmp_path):
-    """No protein frame: a 5' end outside the exons may hold the start of
+    """No protein frame: an unaligned 5' end may hold the start of
     the protein, NA (before: identical); a substitution keeps its status."""
     gtf, fa, g = _stop_case(tmp_path)
     tx, _ = _run(binary, tmp_path, gtf, fa, EXTRA5 + g[9:110])
@@ -165,7 +165,7 @@ def _copy_case(binary, tmp_path, after_cds):
     tx = read_tsv(out / "validation_transcripts.tsv")[0]
     c = read_tsv(out / "transcript_copies.tsv")[0]
     return (tx["genome_vs_mrna"], tx["n_copies_matching_cds"],
-            c["copy_genome_vs_mrna"], c["copy_mrna_outside_exons_nt"])
+            c["copy_genome_vs_mrna"], c["copy_mrna_unaligned_terminal_nt"])
 
 
 @pytest.mark.parametrize("after_cds,copy_status,matching", [
@@ -180,7 +180,7 @@ def test_copy_counts_follow_the_status():
     """Without cds_aligned: identical / utr_only count, cds_unaligned does not,
     nor a CDS difference."""
     res = fv.CopyChecks({"T1": [(c, "chrP", "+") for c in ("A", "B", "C", "D", "E")]})
-    res.transcript = {c: {"genome_vs_mrna": s, "mrna_outside_exons_nt": 9}
+    res.transcript = {c: {"genome_vs_mrna": s, "mrna_unaligned_terminal_nt": 9}
                       for c, s in zip("ABCDE", ("identical", "utr_only", "cds_unaligned",
                                                  "cds_substitution", "unalignable"))}
     assert fv.copy_counts(res, "transcript") == {"T1": (5, 2, 1)}

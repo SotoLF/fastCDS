@@ -744,9 +744,9 @@ def test_copy_cut_by_the_end_of_its_contig_is_partial(binary, tmp_path):
     rna = transcript_fasta(tmp_path, region, tid="NM_000011")
     fv.main(["--results", str(out), "--genome", str(fa), "--transcripts", str(rna)])
     tx = read_tsv(out / "validation_transcripts.tsv")[0]
-    assert (tx["genome_vs_mrna"], tx["mrna_outside_exons_nt"]) == ("identical", "0")   # poly(A) only
+    assert (tx["genome_vs_mrna"], tx["mrna_unaligned_terminal_nt"]) == ("identical", "0")   # poly(A) only
     c = read_tsv(out / "transcript_copies.tsv")[0]
-    assert (c["copy_genome_vs_mrna"], c["copy_mrna_outside_exons_nt"]) == ("cds_unaligned", "15")
+    assert (c["copy_genome_vs_mrna"], c["copy_mrna_unaligned_terminal_nt"]) == ("cds_unaligned", "15")
     assert (tx["n_copies"], tx["n_copies_matching_cds"], tx["n_copies_unchecked"]) == ("1", "0", "0")       # neither matching nor unchecked
 
 
@@ -845,7 +845,7 @@ def test_copy_counts_zero_and_cds_coverage():
     (CDS not compared whole) does not (v14/06: no separate cds_aligned)."""
     res = fv.CopyChecks({"T1": [("T1_1", "chrP", "+"), ("T1_2", "chrQ", "+"),
                                 ("T1_3", "chrR", "+")]})
-    row = lambda st: {"genome_vs_mrna": st, "mrna_outside_exons_nt": 0}
+    row = lambda st: {"genome_vs_mrna": st, "mrna_unaligned_terminal_nt": 0}
     res.transcript = {"T1_1": row("identical"), "T1_2": row("cds_unaligned"), "T1_3": row("unalignable")}
     res.protein = {"T1_1": "ok", "T1_2": "ok"}
     tx = fv.copy_counts(res, "transcript")

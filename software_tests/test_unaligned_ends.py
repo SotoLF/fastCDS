@@ -1,6 +1,6 @@
 """PECAM1 (GRCh37, NM_000442): mRNA bases outside the aligned span (an
 --alignments soft clip; validate's own alignment of an mRNA end the
-annotation does not cover) are mrna_outside_exons_nt, not an insertion, at
+annotation does not cover) are mrna_unaligned_terminal_nt, not an insertion, at
 either end. Real CIGAR insertions are kept, and an insertion just before the
 first coding base is 5'UTR unless its bases reach the annotated CDS (residue
 1 then). The genome_vs_mrna categories are unchanged."""
@@ -45,7 +45,7 @@ def run(binary, tmp_path, exons, cds, mrna_of, cigar=None, cds_seq=CDS, phase=0,
 
 def _tx(t):
     return (t["alignment_source"], t["genome_vs_mrna"], t["cds_indels"],
-            t["cds_transcript_only_nt"], t["utr_events"], t["mrna_outside_exons_nt"])
+            t["cds_transcript_only_nt"], t["utr_events"], t["mrna_unaligned_terminal_nt"])
 
 
 @pytest.mark.parametrize("cigar,source", [("30S75=20S", "file"), (None, "internal")])
@@ -54,7 +54,7 @@ def test_unaligned_ends_are_not_insertions(binary, tmp_path, cigar, source):
     model) and the mRNA has 30 extra bases before it and 20 after: no
     difference (before: a CDS insertion with a negative residue, 5' only).
     v14/06: the protein's frame shows the whole CDS compared, but not the
-    whole mRNA: utr_only (identical needs mrna_outside_exons_nt 0)."""
+    whole mRNA: utr_only (identical needs mrna_unaligned_terminal_nt 0)."""
     tx, d, diffs = run(binary, tmp_path, [(20, 94)], [(20, 94)],
                        lambda g: EXTRA5 + g[19:94] + EXTRA3, cigar)
     assert diffs == []

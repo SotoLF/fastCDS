@@ -1185,8 +1185,8 @@ def align(G: str, T: str, gi: int = 0, tj: int = 0, scoring=None
     end the annotation does not cover matching the first annotated bases).
     If _resync from the start finds mRNA-only bases there, the alignment
     starts after them (an insertion at the start, which align_transcript
-    counts as mRNA outside the exons, as an --alignments soft clip) when that
-    scores better than keeping the run: an mRNA end outside the exons is free,
+    counts in mrna_unaligned_terminal_nt, as an --alignments soft clip) when that
+    scores better than keeping the run: an unaligned mRNA end is free,
     so the k matches of the run must outweigh the gap they avoid (k * match <
     -(gap open + n * gap extend)). Otherwise (a substitution or an indel near
     the start, genome-only bases, a repeat) the run is kept, as before."""
@@ -1415,7 +1415,7 @@ def _from_alignment(aln: Alignment, G: str, gpos: list[int], T: str, use_utr: bo
         events.append(Event("del", 0, t0, g0))
     # Transcript bases before the first aligned base (a soft clip, an mRNA 5'
     # end the annotation does not cover) are not an event: they are counted in
-    # mrna_outside_exons_nt, as those after the last aligned base.
+    # mrna_unaligned_terminal_nt, as those after the last aligned base.
     bg, bt, bn = g0, t0, 0
     sub = None
     prev_g, prev_t = g0 - 1, t0 - 1
@@ -1463,9 +1463,12 @@ class TxAlignment:
     differences: list[list] = field(default_factory=list)  # rows of transcript_differences.tsv
     # file (an --alignments record), internal, or internal:<why no record was used>
     source: str = "internal"
-    # mRNA bases before the first and after the last aligned base, a poly(A)
-    # tail excluded: the annotated exons cover only part of the mRNA (a copy
-    # cut by the end of a patch or alt locus). -1: not measured (CDS only).
+    # mrna_unaligned_terminal_nt: mRNA bases before the first and after the
+    # last aligned base (5' and 3' ends), unaligned 3' A bases (poly(A))
+    # excluded: a soft / hard clip or terminal insertion of the record, an mRNA
+    # end the annotated exons do not cover (a copy cut by the end of a patch or
+    # alt locus), or where validate's own alignment stops before the end of
+    # the exons. -1: not measured (aligned_on = cds), reported NA.
     outside_nt: int = 0
     # Does residue 1 of the source protein start, in the mRNA, where the
     # annotated CDS numbering puts it? False: the corrected coordinates are
@@ -1641,7 +1644,7 @@ def align_transcript(q: Query, genome: Genome, contig: str, T: str,
                 return TxAlignment("unalignable", mode, source=source)
         blocks, events = align(G, T, gi, tj, scoring)
         # mRNA bases before the first / after the last aligned base are
-        # mrna_outside_exons_nt, not an insertion (as with an --alignments record).
+        # mrna_unaligned_terminal_nt, not an insertion (as with an --alignments record).
         events = [e for e in events
                   if not (e.kind == "ins" and (e.t == 0 or e.t + e.n == len(T)))]
         if sum(n for _, _, n in blocks) < 0.8 * (min(len(G), len(T)) if use_utr else len(G)):
@@ -1801,7 +1804,7 @@ def _cds_unaligned(tx: TxAlignment, T: str, frame: tuple[int, int] | None) -> in
       inside the span are insertions, already events.
     - Annotated frame: the annotated coding bases without an mRNA base and no
       genome-only event that explains them (tx.cds_unaligned_nt), counted on
-      the genome. An mRNA end outside the exons may be coding (the protein
+      the genome. An unaligned mRNA end may be coding (the protein
       can start before the annotated CDS): None (unknown), unless it is a 3'
       end past an annotated stop that reads as a stop in the mRNA (3' UTR).
     With aligned_on = cds only the CDS is aligned: the mRNA outside it is
@@ -2021,7 +2024,7 @@ def _mrna_to_genome(q: Query, genome: Genome, contig: str, tx: TxAlignment,
                     T: str) -> list[tuple[int, str]]:
     """Per mRNA base, its genomic coordinate and genome-side base through the
     alignment's blocks over the annotated exons, or (-1, '-') where the
-    alignment gives it none (soft clip, insertion, outside the exons)."""
+    alignment gives it none (soft clip, insertion, unaligned end)."""
     G, gpos, _, _ = _spliced(q, genome, contig, _pieces(q, tx.mode == "exons", tx.record_introns))
     out = [(-1, "-")] * len(T)
     blocks = tx.blocks if tx.status == "aligned" else [(0, 0, min(len(G), len(T)))]
@@ -2420,7 +2423,7 @@ def _transcript_row(q: Query, tid: str, tx: TxAlignment, T: str,
                                      "cds_transcript_only_nt", "cds_genome_only_nt",
                                      "cds_unaligned_nt",
                                      "utr_events", "cds_ambiguous_repeat",
-                                     "first_coordinate_shift_aa", "mrna_outside_exons_nt")}}
+                                     "first_coordinate_shift_aa", "mrna_unaligned_terminal_nt")}}
     lead_ = _lead(q.cds_start_phase)
     ref_ = (proteins.get((protein_map or {}).get(q.protein_id, q.protein_id))
             if proteins is not None else None)
@@ -2482,7 +2485,7 @@ def _transcript_row(q: Query, tid: str, tx: TxAlignment, T: str,
             "utr_events": len(in_utr),
             "cds_ambiguous_repeat": str(any(e.ambiguous for e in in_cds)).lower(),
             "first_coordinate_shift_aa": first_shift,
-            "mrna_outside_exons_nt": "NA" if tx.outside_nt < 0 else tx.outside_nt}
+            "mrna_unaligned_terminal_nt": "NA" if tx.outside_nt < 0 else tx.outside_nt}
 
 
 # --------------------------------------------------------------------------- #
@@ -2548,7 +2551,7 @@ TRANSCRIPT_HEADER = [
     "genome_vs_mrna", "mrna_vs_protein", "alignment_source", "aligned_on",
     "cds_substituted_nt", "cds_indels", "cds_transcript_only_nt", "cds_genome_only_nt",
     "cds_unaligned_nt", "utr_events", "cds_ambiguous_repeat", "first_coordinate_shift_aa",
-    "mrna_outside_exons_nt", "n_copies", "n_copies_matching_cds", "n_copies_unchecked",
+    "mrna_unaligned_terminal_nt", "n_copies", "n_copies_matching_cds", "n_copies_unchecked",
 ]
 DIFFERENCE_HEADER = [
     "transcript_id", "gene_name", "chrom", "strand", "region", "kind", "genomic_start",
@@ -2567,7 +2570,7 @@ COPY_HEADER = [
     "transcript_id", "protein_id", "gene_name", "chrom", "genome_vs_mrna",
     "genome_vs_protein", "copy_transcript_id", "copy_chrom", "copy_strand",
     "copy_genome_vs_mrna", "copy_genome_vs_protein", "copy_cds_substituted_nt",
-    "copy_cds_indels", "copy_mrna_outside_exons_nt", "copy_alignment_source",
+    "copy_cds_indels", "copy_mrna_unaligned_terminal_nt", "copy_alignment_source",
 ]
 
 
@@ -2720,7 +2723,7 @@ def copy_rows(res: CopyChecks, queries: list[Query], tx_status: dict[str, str],
                     res.protein.get(c, "not_mapped") if with_prot else "NA",
                 "copy_cds_substituted_nt": tr["cds_substituted_nt"] if tr else "NA",
                 "copy_cds_indels": tr["cds_indels"] if tr else "NA",
-                "copy_mrna_outside_exons_nt": tr["mrna_outside_exons_nt"] if tr else "NA",
+                "copy_mrna_unaligned_terminal_nt": tr["mrna_unaligned_terminal_nt"] if tr else "NA",
                 "copy_alignment_source": tr["alignment_source"] if tr else "NA"}))
     return rows
 
@@ -2808,20 +2811,20 @@ def main(argv: list[str] | None = None) -> int:
                "coverage), cds_unaligned (no difference in the CDS compared, but it "
                "could not be shown to be compared whole: cds_unaligned_nt > 0 or NA), "
                "utr_only (the whole CDS compared without a difference; outside it, "
-               "differences or mRNA bases outside the exons that are known not to be "
+               "differences or unaligned terminal mRNA bases that are known not to be "
                "coding), identical (everything evaluated aligned without a difference: "
                "with aligned_on = exons the whole mRNA, poly(A) tail excluded, so "
-               "mrna_outside_exons_nt is 0; with aligned_on = cds only the CDS, the "
-               "UTRs are not evaluated and mrna_outside_exons_nt is NA), unalignable, "
+               "mrna_unaligned_terminal_nt is 0; with aligned_on = cds only the CDS, the "
+               "UTRs are not evaluated and mrna_unaligned_terminal_nt is NA), unalignable, "
                "no_transcript, contig_not_in_genome. cds_unaligned_nt: bases of the "
                "reference CDS the alignment does not compare. Two frames: with the "
                "protein's frame, its coding bases before the first / after the last "
-               "aligned mRNA base, counted on the mRNA (part of mrna_outside_exons_nt, "
+               "aligned mRNA base, counted on the mRNA (part of mrna_unaligned_terminal_nt, "
                "the rest is UTR); in the annotated frame, annotated coding bases "
                "without an mRNA base that no genome-only event explains, counted on "
                "the genome. 0: the whole reference CDS compared. NA: the transcript "
-               "could not be aligned or checked, or, in the annotated frame, an mRNA "
-               "end outside the exons may be coding (a 5' end, which can hold the "
+               "could not be aligned or checked, or, in the annotated frame, an "
+               "unaligned mRNA end may be coding (a 5' end, which can hold the "
                "start of the protein; a 3' end unless the annotated stop codon reads "
                "as a stop in the mRNA, in the frame of the annotated start, before "
                "it), so how much of the CDS is missing cannot be told; "
@@ -2854,9 +2857,20 @@ def main(argv: list[str] | None = None) -> int:
                "per event: an event with coding and UTR bases has region 5'UTR+CDS or "
                "CDS+3'UTR and counts only its coding nt (cds_transcript_only_nt, "
                "cds_substituted_nt), once in cds_indels and not in utr_events. mRNA bases "
-               "before the first or after the last aligned base (a soft clip, an mRNA end "
-               "the annotation does not cover) are not differences but "
-               "mrna_outside_exons_nt. Still in the annotated numbering, by "
+               "before the first or after the last aligned base are not differences: "
+               "mrna_unaligned_terminal_nt counts them, at the 5' and 3' ends: a soft or "
+               "hard clip or a terminal insertion of the --alignments record, an mRNA end "
+               "the annotated exons do not cover, or the end of the mRNA after the point "
+               "where validate's own alignment stops before the end of the exons. "
+               "Unaligned A bases at the 3' end (a poly(A) tail) are not counted; "
+               "unaligned bases inside the alignment are insertions "
+               "(transcript_differences), not counted here. NA with aligned_on = cds "
+               "(only the CDS is aligned) or when the transcript was not aligned. Unlike "
+               "cds_unaligned_nt (bases of the reference CDS not compared), it counts "
+               "every unaligned terminal mRNA base, coding or not: with the protein's "
+               "frame cds_unaligned_nt is part of it and the rest is UTR. "
+               "transcript_copies: copy_mrna_unaligned_terminal_nt, the same for the "
+               "copy. Still in the annotated numbering, by "
                "definition: first_coordinate_shift_aa. "
                "fasta_protein_id / fasta_transcript_id: the ids looked up "
                "in the FASTA files. coordinate_status (adjusted_domains): unchanged "

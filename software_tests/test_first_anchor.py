@@ -2,7 +2,7 @@
 alignment needs an anchor too. An mRNA 5' end the annotated exons do not
 cover, whose first 1-2 bases match the first annotated bases by chance, is
 not an insertion after those bases: the alignment starts after the mRNA-only
-bases (mrna_outside_exons_nt), as with an --alignments soft clip. A real
+bases (mrna_unaligned_terminal_nt), as with an --alignments soft clip. A real
 indel or substitution near the start, also in a repeat, is kept."""
 
 from __future__ import annotations
@@ -104,7 +104,7 @@ def _run(binary, tmp_path, chance, proteins, sam_contig=None):
     tx, adj = tv.run_tx(out, fa, tv.transcript_fasta(tmp_path, mrna), *extra)
     diffs = read_tsv(out / "transcript_differences.tsv")
     t, d = tx[0], adj["D"]
-    return ((t["alignment_source"], t["genome_vs_mrna"], t["cds_unaligned_nt"], t["mrna_outside_exons_nt"]),
+    return ((t["alignment_source"], t["genome_vs_mrna"], t["cds_unaligned_nt"], t["mrna_unaligned_terminal_nt"]),
             diffs, (d["coordinate_status"], d["original_blocks"], d["corrected_blocks"]))
 
 
