@@ -1457,7 +1457,9 @@ class TxAlignment:
     # coding base: (genomic position or -1 when the genome lacks the base,
     # transcript index, genome-side base). Only kept when the CDS is affected.
     cds_bases: list[tuple[int, int, str]] | None = None
-    first_moved: int | None = None   # index in cds_bases where positions start to move
+    # index in cds_bases of the first annotated coding base a genome/mRNA difference
+    # moves (first_coordinate_shift_aa, annotated numbering, no renumbering)
+    first_moved: int | None = None
     differences: list[list] = field(default_factory=list)  # rows of transcript_differences.tsv
     # file (an --alignments record), internal, or internal:<why no record was used>
     source: str = "internal"
@@ -2184,11 +2186,11 @@ def adjust_domain(q: Query, tx: TxAlignment, T: str, contig: str | None,
     row["unresolved"] = unresolved
     if ref is not None:
         row["vs_protein"] = _vs_protein("".join(encoded), ref, q.aa_start)
-    # coordinate_status says only what happened to the coordinates; whether
-    # the genome there encodes the protein is corrected_vs_protein (a
-    # correction is confirmed up to residues the genome lacks and residue
-    # substitutions), mRNA/genome differences are substituted_nt and
-    # missing bases are completeness.
+    # coordinate_status says only what happened to the coordinates; how the
+    # sequence the genome encodes there compares with the protein is
+    # corrected_vs_protein (sequence agreement, not positional certainty),
+    # mRNA/genome differences are substituted_nt and missing bases are
+    # completeness.
     if not corrected:
         # The alignment places none of the requested bases.
         row["coordinate_status"] = "no_coordinates"
@@ -2197,14 +2199,17 @@ def adjust_domain(q: Query, tx: TxAlignment, T: str, contig: str | None,
     return row
 
 
-# vs_protein values that do not confirm the coordinates against the protein.
+# vs_protein values shown in orange: the genome at the coordinates does not encode
+# the protein's residues (indel) or nothing was compared (not_compared).
+# A sequence description, not a verdict on the coordinates.
 UNCONFIRMED = ("indel", NOT_COMPARED)
 
 
 def _bed_rgb(coordinate_status: str, vs_protein: str) -> str:
-    """BED colour, as before v10: red, adjusted and confirmed by the protein (or
-    no protein given); orange, not confirmed (adjusted, recovered or not); blue,
-    recovered (--recover-beyond-length) and confirmed; grey, unchanged."""
+    """BED colour, as before v10: red, adjusted and corrected_vs_protein ok or
+    substitution (or no protein given); orange, indel or not_compared
+    (adjusted, recovered or not); blue, recovered (--recover-beyond-length) and ok
+    or substitution; grey, unchanged."""
     if vs_protein in UNCONFIRMED:
         return "230,145,56"
     if coordinate_status == "recovered":
@@ -2819,10 +2824,22 @@ def main(argv: list[str] | None = None) -> int:
                "it), so how much of the CDS is missing cannot be told; "
                "mrna_vs_protein: the mRNA's translation (from the "
                "start of its CDS when part of the CDS is not aligned) against "
-               "the protein. first_coordinate_shift_aa: the first residue whose genomic "
-               "coordinate differs from map's (NA when none moves, also when the GTF "
-               "already models the indels; in a repeat it can be one residue before "
-               "the indel). transcript_differences region and residue, and the cds_* "
+               "the protein. first_coordinate_shift_aa: the first residue, numbered on "
+               "the annotated CDS as map numbers the queries, from which a genome/mRNA "
+               "difference moves the coordinates of the annotated codons away from "
+               "map's: an mRNA-only insertion entering the CDS, a deleted (genome-only) "
+               "coding base, a coding base the alignment leaves unplaced, or bases of an "
+               "annotated gap the mRNA has. Only that effect: it never includes the "
+               "renumbering. When the annotated CDS numbers the residues differently "
+               "from the protein (renumbered through an --alignments record, or "
+               "discarded), the coordinates validate outputs differ from map's from "
+               "residue 1 whatever this column says (see coordinate_status), and the "
+               "column still describes the annotated codons. It is the first residue "
+               "that moves, not every later one: a later indel can bring the "
+               "coordinates back to map's. In a repeat it can be one residue before the "
+               "indel. NA: no difference moves an annotated codon (none in the CDS, "
+               "or the GTF already models the indels), or the transcript was not "
+               "aligned. transcript_differences region and residue, and the cds_* "
                "counts and genome_vs_mrna (cds_indel / cds_substitution): where each "
                "difference lies in the mRNA relative to the protein's CDS there, when "
                "--proteins verifies the numbering (the mRNA encodes the protein from the "
@@ -2836,8 +2853,8 @@ def main(argv: list[str] | None = None) -> int:
                "cds_substituted_nt), once in cds_indels and not in utr_events. mRNA bases "
                "before the first or after the last aligned base (a soft clip, an mRNA end "
                "the annotation does not cover) are not differences but "
-               "mrna_outside_exons_nt. Still in the annotated frame: "
-               "first_coordinate_shift_aa. "
+               "mrna_outside_exons_nt. Still in the annotated numbering, by "
+               "definition: first_coordinate_shift_aa. "
                "fasta_protein_id / fasta_transcript_id: the ids looked up "
                "in the FASTA files. coordinate_status (adjusted_domains): unchanged "
                "(corrected_blocks = map's coordinates), adjusted (moved through the "
@@ -2857,7 +2874,8 @@ def main(argv: list[str] | None = None) -> int:
                "missing and why. BED colour: red, adjusted and corrected_vs_protein ok "
                "or substitution (or no --proteins); blue, recovered and ok or "
                "substitution; orange, corrected_vs_protein "
-               "indel or not_compared; grey otherwise. "
+               "indel (sequence discrepancy) or not_compared (no "
+               "comparison made); grey otherwise. "
                "Renumbering: with --proteins and an --alignments record, when the "
                "annotated CDS numbers the residues differently from the protein and "
                "the mRNA encodes the whole protein at exactly one position, each "
@@ -2885,7 +2903,11 @@ def main(argv: list[str] | None = None) -> int:
                "placed are compared), substitution, indel (as for "
                "proteins), not_compared (no residue could be compared: no corrected "
                "coordinate, or every codon lacks a base or reads X), NA (no --proteins, "
-               "or the protein is not in the file). "
+               "or the protein is not in the file). It describes sequence agreement, "
+               "not whether the coordinates are right: differing residues are usually "
+               "mRNA/genome differences (mrna_vs_genome_aa_changes), and in tandem "
+               "repeats a domain can translate correctly on another copy of the repeat "
+               "unit. "
                "validate_completeness (adjusted_domains*.tsv): complete | partial | unmapped, the "
                "share of the requested bases with a coordinate in corrected_blocks, "
                "independent of status (ok/corrected do not imply complete); unmapped "
@@ -2973,8 +2995,8 @@ def main(argv: list[str] | None = None) -> int:
                         "annotated CDS), through the --alignments records and the "
                         "protein; requires --proteins and --alignments. Rows in "
                         "adjusted_domains.tsv with coordinate_status recovered (or "
-                        "no_coordinates), original_blocks NA; blue in the BED (orange when not "
-                        "confirmed). map's files are only read; transcripts with no "
+                        "no_coordinates), original_blocks NA; blue in the BED (orange when "
+                        "corrected_vs_protein is indel or not_compared). map's files are only read; transcripts with no "
                         "accepted query are mapped without residues from --index / "
                         "--gtf into <out-dir>/validate_recover_structure. The recovered queries "
                         "are also mapped onto the copies of their transcripts, and "
