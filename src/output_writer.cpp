@@ -141,9 +141,13 @@ const char* kUnmappedHeader =
 
 void append_summary_row(std::ostream& f, const DomainResult& r) {
     if (!r.mapped) {
+        // Refused query: the ids map resolved before refusing it (version
+        // stripped, as in every other row and in unmapped_domains.tsv).
         f << r.domain.input_id << "\t";
-        w_str_or_na(f, r.domain.protein_id);
-        f << "\tNA\tNA\tNA\t";
+        w_str_or_na(f, r.unmapped.protein_id);
+        f << "\t";
+        w_str_or_na(f, r.unmapped.transcript_id);
+        f << "\tNA\tNA\t";
         w_str_or_na(f, r.domain.domain_id);
         f << "\tNA\tNA\t";
         if (r.domain.has_domain()) {
@@ -336,7 +340,9 @@ void append_bed12_row(std::ostream& f, const DomainResult& r) {
 void append_unmapped_row(std::ostream& f, const DomainResult& r) {
     if (r.mapped) return;
     const auto& u = r.unmapped;
-    f << u.input_id << "\t" << u.protein_id << "\t";
+    f << u.input_id << "\t";
+    w_str_or_na(f, u.protein_id);     // NA (not empty) for a non-coding transcript
+    f << "\t";
     if (r.domain.has_domain()) f << u.aa_start << "\t" << u.aa_end;
     else f << "NA\tNA";
     f << "\t";

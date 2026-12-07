@@ -139,7 +139,9 @@ struct MappingSummaryRow {
 
 struct UnmappedDomainRow {
     std::string input_id;
-    std::string protein_id;
+    std::string protein_id;      // version stripped, like every written id
+    std::string transcript_id;   // resolved before the refusal, else empty (NA);
+                                 // written to the summary, not to unmapped_domains.tsv
     uint32_t aa_start;
     uint32_t aa_end;
     std::string domain_id;

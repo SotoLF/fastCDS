@@ -247,8 +247,10 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
     }
 
     if (!intervals || intervals->empty()) {
+        // Ids are written version-stripped everywhere, as the index stores
+        // them; the lookup itself is unchanged.
         R.unmapped.input_id = d.input_id;
-        R.unmapped.protein_id = d.protein_id;
+        R.unmapped.protein_id = utils::strip_version(d.protein_id);
         R.unmapped.aa_start = d.start;
         R.unmapped.aa_end = d.end;
         R.unmapped.domain_id = d.domain_id;
@@ -261,6 +263,7 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
     if (cds_tx.empty()) {
         R.unmapped.input_id = d.input_id;
         R.unmapped.protein_id = resolved_protein_id;
+        R.unmapped.transcript_id = resolved_transcript_id;   // known already
         R.unmapped.aa_start = d.start;
         R.unmapped.aa_end = d.end;
         R.unmapped.domain_id = d.domain_id;
@@ -325,6 +328,7 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
     if (d.has_domain() && dg.ranges.empty()) {
         R.unmapped.input_id = d.input_id;
         R.unmapped.protein_id = resolved_protein_id;
+        R.unmapped.transcript_id = transcript_id;            // resolved above
         R.unmapped.aa_start = d.start;
         R.unmapped.aa_end = d.end;
         R.unmapped.domain_id = d.domain_id;

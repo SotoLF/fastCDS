@@ -194,8 +194,8 @@ One row per input query, written for every `--output` mode.
 | Column | Type | Meaning |
 |---|---|---|
 | `input_id` | string | User-supplied identifier |
-| `protein_id` | string | Normalised (version suffix stripped) |
-| `transcript_id` | string | Transcript that this protein belongs to |
+| `protein_id` | string | Protein, version suffix stripped - in every row and every output file, refused queries included; `NA` for a non-coding transcript query |
+| `transcript_id` | string | Transcript of the protein, version stripped (RefSeq copy suffixes such as `_1` kept). For a refused query, the transcript map had resolved before refusing it (`domain_beyond_protein_length`, `no_overlap`, `no_CDS_for_protein`); `NA` when nothing was resolved (`protein_not_in_index`) |
 | `gene_id` | string | Ensembl gene id |
 | `gene_name` | string | HGNC-style gene symbol |
 | `domain_id` | string | BED column 4 (if any) |
@@ -279,7 +279,7 @@ Written only when at least one query failed.
 
 | Column | Meaning |
 |---|---|
-| `input_id`, `protein_id`, `aa_start`, `aa_end`, `domain_id` | identity (`protein_id = NA` for non-coding ENST queries) |
+| `input_id`, `protein_id`, `aa_start`, `aa_end`, `domain_id` | identity; `protein_id` version stripped as in the summary (`NA` for non-coding transcript queries) |
 | `reason` | one of: `protein_not_in_index`, `no_CDS_for_protein`, `domain_beyond_protein_length`, `no_overlap` |
 
 When half or more of the query ids are not in the index, or they come from another annotation, `map` also prints to stderr which kind of ids the BED and the index hold (Ensembl, RefSeq, UniProt, other), with a few examples. If nothing maps because the ids belong to another annotation (UniProt accessions or RefSeq ids against an Ensembl index, for example), the outputs are still written but `map` exits with status 3. UniProt accessions must first be converted to the index's protein ids, e.g. with `parsing/prepare_from_uniprot_features.py`.
