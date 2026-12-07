@@ -50,7 +50,7 @@ import csv
 import os
 import re
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import Iterable
 
@@ -68,7 +68,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 # --------------------------------------------------------------------------- #
 
 def _as_intron(kind: str) -> str:
-    """Alignment gaps (a few nt between exons) are drawn like introns."""
+    """`gap` rows (runs before v14: spaces under 30 nt) are drawn like introns."""
     return "intron" if kind == "gap" else kind
 
 
@@ -93,6 +93,27 @@ class Segment:
     plot_group: str
     is_mane_select: str = "NA"
     is_ensembl_canonical: str = "NA"
+    # feature_order_genomic: map numbers each query's rows 1..n, which is what
+    # tells two queries with the same input_id apart (see _group_queries)
+    order_genomic: int | None = None
+
+
+def _query_label(row, get=lambda r, k: r.get(k, "")) -> str:
+    """The label shown as ``domain=...``: the BED column 4 of the query.
+
+    Runs written before v9 have a ``domain_id`` column (``NA`` when the BED
+    had no column 4). Newer runs drop it and carry the label in ``input_id``;
+    a query without a label then has input_id = the protein / transcript id
+    as given (structure only) or ``id:start-end``. Only the bare id gives no
+    label, since it would repeat protein_id / transcript_id."""
+    if "domain_id" in row:
+        v = str(get(row, "domain_id") or "")
+        return "" if v in ("NA", "nan") else v
+    iid = str(get(row, "input_id") or "")
+    bare = iid.rsplit(".", 1)[0] if iid.rsplit(".", 1)[-1].isdigit() else iid
+    if bare in (str(get(row, "protein_id") or ""), str(get(row, "transcript_id") or "")):
+        return ""
+    return iid
 
 
 def _i_or_none(x: str) -> int | None:
@@ -105,8 +126,12 @@ def _i_or_none(x: str) -> int | None:
 
 
 def load_isoform_tsv(path: str) -> dict[str, list[Segment]]:
-    """Group rows by input_id, preserving file order within each group."""
-    by_id: dict[str, list[Segment]] = defaultdict(list)
+    """Group rows by query, preserving file order within each group. The
+    keys are the input_ids; an input_id shared by several queries (isoforms,
+    proteins, ranges or repeated rows) gets one key per query (see
+    _group_queries), with ranges from the sibling domain_mapping_summary.tsv
+    when it is there."""
+    rows: list[Segment] = []
     with open(path, "r", newline="") as fh:
         reader = csv.DictReader(fh, delimiter="\t")
         required = {
@@ -124,7 +149,7 @@ def load_isoform_tsv(path: str) -> dict[str, list[Segment]]:
                 gene_name=row.get("gene_name", "") or "",
                 transcript_id=row.get("transcript_id", "") or "",
                 protein_id=row.get("protein_id", "") or "",
-                domain_id=row.get("domain_id", "") or "",
+                domain_id=_query_label(row),
                 chrom=row.get("chrom", "") or "",
                 strand=row.get("strand", "+") or "+",
                 feature_type=_as_intron(row.get("feature_type", "") or ""),
@@ -139,8 +164,15 @@ def load_isoform_tsv(path: str) -> dict[str, list[Segment]]:
                 plot_group=_as_intron(row.get("plot_group", "") or ""),
                 is_mane_select=row.get("is_mane_select", "NA") or "NA",
                 is_ensembl_canonical=row.get("is_ensembl_canonical", "NA") or "NA",
+                order_genomic=_i_or_none(row.get("feature_order_genomic", "") or ""),
             )
-            by_id[seg.input_id].append(seg)
+            rows.append(seg)
+    summary = os.path.join(os.path.dirname(os.path.abspath(path)), "domain_mapping_summary.tsv")
+    summary_rows = None
+    if os.path.exists(summary):
+        with open(summary, newline="") as fh:
+            summary_rows = list(csv.DictReader(fh, delimiter="\t"))
+    by_id = _group_queries(rows, summary_rows)
 
     # `isoform_structure.tsv` is the plotter's input, but the sibling
     # `domain_cds_segments.tsv` / `domain_introns.tsv` share its exact header,
@@ -796,14 +828,22 @@ def render_html(segs: list[Segment], out: str, *, highlight_domain: bool = True,
 # High-level Python API
 # --------------------------------------------------------------------------- #
 
-def _segments_from_dataframe(df) -> dict[str, list[Segment]]:
+def _flag_text(v) -> str:
+    """A MANE / canonical flag as the files write it: "true" / "false" / "NA".
+    A DataFrame read with plain `pd.read_csv` holds Python / numpy booleans
+    (and `read_results_dir` keeps the text with `<NA>`), so normalise here."""
+    s = str(v).strip().lower()
+    return s if s in ("true", "false") else "NA"
+
+
+def _segments_from_dataframe(df, summary=None) -> dict[str, list[Segment]]:
     """Adapt a pandas isoform DataFrame into the internal Segment dicts.
 
     The plotter's drawing routines were written against a list of small
     dataclass Segments because that was the original CSV path. Reusing them
     means the matplotlib code stays untouched no matter how the rows arrived.
     """
-    by_id: dict[str, list[Segment]] = defaultdict(list)
+    rows: list[Segment] = []
     # We tolerate missing optional columns (older outputs without MANE flags).
     def _get(row, key, default=""):
         v = row.get(key, default) if hasattr(row, "get") else default
@@ -823,7 +863,7 @@ def _segments_from_dataframe(df) -> dict[str, list[Segment]]:
                 gene_name=str(_get(r, "gene_name")),
                 transcript_id=str(_get(r, "transcript_id")),
                 protein_id=str(_get(r, "protein_id")),
-                domain_id=str(_get(r, "domain_id")),
+                domain_id=_query_label(r, _get),
                 chrom=str(_get(r, "chrom")),
                 strand=str(_get(r, "strand") or "+"),
                 feature_type=_as_intron(str(_get(r, "feature_type"))),
@@ -834,15 +874,181 @@ def _segments_from_dataframe(df) -> dict[str, list[Segment]]:
                 feature_order_transcript=int(_get(r, "feature_order_transcript", 0) or 0),
                 overlaps_domain=str(_get(r, "overlaps_domain", "NA")),
                 plot_group=_as_intron(str(_get(r, "plot_group"))),
-                is_mane_select=str(_get(r, "is_mane_select", "NA")),
-                is_ensembl_canonical=str(_get(r, "is_ensembl_canonical", "NA")),
+                is_mane_select=_flag_text(_get(r, "is_mane_select", "NA")),
+                is_ensembl_canonical=_flag_text(_get(r, "is_ensembl_canonical", "NA")),
+                order_genomic=_order_or_none(_get(r, "feature_order_genomic", None)),
             )
-            by_id[seg.input_id].append(seg)
+            rows.append(seg)
         except (KeyError, ValueError, TypeError):
             # Skip rows with NaN coordinates etc. — they're produced by the
             # mapper for unmapped queries and aren't drawable anyway.
             continue
-    return by_id
+    summary_rows = None
+    if summary is not None and hasattr(summary, "to_dict") and len(summary):
+        summary_rows = [{k: ("NA" if _is_na(v) else str(v)) for k, v in r.items()}
+                        for r in summary.to_dict(orient="records")]
+    return _group_queries(rows, summary_rows)
+
+
+def _is_na(v) -> bool:
+    try:
+        import pandas as pd
+        return v is None or bool(pd.isna(v))
+    except (TypeError, ValueError, ImportError):
+        return v is None
+
+
+def _order_or_none(v) -> int | None:
+    if v is None or _is_na(v):
+        return None
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+class QuerySegments(dict):
+    """{key: [Segment, ...]}, one key per query: the input_id when it names
+    one query, else ``<input_id>__<protein>_<start>-<end>`` (``..._structure``
+    without a range, ``..._q<k>`` when the summary is not available, plus
+    ``_<n>`` for identical repeated queries). ``by_label`` maps each input_id
+    to its keys; ``unsplit`` holds the input_ids whose rows cannot be split
+    into queries (several queries, rows not in map's order), with the reason.
+    """
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.by_label: dict[str, list[str]] = {}
+        self.unsplit: dict[str, str] = {}
+
+
+def _summary_queries(summary_rows) -> dict[str, list[tuple[str, str, str]]]:
+    """{input_id: [(protein_id, aa_start, aa_end), ...]} of the accepted
+    queries, in the summary's order (refused queries have no feature rows)."""
+    from .validate import map_refused        # lazy: plot works without validate's deps
+    out: dict[str, list[tuple[str, str, str]]] = defaultdict(list)
+    for r in summary_rows or ():
+        if map_refused(r):
+            continue
+        out[r.get("input_id", "")].append((r.get("protein_id", "NA"), r.get("aa_start", "NA"),
+                                           r.get("aa_end", "NA")))
+    return out
+
+
+def _group_queries(rows: list[Segment], summary_rows=None) -> QuerySegments:
+    """Group feature rows (in the source's order) into queries.
+
+    An input_id is a label, not necessarily unique: prepare and users give
+    one id to several isoforms, proteins or ranges. Rows are grouped by
+    input_id, then by (protein_id, transcript_id); within one isoform the
+    queries are split as validate.read_run does (new_query_block: the
+    feature order restarts). If an order value repeats but the rows do not
+    split into that many blocks, the order was lost (a sorted or filtered
+    frame): the input_id is left out and reported instead of drawing a mix.
+    An input_id with a single query keeps its key and segments unchanged."""
+    from .validate import new_query_block
+    out = QuerySegments()
+    by_label: dict[str, list[Segment]] = {}
+    for s in rows:
+        by_label.setdefault(s.input_id, []).append(s)
+    ranges = _summary_queries(summary_rows) if summary_rows is not None else None
+    for iid, segs in by_label.items():
+        iso: dict[tuple[str, str], list[tuple[int, Segment]]] = {}
+        for i, s in enumerate(segs):
+            iso.setdefault((s.protein_id, s.transcript_id), []).append((i, s))
+        queries: list[tuple[int, str, list[Segment]]] = []   # (first row, protein, segs)
+        problem = None
+        for (pid, _), items in iso.items():
+            orders = [s.order_genomic for _, s in items]
+            mult = max(Counter(orders).values()) if None not in orders else 1
+            if mult == 1:
+                queries.append((items[0][0], pid, [s for _, s in items]))
+                continue
+            blocks: list[list[tuple[int, Segment]]] = []
+            prev = None
+            for i, s in items:
+                if new_query_block(None if prev is None else (iid, pid), prev, (iid, pid), s.order_genomic):
+                    blocks.append([])
+                blocks[-1].append((i, s))
+                prev = s.order_genomic
+            first = min(orders)
+            if len(blocks) != mult or any(b[0][1].order_genomic != first for b in blocks):
+                problem = (f"input_id {iid!r} holds {mult} queries on {pid} but its rows are not "
+                           f"in map's order ({len(blocks)} blocks); pass the unmodified output "
+                           f"(or a MappingResult) or filter one query by protein and range")
+                break
+            queries.extend((b[0][0], pid, [s for _, s in b]) for b in blocks)
+        if problem:
+            out.unsplit[iid] = problem
+            continue
+        if len(queries) == 1:
+            out[iid] = queries[0][2]
+            out.by_label[iid] = [iid]
+            continue
+        queries.sort(key=lambda q: q[0])
+        # ranges from the summary, matched per protein in order (the queries of
+        # one protein keep map's order; different proteins need not)
+        known = None
+        if ranges is not None:
+            per_p: dict[str, list[tuple[str, str]]] = defaultdict(list)
+            for p, a, b in ranges.get(iid, ()):
+                per_p[p].append((a, b))
+            if Counter(p for _, p, _ in queries) == Counter({p: len(v) for p, v in per_p.items()}):
+                known, used = [], Counter()
+                for _, pid, _ in queries:
+                    known.append(per_p[pid][used[pid]])
+                    used[pid] += 1
+            else:
+                print(f"note: the summary does not match the feature rows of input_id {iid!r}; "
+                      "its queries are numbered instead of labelled with their ranges", file=sys.stderr)
+        keys = []
+        for k, (_, pid, qsegs) in enumerate(queries, start=1):
+            if known is not None:
+                a, b = known[k - 1]
+                tag = f"{pid}_{a}-{b}" if a not in ("NA", "") else f"{pid}_structure"
+                shown = f"{pid} aa {a}-{b}" if a not in ("NA", "") else f"{pid} structure"
+            else:
+                tag, shown = f"{pid}_q{k}", f"{pid} query {k} of {len(queries)}"
+            key = f"{iid}__{tag}"
+            n = 1
+            while key in out:
+                n += 1
+                key = f"{iid}__{tag}_{n}"
+            if n > 1:
+                shown += f" #{n}"
+            label = qsegs[0].domain_id
+            for s in qsegs:
+                s.domain_id = f"{label} [{shown}]" if label else f"[{shown}]"
+            out[key] = qsegs
+            keys.append(key)
+        out.by_label[iid] = keys
+    return out
+
+
+def _select(by_id, input_id: str) -> list[Segment]:
+    """The segments of one query: `input_id` is a key of `by_id` (an input_id
+    naming one query, or a per-query key). An input_id shared by several
+    queries asks for one of its keys instead of drawing them together."""
+    if input_id in by_id:
+        return by_id[input_id]
+    unsplit = getattr(by_id, "unsplit", {})
+    if input_id in unsplit:
+        raise ValueError(unsplit[input_id])
+    keys = getattr(by_id, "by_label", {}).get(input_id)
+    if keys:
+        raise ValueError(
+            f"input_id {input_id!r} names {len(keys)} queries (input_id is a label, not "
+            f"necessarily unique); pass one of {keys} as input_id, or use plot_all()")
+    sample = ", ".join(sorted(by_id)[:10])
+    raise KeyError(f"input_id {input_id!r} not in source. Sample: {sample}")
+
+
+def _check_splittable(by_id) -> None:
+    """For the renderers that draw every query: refuse a source with an
+    input_id whose queries cannot be told apart."""
+    unsplit = getattr(by_id, "unsplit", {})
+    if unsplit:
+        raise ValueError("; ".join(unsplit.values()))
 
 
 def _segments_from_source(source) -> dict[str, list[Segment]]:
@@ -850,7 +1056,7 @@ def _segments_from_source(source) -> dict[str, list[Segment]]:
     or a pre-built dict[input_id -> list[Segment]]."""
     # MappingResult — duck-typed to avoid an import cycle.
     if hasattr(source, "isoform") and not isinstance(source, dict):
-        return _segments_from_dataframe(source.isoform)
+        return _segments_from_dataframe(source.isoform, getattr(source, "summary", None))
     if isinstance(source, dict):
         return source
     try:
@@ -950,7 +1156,10 @@ def plot(source, *, input_id: str | None = None,
     input_id : str | None
         Which query to draw. If ``None`` and ``source`` carries a single
         query, that one is used; otherwise pass ``input_id`` explicitly.
-        Use :func:`plot_all` for batches.
+        Use :func:`plot_all` for batches. An input_id is a label and may name
+        several queries (isoforms, proteins, ranges, repeats); each is drawn
+        on its own under the key ``<input_id>__<protein>_<start>-<end>``,
+        and the shared label raises ValueError listing those keys.
     out : str | None
         Output file. Extension drives the format (see above). If ``None``,
         a static figure is built and returned without being saved.
@@ -980,28 +1189,27 @@ def plot(source, *, input_id: str | None = None,
     >>> fc.plot(r.isoform, input_id="AD1", out="AD1.pdf")
     """
     by_id = _segments_from_source(source)
-    if not by_id:
+    if not by_id and not getattr(by_id, "unsplit", None):
         raise ValueError("source has no plottable rows.")
     if input_id is None:
+        _check_splittable(by_id)
         ids = list(by_id.keys())
         if len(ids) != 1:
             raise ValueError(
-                f"source has {len(ids)} input_ids - pass input_id=... "
+                f"source has {len(ids)} queries - pass input_id=... "
                 f"or call plot_all(). Available: {ids[:5]}{'...' if len(ids)>5 else ''}")
         input_id = ids[0]
-    if input_id not in by_id:
-        keys = ", ".join(sorted(by_id)[:10])
-        raise KeyError(f"input_id {input_id!r} not in source. Sample: {keys}")
+    segs = _select(by_id, input_id)
 
     if out is None:
         # No file requested — hand back the static figure for programmatic use.
-        return render_one(by_id[input_id], out=None, width=width,
+        return render_one(segs, out=None, width=width,
                           height=height, title=title,
                           show_introns=show_introns, show_utr=show_utr,
                           highlight_domain=highlight_domain, spliced=spliced,
                           compact_genomic=compact_genomic)
     return _render_one_target(
-        by_id[input_id], out, engine=engine, width=width, height=height,
+        segs, out, engine=engine, width=width, height=height,
         title=title, show_introns=show_introns, show_utr=show_utr,
         highlight_domain=highlight_domain, spliced=spliced,
         compact_genomic=compact_genomic, link_template=link_template)
@@ -1017,14 +1225,17 @@ def plot_all(source, *, out: str,
              spliced: bool = False,
              compact_genomic: bool = False,
              link_template: str | None = None) -> int:
-    """Render every input_id in ``source``. The ``out`` extension drives the
+    """Render every query in ``source``. The ``out`` extension drives the
     format exactly like :func:`plot`. A ``.pdf`` target becomes a single
     multipage PDF (one query per page); any other target (``.png`` / ``.svg``
-    / ``.html``) writes one file per query named ``base.<input_id>.ext``.
+    / ``.html``) writes one file per query named ``base.<input_id>.ext``
+    (``base.<input_id>__<protein>_<start>-<end>.ext`` when an input_id names
+    several queries, so no file overwrites another).
 
     Returns the number of pages / files written.
     """
     by_id = _segments_from_source(source)
+    _check_splittable(by_id)
     ids = list(by_id.keys())
     if not ids:
         raise ValueError("source has no plottable rows.")
@@ -1045,14 +1256,30 @@ def plot_all(source, *, out: str,
         print(f"Wrote {out} ({len(ids)} pages)", file=sys.stderr)
     else:
         base, ext = os.path.splitext(out)
+        targets = _target_names(base, ext, ids)
         for i in ids:
             _render_one_target(
-                by_id[i], f"{base}.{i}{ext}", engine=engine,
+                by_id[i], targets[i], engine=engine,
                 width=width, height=height, title=None,
                 show_introns=show_introns, show_utr=show_utr,
                 highlight_domain=highlight_domain, spliced=spliced,
                 compact_genomic=compact_genomic, link_template=link_template)
     return len(ids)
+
+
+def _target_names(base: str, ext: str, ids: list[str]) -> dict[str, str]:
+    """One output file per query, ``base.<key>.ext``. Keys are unique; if two
+    still give the same path (a file system that ignores case), a counter is
+    added rather than overwriting."""
+    out, seen = {}, set()
+    for i in ids:
+        p, n = f"{base}.{i}{ext}", 1
+        while p.lower() in seen:
+            n += 1
+            p = f"{base}.{i}_{n}{ext}"
+        seen.add(p.lower())
+        out[i] = p
+    return out
 
 
 # Compatibility alias matching the user-facing schematic name.
@@ -1118,19 +1345,20 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 2
     by_id = load_isoform_tsv(args.isoform)
-    if not by_id:
+    if not by_id and not by_id.unsplit:
         print(f"No rows in {args.isoform}", file=sys.stderr)
         return 1
 
-    if args.input_id:
-        if args.input_id not in by_id:
-            keys = ", ".join(sorted(by_id)[:10])
-            print(f"input_id {args.input_id!r} not found. Sample: {keys}",
-                  file=sys.stderr)
-            return 2
-        ids = [args.input_id]
-    else:
-        ids = list(by_id.keys())
+    try:
+        if args.input_id:
+            _select(by_id, args.input_id)
+            ids = [args.input_id]
+        else:
+            _check_splittable(by_id)
+            ids = list(by_id.keys())
+    except (KeyError, ValueError) as e:
+        print(f"error: {e.args[0] if e.args else e}", file=sys.stderr)
+        return 2
 
     # Validate the output extension once, up front, with a clear message.
     try:
@@ -1157,9 +1385,10 @@ def main(argv: list[str] | None = None) -> int:
     elif len(ids) > 1:
         # Any other target holds one query per file: base.<input_id>.ext.
         base, ext = os.path.splitext(args.out)
+        targets = _target_names(base, ext, ids)
         for i in ids:
             _render_one_target(
-                by_id[i], f"{base}.{i}{ext}", engine=args.engine,
+                by_id[i], targets[i], engine=args.engine,
                 width=args.width, height=args.height, title=None,
                 show_introns=args.introns, show_utr=args.utr,
                 highlight_domain=args.highlight, spliced=args.spliced,

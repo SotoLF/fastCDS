@@ -26,5 +26,8 @@ chrE	p2g_test	exon	100	104	.	+	0	gene_id "ENSG5"; transcript_id "ENST5"; gene_na
 chrE	p2g_test	exon	200	203	.	+	0	gene_id "ENSG5"; transcript_id "ENST5"; gene_name "TEST5"; transcript_type "protein_coding"; exon_number "2"; exon_id "ENST5_E2"; protein_id "ENSP5";
 chrE	p2g_test	CDS	100	104	.	+	0	gene_id "ENSG5"; transcript_id "ENST5"; gene_name "TEST5"; transcript_type "protein_coding"; exon_number "1"; protein_id "ENSP5";
 chrE	p2g_test	CDS	200	203	.	+	0	gene_id "ENSG5"; transcript_id "ENST5"; gene_name "TEST5"; transcript_type "protein_coding"; exon_number "2"; protein_id "ENSP5";
+chrH	p2g_test	transcript	1990	2019	.	+	0	gene_id "ENSG8"; transcript_id "ENST8"; gene_type "protein_coding"; gene_name "TEST8"; transcript_type "protein_coding"; protein_id "ENSP8"; tag "cds_end_NF";
+chrH	p2g_test	exon	1990	2019	.	+	0	gene_id "ENSG8"; transcript_id "ENST8"; gene_name "TEST8"; transcript_type "protein_coding"; exon_number "1"; exon_id "ENST8_E1"; protein_id "ENSP8"; tag "cds_end_NF";
+chrH	p2g_test	CDS	2000	2019	.	+	0	gene_id "ENSG8"; transcript_id "ENST8"; gene_name "TEST8"; transcript_type "protein_coding"; exon_number "1"; protein_id "ENSP8"; tag "cds_end_NF";
 chrF	p2g_test	transcript	500	600	.	+	0	gene_id "ENSG6"; transcript_id "ENST6"; gene_type "lncRNA"; gene_name "TEST6_LNC"; transcript_type "lncRNA";
 chrF	p2g_test	exon	500	600	.	+	0	gene_id "ENSG6"; transcript_id "ENST6"; gene_name "TEST6_LNC"; transcript_type "lncRNA"; exon_number "1"; exon_id "ENST6_E1";

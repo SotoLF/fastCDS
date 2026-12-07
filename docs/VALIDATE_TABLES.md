@@ -1,0 +1,95 @@
+# `fastCDS validate` output tables: column reference
+
+Every table `fastCDS validate` writes, column by column. The status values and the rules behind them are explained in the [README](../README.md#checking-a-run-against-sequence) and, in full, in `fastCDS validate --help`; this page lists what each column holds.
+
+Two tables hold the results, whatever the inputs: `validation_summary.tsv` (one row per query with a range) and `validation_transcripts.tsv` (one row per placed transcript). Each row merges what every input checks, and every column is always present: a column is `NA` when the input that gives it was not passed (the `map_*` and protein columns need `--proteins`; the correction and mRNA columns need `--transcripts` and/or `--alignments`), and otherwise when the value does not apply or could not be measured (the transcript was not aligned, the protein is not in the FASTA, copies were not checked, ...).
+
+| Table | Written | One row per |
+|---|---|---|
+| `validation_summary.tsv` | always | query with a range |
+| `validation_transcripts.tsv` | always | placed transcript |
+| `validation_differences.tsv`, `validation_summary.bed` | with `--transcripts` and/or `--alignments` | genome/mRNA difference; corrected domain |
+| `validation_summary_copies.tsv`, `validation_transcripts_copies.tsv` | with the run's annotation known (`--index` / `--gtf` / `run_metadata.json`) and without `--no-copies` | query and copy; copy |
+
+The `map` runs validate makes itself are kept in `validate_work/`: `structure` (a run without a CDS table, remapped with `--output isoform`), `copies` (the queries mapped onto the copies), `recover_structure` and `recover_copies_structure` (`--recover-beyond-length`, transcripts with no accepted query).
+
+`--max-positions N` (default 20) caps the lists of differences: `diff_positions` (`validation_transcripts.tsv`), `map_diff_positions` and `mrna_vs_genome_aa_changes` (`validation_summary.tsv`, `validation_summary_copies.tsv`). Each shows its first `N` entries, comma-separated, and ends with `,...(+n)` when `n` more were found (`R5W,A9T,...(+1)`); with `N` = 0 only `,...(+n)` remains. `NA` means no difference. The counts (`n_residue_diffs`, `map_n_residue_diffs`) are never capped, and neither is `unresolved_aa_positions`.
+
+## `validation_summary.tsv`: one row per query with a range
+
+Rows follow the input order of the queries `map` accepted, then the recovered ones (`--recover-beyond-length`). `input_id` is a label and may repeat: a row is identified by `input_id`, `protein_id`, `transcript_id`, `aa_start`, `aa_end` and its order, as in `map`'s `domain_mapping_summary.tsv`; repeated identical queries give identical rows. Queries without a range (structure only) have no row here; their transcript is in `validation_transcripts.tsv`.
+
+| Column | Meaning |
+|---|---|
+| `input_id`, `protein_id`, `transcript_id`, `chrom`, `strand`, `aa_start`, `aa_end` | The query and its placement |
+| `original_blocks` | `map`'s coordinates (`NA` for recovered queries) |
+| `map_vs_protein` (`--proteins`) | The genome at `map`'s coordinates of the domain, translated, against the protein: the values of `genome_vs_protein`, plus `beyond_reference` (the range ends past the FASTA protein); `NA` for recovered queries (`map` placed nothing) |
+| `map_n_residue_diffs`, `map_diff_positions`, `map_notes` (`--proteins`) | As `n_residue_diffs`, `diff_positions` and `notes` of `validation_transcripts.tsv`, for the domain at `map`'s coordinates |
+| `coordinate_status` | `unchanged`, `adjusted`, `recovered`, `no_coordinates` |
+| `validate_completeness`, `validate_incomplete_reason` | Whether every requested base was placed, and why not |
+| `corrected_genomic_start`, `corrected_genomic_end` | First and last base of `corrected_blocks` |
+| `corrected_blocks` | The domain's coordinates after the alignment |
+| `corrected_vs_protein` | What the genome encodes at `corrected_blocks` against the protein (`--proteins`): `ok`, `substitution`, `indel`, `not_compared`, `NA` |
+| `substituted_nt` | Domain bases where the mRNA and the genome differ |
+| `absent_in_genome_nt` | Domain bases of the mRNA that have no genomic position (transcript-only bases, or bases the alignment leaves unplaced); they are not in `corrected_blocks` |
+| `ambiguous_repeat` | `true` when an indel inside the domain lies in a repeat |
+| `mrna_vs_genome_aa_changes` | Residues the genome encodes differently from the mRNA at the corrected coordinates (mRNA residue, position, genome residue) |
+| `unresolved_aa_positions` | Residues with at least one base without a genomic coordinate, as ranges (`1965-1970`) |
+
+Columns from `coordinate_status` on need `--transcripts` and/or `--alignments`. `validation_summary.bed` has the corrected domains as BED12, coloured by status (see `fastCDS validate --help`).
+
+## `validation_transcripts.tsv`: one row per placed transcript
+
+One row per (`transcript_id`, `protein_id`) of the run, at its first query; a transcript whose queries were all recovered has one too.
+
+| Column | Meaning |
+|---|---|
+| `transcript_id`, `protein_id`, `gene_name`, `chrom`, `strand` | The run's placement |
+| `fasta_transcript_id` | The id looked up in the `--transcripts` FASTA (after `--transcript-id-map`) |
+| `fasta_protein_id` | The id looked up in the `--proteins` FASTA (after `--id-map`) |
+| `genome_vs_protein` | The whole annotated CDS read from the genome and translated, against the protein: `ok`, `substitution`, `indel`, `no_reference`, `contig_not_in_genome`, `unreadable_cds` |
+| `protein_length_aa` | Length of the FASTA protein |
+| `translated_length_aa` | Length of the translation of the annotated CDS (a stop codon written inside the last CDS line is dropped) |
+| `n_residue_diffs` | Residues that differ; `NA` for `indel` |
+| `diff_window_start`, `diff_window_end` | Protein residues affected: first and last differing residue (`substitution`), or for `indel` the stretch left after trimming the prefix and suffix the two sequences share; `NA` for `ok` |
+| `diff_positions` | Differences as protein residue, position, genome residue (`R175W`), comma-separated |
+| `notes` | What translation tolerated, comma-separated: `non_ATG_start`, `selenocysteine`, `pyrrolysine`, `ambiguous_residue`, `premature_stop`, `fits_with_codon_lead_<n>` (another codon grid matches: runs from fastCDS < 2.4 ignored the first-CDS frame) |
+| `genome_vs_mrna` | `cds_indel`, `cds_substitution`, `cds_unaligned`, `utr_only`, `identical`, `unalignable`, `no_transcript`, `contig_not_in_genome` |
+| `mrna_vs_protein` | Whether the mRNA encodes the protein (`--proteins`): `ok`, `substitution`, `indel`, or `NA` |
+| `alignment_source` | `file` (the `--alignments` record), `internal` (validate's own alignment), `internal:<reason>` (the file has no usable record, and why) |
+| `aligned_on` | `exons` (the whole mRNA against the exons) or `cds` (only the CDS: runs made with `--output coding`) |
+| `cds_substituted_nt` | Coding bases where the mRNA and the genome differ |
+| `cds_indels` | Coding insertion / deletion events between the mRNA and the genome |
+| `cds_transcript_only_nt` | Coding bases in the mRNA and not in the genome (transcript insertions) |
+| `cds_genome_only_nt` | Coding bases in the genome and not in the mRNA (transcript deletions) |
+| `cds_unaligned_nt` | Bases of the reference CDS the alignment does not compare (`0`: compared whole) |
+| `utr_events` | Differences entirely in the UTRs (an event with coding bases counts in `cds_indels` instead) |
+| `cds_ambiguous_repeat` | `true` when a coding indel lies in a repeat, where other placements give the same sequences |
+| `first_coordinate_shift_aa` | First residue (annotated numbering) from which a genome/mRNA difference moves the annotated codons away from `map`'s coordinates |
+| `mrna_unaligned_terminal_nt` | mRNA bases before the first / after the last aligned base, coding or not, poly(A) excluded |
+| `n_copies` | Other placements of the transcript (never the queried one); `0` without copies, `NA` when copies were not checked |
+| `n_copies_matching_protein`, `n_copies_unchecked_protein` | Copies whose CDS translates to the protein; copies whose protein could not be checked (`not_mapped`, `no_reference`, `contig_not_in_genome`, `unreadable_cds`) |
+| `n_copies_matching_cds`, `n_copies_unchecked_cds` | Copies with the mRNA's CDS, every coding base aligned (`identical` / `utr_only`); copies whose mRNA could not be checked (`not_mapped`, `unalignable`, `no_transcript`, `contig_not_in_genome`) |
+
+`fasta_protein_id`, `genome_vs_protein` to `notes` and the `_protein` copy counts need `--proteins`; `fasta_transcript_id`, `genome_vs_mrna` to `mrna_unaligned_terminal_nt` and the `_cds` copy counts need `--transcripts` and/or `--alignments` (`mrna_vs_protein` needs both). For each kind, matching + not matching + unchecked = `n_copies`.
+
+## `validation_differences.tsv`: one row per genome/mRNA difference
+
+| Column | Meaning |
+|---|---|
+| `transcript_id`, `gene_name`, `chrom`, `strand` | The transcript |
+| `region` | `5'UTR`, `CDS`, `3'UTR`, or `5'UTR+CDS` / `CDS+3'UTR` for an event with coding and UTR bases; the stop codon is 3'UTR |
+| `kind` | `substitution`, `transcript_insertion` (mRNA bases the genome lacks), `transcript_deletion` (genome bases the mRNA lacks) |
+| `genomic_start`, `genomic_end` | Genomic extent of the event; for an insertion, the two genome bases it falls between |
+| `genome_allele`, `transcript_allele` | The bases, in the transcript's orientation; `-` for the empty side of an insertion or deletion |
+| `transcript_position` | 1-based mRNA position of the event's first base (for a deletion, of the first mRNA base after it) |
+| `residue` | First coding residue the event touches, in the protein's numbering when its frame is verified; `NA` outside the CDS |
+| `ambiguous_repeat` | `true` when the indel can be placed elsewhere with the same sequences |
+| `equivalent_start`, `equivalent_end` | Genomic span of every placement that gives the same sequences (`NA` for substitutions) |
+
+## Copies: `validation_summary_copies.tsv` and `validation_transcripts_copies.tsv`
+
+RefSeq places some transcripts on more than one contig (`_1`, `_2` suffixes; GENCODE `_PAR_Y`). validate maps the run's queries onto every other placement and checks each like the run's own.
+
+- `validation_summary_copies.tsv` has the columns of `validation_summary.tsv`, one row per query and copy (`transcript_id`, `chrom`, `strand` of the copy). `map_*` is the `--proteins` check at `map`'s coordinates on the copy. A query repeated identically in the input is mapped once onto each copy.
+- `validation_transcripts_copies.tsv` has the columns of `validation_transcripts.tsv` plus `copy_of` (the run's transcript), one row per copy, with the copy's own checks. `genome_vs_mrna` / `genome_vs_protein` are `not_mapped` when `map` does not place the queries on the copy (its other columns are then `NA`, with the run's `protein_id` and `gene_name` and the copy's contig from the annotation). The `n_copies*` columns are `NA` here: they count the copies of the run's transcripts. The run's own checks are its row in `validation_transcripts.tsv` (`copy_of` = `transcript_id`).

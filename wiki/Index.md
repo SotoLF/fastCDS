@@ -16,7 +16,7 @@ curl -O https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_49/gen
 gunzip gencode.v49.primary_assembly.annotation.gtf.gz
 ```
 
-The three dialects differ only slightly, and fastCDS handles each: GENCODE and Ensembl share the format (`gene_name`, `protein_id`, `transcript_id`, plus `tag` for MANE Select / Ensembl_canonical); RefSeq uses `gene` instead of `gene_name` and carries no MANE tags (those columns report `NA`). IDs are matched with the `.version` suffix stripped on both the GTF and BED sides, so versioned and unversioned IDs interoperate.
+The three dialects differ only slightly, and fastCDS handles each: GENCODE and Ensembl share the format (`gene_name`, `protein_id`, `transcript_id`, plus `tag` for MANE Select / Ensembl_canonical); RefSeq uses `gene` instead of `gene_name`, writes `tag "MANE Select"` (with a space) in recent releases and has no Ensembl_canonical tag (that column reports `NA`). IDs are matched with the `.version` suffix stripped on both the GTF and BED sides, so versioned and unversioned IDs interoperate.
 
 ### Custom GTF
 
@@ -74,8 +74,9 @@ fastCDS index --gtf gencode.v49.primary_assembly.annotation.gtf --out human.idx
 |---|---|
 | **Input** | a GTF file - `--gtf your.gtf` |
 | **Output** | a binary index - `--out your.idx` (`--index` is an accepted alias) |
+| **Log** | parsing progress always goes to stderr; `--verbose` adds the thread count (builds with OpenMP) |
 
-The `.idx` is a binary serialisation of the parsed GTF (chromosome names, transcript records, CDS / exon vectors, attribute lookups). The format is versioned (`INDEX_FORMAT_VERSION = 4`). Version 4 adds the `cds_start_NF` / `cds_end_NF` tags. A v3 index still loads, but those tags come back as `NA`, so `cds_incomplete` can only report 5'-incomplete models (from the CDS frame) and 3'-incomplete ones are still flagged as `cds_length_mismatch` (see [[Mapping]]); rebuild it to get the tags. Loading anything older returns an explicit error asking you to rebuild.
+The `.idx` is a binary serialisation of the parsed GTF (chromosome names, transcript records, CDS / exon vectors, attribute lookups). The format is versioned (`INDEX_FORMAT_VERSION = 5`). Version 5 adds RefSeq's CDS `partial "true"` and which `start_codon` / `stop_codon` lines a transcript has, plus which of these vocabularies the GTF uses (one header byte); a v4 index still loads, with `cds_incomplete` = `NA` where only those fields could tell (see [[Mapping]]). fastCDS 2.4.0 and earlier refuse a v5 index and ask for a rebuild. Version 4 adds the `cds_start_NF` / `cds_end_NF` tags. A v3 index still loads, but those tags come back as `NA`, so `cds_incomplete` can only report 5'-incomplete models (from the CDS frame) and 3'-incomplete ones are still flagged as `cds_length_mismatch` (see [[Mapping]]); rebuild it to get the tags. Loading anything older returns an explicit error asking you to rebuild.
 
 From Python, `build_index` is the mirror of `fastCDS index` - it indexes a local GTF and returns the `Path` to the `.idx`:
 

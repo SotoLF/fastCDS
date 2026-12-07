@@ -1,0 +1,69 @@
+# Migrating from fastCDS 2.4.0
+
+What changes in fastCDS 2.5.0 for a pipeline written against fastCDS 2.4.0 (GitHub `1ea540e`; never on PyPI, where the previous release is 2.3.0: the 2.5.0 release notes list what 2.4.0 had already changed from 2.3.0). Coordinates of accepted queries do not change: for the same index and queries, the BED files and the genomic coordinates of every feature row are identical to 2.4.0, apart from the programmed -1 frameshift case below. What changes is the layout of the tables, some values, the index format and how invalid input is reported.
+
+## Index
+
+- **Format v5.** Indexes now also store RefSeq's `partial "true"` and which `start_codon` / `stop_codon` lines each transcript has, so `cds_incomplete` can report RefSeq models (see below). **fastCDS 2.4.0 refuses a v5 index** with a "Rebuild" message. The new code still reads v4 indexes (2.4.0's) and v3 ones (earlier releases and the first Zenodo deposit), with fewer `cds_incomplete` values: on a v4 RefSeq index it is `NA` except where the first-CDS frame shows a missing 5' end, and a v3 index has no `cds_*_NF` tags either. The 2.5.0 Zenodo indexes (`fastCDS fetch`) are v5. Rebuild with `fastCDS index` to get the full result (about the same time as before, +1 byte).
+- **MANE / canonical tags** are read per annotation vocabulary: RefSeq's `tag "MANE Select"` counts, and `is_ensembl_canonical` is `NA` (not `false`) in an annotation that never uses `Ensembl_canonical` (RefSeq). Indexes built by 2.4.0 still load with 2.4.0's rule; rebuild to get these flags.
+
+## `map`
+
+**`domain_mapping_summary.tsv`** (32 → 28 columns):
+
+| 2.4.0 | Now |
+|---|---|
+| `domain_id` | in `input_id` (column 4 of the BED); feature tables and BED names keep the label |
+| `status`, `fully_mapped`, `no_domain_mode` | `map_completeness` (`complete` / `partial` / `unmapped` / `structure_only`) and `map_incomplete_reason` |
+| `domain_length_aa`, `domain_length_nt` | `requested_length_nt` (= 3 × residues) and `mapped_length_nt` (nt actually projected) |
+| `domain_genomic_start` / `_end` | `mapped_genomic_start` / `_end` |
+| `protein_length_aa` | `gtf_protein_length_aa` (length implied by the annotated CDS) |
+| `n_short_introns` | removed: every space between two exon lines is now an `intron` (no `gap` rows, no `--short-intron-nt`); short introns count in `domain_introns.*`, `n_introns_spanned` and `spanned_intron_nt` |
+| `n_coding_exons_touched` | removed (= `n_coding_segments`) |
+| `is_single_exon_domain`, `fraction_domain_in_largest_exon` | `is_single_cds_segment`, `fraction_domain_in_largest_cds_segment` (per CDS line of the GTF, which is not always an exon) |
+| `intron_burden_nt` | `spanned_intron_nt` |
+
+**Feature tables** (`isoform_structure.tsv`, `domain_cds_segments.tsv`, `domain_introns.tsv`; 35 → 26 columns):
+- removed: `domain_id`; `cds_length_mismatch` and `cds_nt_remainder` (in the summary); the 6 `domain_overlap_*` coordinate columns (rows are split at the domain borders, so a `coding_overlap` row's own coordinates are the overlap);
+- `feature_type` / `plot_group` `gap` and `feature_id` `gap_k` no longer occur (they are `intron` rows);
+- renamed: `exon_number` → `gtf_exon_number`; `domain_overlap_fraction_of_domain` → `fraction_of_domain_in_cds_segment`; `domain_overlap_fraction_of_feature` → `fraction_of_cds_segment_in_domain`.
+
+**Values that change without a column rename:**
+- `input_id_type`: `protein` / `transcript` (how the id resolved; 2.4.0 wrote `ENSP` / `ENST`, also for RefSeq ids); `NA` when the id did not resolve.
+- Refused queries keep what `map` had resolved before refusing them (ids, gene, contig, the annotated-CDS columns) instead of `NA`.
+- `cds_incomplete`: `no` / `start` / `end` / `both` / `internal` / `NA`, from the vocabulary the GTF uses (GENCODE `cds_*_NF` tags; RefSeq `partial "true"` plus codon lines; `internal` = RefSeq partial CDS with both codons present). A GTF that records neither gives `NA` (2.4.0 said `no`). `cds_length_mismatch` is not raised when the 3' end is known to be missing.
+- Programmed -1 frameshift (two CDS lines sharing a base, RefSeq PEG10): a range across the shared base no longer produces a spurious extra segment row, and `domain_blocks.bed` merges the two overlapping blocks into one (2.4.0 wrote overlapping blocks). `mapped_length_nt` counts that base once per CDS line (CDS coordinates).
+
+**Input:**
+- An invalid aa range (one coordinate, a single `0`, `aa_start > aa_end`, negative, fractional, non-numeric, or above 1,431,655,765) is now refused as `invalid_aa_range` in `unmapped_domains.tsv` (`aa_start` / `aa_end` = `NA`); 2.4.0 mapped `5 3` as complete with a wrapped length, and turned `0 10` or a non-numeric coordinate into a structure-only row. `id`, `id 0 0` still mean structure only.
+- A row with a tab is split on tabs, so a `domain_id` may contain spaces; rows without tabs are split on whitespace as before.
+- `input_id` is a label and need not be unique; a query is identified by `input_id` + `protein_id` + `aa_start` / `aa_end` (see the wiki, *Mapping*).
+
+**Exit status:** `map` and `index` now exit `1` when an output cannot be written whole (disk full, I/O error), naming the file; 2.4.0 exited `0` and printed `Wrote` for a truncated file.
+
+## `validate`
+
+The seven tables of 2.4.0 are six in 2.5.0: the per-domain and the per-transcript tables of `--proteins` and `--transcripts` are merged, so one row holds every check of a query or a transcript. Every column is always present, `NA` when the input that gives it was not passed. The `map` runs validate makes itself are grouped in `validate_work/` (`structure`, `copies`, `recover_structure`, `recover_copies_structure`; 2.4.0: `validate_structure`, `validate_copies`, `validate_recover_structure`, `validate_recover_copies_structure`).
+
+| 2.5.0 table | 2.4.0 tables | Changes since 2.4.0 |
+|---|---|---|
+| `validation_summary.tsv` (one row per query with a range; `input_id`, `protein_id`, `transcript_id`, `aa_start`, `aa_end`, in input order) | `validation_domains.tsv` + `adjusted_domains.tsv` | from `validation_domains`: `status`, `protein_status`, `protein_first_diff` → `map_vs_protein`; `n_diff` → `map_n_residue_diffs`; `diff_positions` → `map_diff_positions`; `notes` → `map_notes`. From `adjusted_domains`: `status` → `coordinate_status` (`unchanged` / `adjusted` / `recovered` / `no_coordinates`) plus `validate_completeness` / `validate_incomplete_reason`; `original_span` / `corrected_span` → `corrected_genomic_start` / `_end` (with `original_blocks` / `corrected_blocks`); `genome_nt_diffs` → `substituted_nt`; `aa_changes` → `mrna_vs_genome_aa_changes`; new `unresolved_aa_positions`. `original_blocks` is also filled with `--proteins` alone |
+| `validation_summary.bed` | `adjusted_domains.bed` | colours below |
+| `validation_transcripts.tsv` (one row per placed transcript; `transcript_id`, `protein_id`) | `validation_proteins.tsv` + `validation_transcripts.tsv` | from `validation_proteins`: `reference_id` → `fasta_protein_id`; `status` → `genome_vs_protein`; `reference_length_aa` → `protein_length_aa`; `n_diff` → `n_residue_diffs`; `cds_start_phase` removed. From `validation_transcripts`: `status` → `genome_vs_mrna` (`identical` only when the whole mRNA aligns; `utr_only`, `cds_substitution`, `cds_indel`, `cds_unaligned`, `unalignable`) and `mrna_vs_protein` (the mRNA translated in the protein's frame); `fasta_id` → `fasta_transcript_id`; `first_shifted_residue` → `first_coordinate_shift_aa`; `translation_vs_protein` → `mrna_vs_protein`; `mrna_outside_exons_nt` → `mrna_unaligned_terminal_nt`; new `cds_unaligned_nt`. Both `copies` → `n_copies`, `n_copies_matching_protein`, `n_copies_unchecked_protein`, `n_copies_matching_cds`, `n_copies_unchecked_cds` |
+| `validation_differences.tsv` | `transcript_differences.tsv` | `protein_id` removed |
+| `validation_summary_copies.tsv` | `adjusted_domains_copies.tsv` | the columns of `validation_summary.tsv`; `map_*` is the `--proteins` check of each copy |
+| `validation_transcripts_copies.tsv` (one row per copy; `copy_of` = the run's transcript) | `transcript_copies.tsv` | the columns of `validation_transcripts.tsv` plus `copy_of`, for the copy itself: `copy_transcript_id` → `transcript_id`, `copy_chrom` / `copy_strand` → `chrom` / `strand`, `copy_status` → `genome_vs_mrna`, `copy_genome_vs_protein` → `genome_vs_protein`, `copy_cds_*` / `copy_mrna_outside_exons_nt` / `copy_alignment_source` → the same columns without `copy_` (`mrna_unaligned_terminal_nt`). The run's own statuses (`status`, `genome_vs_protein` of 2.4.0) are its row in `validation_transcripts.tsv` (join `copy_of` = `transcript_id`) |
+
+A truncated or malformed `map` table (last line cut, missing fields, a bad number, summary and feature rows out of step) is refused with a one-line error naming the file and line; 2.4.0 stopped with a Python traceback or read the table partly.
+
+**Protein statuses** (`genome_vs_protein`, `map_vs_protein`, `corrected_vs_protein`, and the new `mrna_vs_protein`): `frameshift` is gone. Two sequences of the same length that differ are `substitution`, however many residues differ and wherever they are (2.4.0 called more than 10 differences, or 3 or more covering over half their stretch, `frameshift`); `n_residue_diffs` and `diff_positions` list every difference as before, and the note `premature_stop` is added whenever the genome reads a stop among them. A different length is still `indel`. In `validation_summary.bed` (2.4.0 `adjusted_domains.bed`), orange is left for `indel` and `not_compared`: a domain 2.4.0 coloured orange as `frameshift` takes the colour of its `coordinate_status` (red adjusted, grey unchanged, blue recovered).
+
+New option: `--recover-beyond-length` (with `--alignments` and `--proteins`) places queries `map` refused as `domain_beyond_protein_length`.
+
+## Python API
+
+- `MappingResult.by_input_id` returns exactly the BED rows of that label's queries (2.4.0 matched names as a regular expression / substring).
+- `MappingResult.write` writes booleans as `true` / `false`, so a written result reads back with the same types.
+- `read_results_dir` types `fraction_domain_in_largest_cds_segment` (float) and `is_single_cds_segment` (boolean), and their 2.4.0 names.
+- `Mapper.map` / `map_batch` raise `ValueError` for an invalid range, an id with whitespace, or a `domain_id` with a tab or line break; the temporary output directory is always removed.
+- Plots (`plot`, `plot_all`, the HTML viewers and the CLI) draw one query at a time: a label shared by several queries gets one key per query (`<input_id>__<protein>_<start>-<end>`).

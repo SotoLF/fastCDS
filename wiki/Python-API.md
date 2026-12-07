@@ -143,6 +143,8 @@ Filter to one input_id:
 sub = result.by_input_id("TP53_DBD")
 ```
 
+`input_id` is a label, not necessarily unique: `by_input_id` returns every query with that label (each one's BED rows exactly; the summary tells them apart by `protein_id` and `aa_start` / `aa_end`). The plots draw one query at a time (see [[Plotting]]).
+
 ## `plot(...)`
 
 One output argument, `out`, whose extension picks the format: `.pdf`/`.png`/`.svg` render a static matplotlib figure, `.html` renders the interactive viewer (engine chosen by `engine=`).
@@ -188,7 +190,7 @@ fc.plot(
 )
 ```
 
-To render **every** `input_id` in the source, use `plot_all` - a `.pdf` target becomes one multipage PDF, any other extension writes one file per query (`base.<input_id>.ext`):
+To render **every** query in the source, use `plot_all` - a `.pdf` target becomes one multipage PDF, any other extension writes one file per query (`base.<input_id>.ext`, or `base.<input_id>__<protein>_<start>-<end>.ext` when a label names several queries):
 
 ```python
 fc.plot_all(result, out="all_queries.pdf")                    # multipage PDF (static)

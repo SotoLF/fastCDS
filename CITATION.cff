@@ -21,7 +21,7 @@ url: "https://github.com/SotoLF/fastCDS"
 repository-code: "https://github.com/SotoLF/fastCDS"
 license: MIT
 type: software
-version: "2.4.0"
+version: "2.5.0"
 keywords:
   - bioinformatics
   - protein-domain
@@ -45,4 +45,4 @@ preferred-citation:
     - family-names: "Muñoz Esquivel"
       given-names: "George D."
   url: "https://github.com/SotoLF/fastCDS"
-  version: "2.4.0"
+  version: "2.5.0"

@@ -54,7 +54,7 @@ def test_refseq_style_gtf(binary, tmp_path):
     assert rs["gene_name"] == "FOO"                 # symbol from `gene`
     assert rs["is_mane_select"] == "NA"             # locus_tag != real tag
     assert rs["is_ensembl_canonical"] == "NA"
-    assert rs["status"] == "ok"
+    assert rs["map_completeness"] == "complete"
 
 
 def test_custom_protein_injection(binary, synthetic_gtfs, tmp_path):
@@ -93,7 +93,7 @@ def test_custom_protein_injection(binary, synthetic_gtfs, tmp_path):
     assert cu["protein_id"] == "SYN_NEG"
     assert cu["chrom"] == "chrSYN"
     assert cu["strand"] == "-"
-    assert cu["status"] == "ok"
+    assert cu["map_completeness"] == "complete"
 
 
 def test_refseq_par_copies_stay_separate(binary, tmp_path):
@@ -119,8 +119,8 @@ def test_refseq_par_copies_stay_separate(binary, tmp_path):
                 "NM_000009.2_1\t1\t10\tY_COPY\n", tmp_path)
     s = summary_by_id(tmp_path)
     assert s["BY_PROTEIN"]["chrom"] == "NC_000023.11"
-    assert s["BY_PROTEIN"]["protein_length_aa"] == "30"
-    assert s["BY_PROTEIN"]["domain_genomic_start"] == "100"
+    assert s["BY_PROTEIN"]["gtf_protein_length_aa"] == "30"
+    assert s["BY_PROTEIN"]["mapped_genomic_start"] == "100"
     assert s["Y_COPY"]["chrom"] == "NC_000024.10"
     assert s["Y_COPY"]["transcript_id"] == "NM_000009_1"
-    assert s["Y_COPY"]["domain_genomic_start"] == "5100"
+    assert s["Y_COPY"]["mapped_genomic_start"] == "5100"

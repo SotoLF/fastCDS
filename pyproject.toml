@@ -13,7 +13,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "fastCDS"
-version = "2.4.0"
+dynamic = ["version"]   # read from the VERSION file, see [tool.scikit-build.metadata.version]
 description = "Map protein-domain coordinates to genomic CDS/UTR/intron structure at proteome scale."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -63,9 +63,15 @@ Issues        = "https://github.com/SotoLF/fastCDS/issues"
 [tool.scikit-build]
 minimum-version = "0.8"
 wheel.packages = ["python/fastCDS"]
-sdist.include = ["src", "include", "CMakeLists.txt"]
+# Anchored to the top: an unanchored "src" would also pull in a local
+# build/CMakeFiles/.../src/*.o into an sdist built from a working copy.
+sdist.include = ["/src", "/include", "/CMakeLists.txt", "/VERSION"]
 cmake.version = ">=3.16"
 cmake.build-type = "Release"
+# Single source of the version: the VERSION file (CMake reads it too).
+metadata.version.provider = "scikit_build_core.metadata.regex"
+metadata.version.input = "VERSION"
+metadata.version.regex = '(?P<value>[0-9][^\s]*)'
 # The wheel ships a standalone binary, not a Python extension module, so it is
 # Python-version-agnostic: one `py3-none-<platform>` wheel per OS/arch works on
 # every CPython/PyPy 3.x. This keeps the cibuildwheel matrix small.

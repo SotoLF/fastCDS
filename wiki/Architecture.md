@@ -53,7 +53,7 @@ GTF ──▶ gtf_parser ──▶ index (.idx)
 - Loads the index from disk (mmap-friendly, ~1.5 s for human).
 - Per query, looks up the transcript, walks its CDS+intron+UTR features, and emits one `Result` per feature plus the global summary row.
 - Annotates each row with whether it overlaps the domain (`coding_overlap`, `inside_domain_genomic_span`, `outside`, `NA`).
-- **CDS splitting**: when a domain partially covers a CDS exon, the exon is emitted as two rows that share `feature_id`/`exon_number` but differ in `feature_part`. This keeps the original CDS number stable while letting the plotter colour the two pieces differently.
+- **CDS splitting**: when a domain partially covers a CDS exon, the CDS segment is emitted as two rows that share `feature_id`/`gtf_exon_number` but differ in `feature_part`. This keeps the original CDS number stable while letting the plotter colour the two pieces differently.
 - Supports streaming via `process_domains_streaming(batch_size, callback)` so the writer can drain results in chunks (see `--batch-size`).
 
 ### `output_writer`
@@ -96,3 +96,7 @@ The suite is pytest, split by concern under `software_tests/`:
 pip install -r software_tests/requirements-dev.txt && pip install -e python/
 pytest -q
 ```
+
+## Version
+
+The version has one source, the `VERSION` file at the top of the repository. CMake reads it (`project(... VERSION ...)` and the `FASTCDS_VERSION` definition used by `fastCDS --version` and `run_metadata.json`), `pyproject.toml` takes it as dynamic metadata (`metadata.version.provider = "scikit_build_core.metadata.regex"`), and the Python package reports it as `fastCDS.__version__` (read from `VERSION` in a source checkout, from the package metadata once installed). `CITATION.cff` and `python/pyproject.toml` cannot read a file, so they carry the value by hand; `software_tests/test_version.py` fails when any of them disagrees. To release, change `VERSION` and those two files.

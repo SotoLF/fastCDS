@@ -11,8 +11,12 @@ struct ProteinDomain {
     uint32_t start;              // 1-based aa; 0 means "no domain"
     uint32_t end;                // 1-based aa, inclusive
     std::string domain_id;
+    // The BED row's range is not a valid aa range (one coordinate, a single
+    // 0, start > end, not a whole number, negative or too large): refused as
+    // invalid_aa_range; start / end are then 0.
+    bool invalid_range;
 
-    ProteinDomain() : start(0), end(0) {}
+    ProteinDomain() : start(0), end(0), invalid_range(false) {}
     bool has_domain() const { return start != 0 && end != 0; }
 };
 
@@ -37,13 +41,11 @@ struct IsoformSegmentRow {
     std::string gene_name;
     std::string transcript_id;
     std::string protein_id;
-    std::string domain_id;
 
     // Transcript-level flags (same value on every row of the same query).
+    // The CDS flags (cds_length_mismatch, cds_nt_remainder) are in the summary.
     TriBool is_mane_select = TriBool::NA;
     TriBool is_ensembl_canonical = TriBool::NA;
-    bool cds_length_mismatch = false;
-    uint8_t cds_nt_remainder = 0; // 0, 1 or 2
 
     std::string chrom;
     char strand;
@@ -52,7 +54,7 @@ struct IsoformSegmentRow {
     std::string feature_id;       // e.g. CDS_3 — stable across splits of the same GTF CDS
     uint32_t feature_part;        // 1..K when CDS is split by overlap; else 1
     uint32_t source_cds_index;    // 0-based index in translation order (CDS only); 0 for UTR/intron
-    uint32_t exon_number;         // 0 -> NA
+    uint32_t exon_number;         // GTF exon_number (gtf_exon_number); 0 -> NA
     uint32_t feature_genomic_start;
     uint32_t feature_genomic_end;
     uint32_t feature_length_nt;
@@ -67,14 +69,14 @@ struct IsoformSegmentRow {
 
     DomainOverlapKind overlap;
     bool has_overlap_coords;
+    // Rows are split at the domain borders, so on a coding_overlap row the
+    // overlap is the whole row: these two equal feature_genomic_start/_end.
+    // Kept for the BED writers; not written to the TSVs.
     uint32_t domain_overlap_genomic_start;
     uint32_t domain_overlap_genomic_end;
-    uint32_t domain_overlap_cds_nt_start;
-    uint32_t domain_overlap_cds_nt_end;
-    uint32_t domain_overlap_aa_start;
-    uint32_t domain_overlap_aa_end;
-    double domain_overlap_fraction_of_feature;
-    double domain_overlap_fraction_of_domain;
+    double fraction_of_domain_in_cds_segment;   // overlap / requested_length_nt
+    double fraction_of_cds_segment_in_domain;   // overlap / length of the original CDS
+                                                // segment (all its feature_parts)
 
     bool no_domain_mode;          // true when the input row has no domain at all
     std::string plot_group;
@@ -88,10 +90,8 @@ struct IsoformSegmentRow {
           aa_start_encoded(0), aa_end_encoded(0),
           overlap(DomainOverlapKind::NO), has_overlap_coords(false),
           domain_overlap_genomic_start(0), domain_overlap_genomic_end(0),
-          domain_overlap_cds_nt_start(0), domain_overlap_cds_nt_end(0),
-          domain_overlap_aa_start(0), domain_overlap_aa_end(0),
-          domain_overlap_fraction_of_feature(0.0),
-          domain_overlap_fraction_of_domain(0.0),
+          fraction_of_domain_in_cds_segment(0.0),
+          fraction_of_cds_segment_in_domain(0.0),
           no_domain_mode(false) {}
 };
 
@@ -107,8 +107,9 @@ struct MappingSummaryRow {
     uint32_t aa_start;            // 0 => no_domain
     uint32_t aa_end;
     uint32_t domain_length_aa;
-    uint32_t domain_length_nt;
-    uint32_t protein_length_aa;
+    uint32_t domain_length_nt;    // written as requested_length_nt
+    uint32_t mapped_length_nt = 0; // nt projected onto the annotated CDS
+    uint32_t protein_length_aa;   // written as gtf_protein_length_aa
     uint32_t domain_genomic_start;
     uint32_t domain_genomic_end;
     uint32_t n_coding_segments;
@@ -120,8 +121,12 @@ struct MappingSummaryRow {
     // so users don't have to re-aggregate from the segment TSVs every time.
     uint32_t n_coding_exons_touched = 0;        // distinct GTF CDS exons that overlap the domain
     uint32_t n_introns_spanned      = 0;        // introns between two coding_overlap CDS rows
-    bool     is_single_exon_domain  = false;    // n_coding_exons_touched == 1
-    double   fraction_domain_in_largest_exon = 0.0;  // [0,1]; sums of overlap_fraction_of_domain
+    // A CDS segment is one CDS line of the GTF. It is not always an exon:
+    // RefSeq and GENCODE split an exon in two around a transcript/genome
+    // indel (or a programmed frameshift), with a new exon_number.
+    bool     is_single_cds_segment  = false;    // n_coding_exons_touched == 1
+    double   fraction_domain_in_largest_cds_segment = 0.0;  // [0,1]; largest per-segment sum of
+                                                    // overlap_fraction_of_domain (over requested nt)
     uint32_t intron_burden_nt       = 0;        // sum of lengths of the introns spanned
 
     // New in v2.2: transcript-level flags & CDS-mismatch.
@@ -131,15 +136,17 @@ struct MappingSummaryRow {
     uint8_t cds_nt_remainder = 0;     // 0, 1 or 2
     uint8_t cds_start_phase = 0;      // GTF frame of the first CDS
     std::string cds_incomplete;       // no | start | end | both | NA
-    uint32_t n_short_introns = 0;     // introns shorter than --short-intron-nt
-    // "ENSP" if the input id matched a protein, "ENST" if it matched a
-    // transcript directly. Written to summary so users can audit.
-    std::string input_id_type;        // "ENSP" | "ENST" | ""
+    // How the query id resolved: "protein" (protein index; ENSP, NP_, ...) or
+    // "transcript" (transcript index; ENST, NM_, ...), whatever the
+    // annotation. Written to the summary (NA for refused queries).
+    std::string input_id_type;        // "protein" | "transcript" | ""
 };
 
 struct UnmappedDomainRow {
     std::string input_id;
-    std::string protein_id;
+    std::string protein_id;      // version stripped, like every written id
+    std::string transcript_id;   // resolved before the refusal, else empty (NA);
+                                 // written to the summary, not to unmapped_domains.tsv
     uint32_t aa_start;
     uint32_t aa_end;
     std::string domain_id;
@@ -153,21 +160,21 @@ struct DomainResult {
     UnmappedDomainRow unmapped;
 
     MappingSummaryRow summary;
+    // For a refused query, what map had resolved before refusing it (in
+    // `summary`): 0 nothing (protein_not_in_index), 1 input_id_type
+    // (no_CDS_for_protein), 2 also gene, contig, strand and the annotated CDS
+    // (domain_beyond_protein_length, no_overlap).
+    uint8_t refused_known;
     SpanRow span;
     bool has_span;
     std::vector<IsoformSegmentRow> isoform_segments;
 
-    DomainResult() : mapped(false), no_domain_mode(false), has_span(false) {}
+    DomainResult() : mapped(false), no_domain_mode(false), refused_known(0), has_span(false) {}
 };
 
 class DomainMapper {
 public:
     DomainMapper(const GTFParser& parser, OutputKind output_kind);
-
-    // Introns shorter than this are counted in n_short_introns. Real
-    // spliceosomal introns are rarely below ~30 nt; shorter gaps usually come
-    // from transcript-to-genome alignment indels (RefSeq).
-    void set_short_intron_nt(uint32_t nt) { short_intron_nt_ = nt; }
 
     ErrorCode load_domains(const std::string& bed_filename);
     ErrorCode process_domains();
@@ -196,7 +203,6 @@ private:
     OutputKind output_kind_;
     std::vector<ProteinDomain> domains_;
     std::vector<DomainResult> results_;
-    uint32_t short_intron_nt_ = 30;
     // Tracked separately so the streaming path (which never populates
     // results_) can still answer mapped_count() / unmapped_count().
     size_t streamed_mapped_ = 0;

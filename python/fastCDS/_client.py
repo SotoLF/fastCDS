@@ -94,14 +94,55 @@ def _nan_to_none(x: Any) -> Any:
     is truthy in Python and does not equal None, so the rest of this module
     would otherwise mis-handle it (silently stringifying "nan" as an id, or
     blowing up in ``int(NaN)``)."""
-    return None if isinstance(x, float) and x != x else x
+    if x is None or (isinstance(x, float) and x != x):
+        return None
+    try:                       # pd.NA / NaT (nullable columns)
+        import pandas as _pd
+        if x is _pd.NA or x is _pd.NaT:
+            return None
+    except Exception:
+        pass
+    return x
+
+
+# Largest aa coordinate the binary accepts (3 x end must fit 32 bits); larger
+# values are refused there as invalid_aa_range.
+_MAX_AA = 0xFFFFFFFF // 3
+
+
+def _aa_value(v: Any, name: str, q: dict[str, Any]) -> int:
+    """A query coordinate as a whole number >= 0, or ValueError. Accepts ints
+    (numpy too), integral floats (an int column with NaN becomes float) and
+    digit strings; rejects booleans, fractions, negatives, other text and
+    values too large for the binary."""
+    import numbers
+    if isinstance(v, bool) or (hasattr(v, "dtype") and getattr(v.dtype, "kind", "") == "b"):
+        raise ValueError(f"{name} must be a whole number, not a boolean: {q!r}")
+    if isinstance(v, str):
+        if not v.strip().isdigit():
+            raise ValueError(f"{name} must be a whole number >= 0, got {v!r}: {q!r}")
+        x = int(v.strip())
+    elif isinstance(v, numbers.Integral):
+        x = int(v)
+    elif isinstance(v, numbers.Real) and float(v).is_integer():
+        x = int(v)
+    else:
+        raise ValueError(f"{name} must be a whole number >= 0, got {v!r}: {q!r}")
+    if x < 0:
+        raise ValueError(f"{name} must be >= 0, got {x}: {q!r}")
+    if x > _MAX_AA:
+        raise ValueError(f"{name} is too large ({x} > {_MAX_AA}): {q!r}")
+    return x
 
 
 def _query_to_bed_row(q: dict[str, Any]) -> str:
-    """Turn one query dict into a BED-like line.
+    """Turn one query dict into a tab-separated BED line, or raise ValueError
+    for an invalid query (the binary would refuse it as invalid_aa_range or
+    could not read it back).
 
     Accepts both `protein_id` (the canonical name in our schema) and `id`
-    (because users naturally type that). Either ENSP or ENST.
+    (because users naturally type that). Either ENSP or ENST. Structure-only
+    queries: no aa_start / aa_end, or both 0. Otherwise 1 <= aa_start <= aa_end.
     """
     pid = (_nan_to_none(q.get("protein_id"))
            or _nan_to_none(q.get("id"))
@@ -109,22 +150,38 @@ def _query_to_bed_row(q: dict[str, Any]) -> str:
     if not pid:
         raise ValueError(
             f"query is missing protein_id / id / transcript_id: {q!r}")
+    pid = str(pid)
+    if any(c.isspace() for c in pid):
+        raise ValueError(f"protein / transcript id contains whitespace: {pid!r}")
     aa_start = _nan_to_none(q.get("aa_start"))
     aa_end = _nan_to_none(q.get("aa_end"))
     domain_id = _nan_to_none(q.get("domain_id"))
 
-    # No-domain (structure-only): aa_start == aa_end == 0 OR both omitted.
-    if aa_start is None and aa_end is None:
-        aa_start, aa_end = 0, 0
-    if (aa_start in (0, None)) != (aa_end in (0, None)):
-        raise ValueError(
-            f"either both aa_start and aa_end must be set, or neither: {q!r}")
+    if (aa_start is None) != (aa_end is None):
+        # one omitted and the other 0 is the structure only, as before
+        given = aa_start if aa_end is None else aa_end
+        if _aa_value(given, "aa_start" if aa_end is None else "aa_end", q) != 0:
+            raise ValueError(
+                f"either both aa_start and aa_end must be set, or neither: {q!r}")
+        aa_start = aa_end = None
+    s = e = 0
+    if aa_start is not None:
+        s, e = _aa_value(aa_start, "aa_start", q), _aa_value(aa_end, "aa_end", q)
+        if (s == 0) != (e == 0):
+            raise ValueError(
+                f"aa_start and aa_end must both be >= 1 (or both 0 for the structure only): {q!r}")
+        if s > e:
+            raise ValueError(f"aa_start > aa_end: {q!r}")
 
-    parts = [str(pid), str(int(aa_start or 0)), str(int(aa_end or 0))]
-    # The C++ parser is whitespace-tokenizing, so we must always have 3 numeric
-    # columns when a domain_id is present (otherwise it'd shift left).
-    if domain_id:
-        parts.append(str(domain_id))
+    parts = [pid, str(s), str(e)]
+    # Always 3 numeric columns when a domain_id is present. The line is
+    # tab-separated, so spaces inside the domain_id are kept; tabs and line
+    # breaks would split the row.
+    if domain_id is not None and str(domain_id).strip():
+        domain_id = str(domain_id)
+        if any(c in domain_id for c in "\t\n\r"):
+            raise ValueError(f"domain_id contains a tab or line break: {domain_id!r}")
+        parts.append(domain_id.strip())
     return "\t".join(parts)
 
 
@@ -201,7 +258,9 @@ class Mapper:
             Each query supports keys ``protein_id`` (or ``id`` / ``transcript_id``),
             ``aa_start``, ``aa_end``, ``domain_id``. A query without aa coordinates
             (or with both set to 0) is processed in no-domain / structure-only mode.
-            A DataFrame is unpacked row-wise.
+            Otherwise 1 <= aa_start <= aa_end (whole numbers); an invalid range, an
+            id with whitespace or a domain_id with a tab / line break raises
+            ValueError before the binary runs. A DataFrame is unpacked row-wise.
         output : {"coding","introns","span","isoform","bed12","all"}
             Forwarded to ``--output``. Default: ``all``.
         keep_outputs : bool | str
@@ -225,42 +284,38 @@ class Mapper:
         # Build the BED.
         bed_lines = [_query_to_bed_row(q) for q in queries]
 
-        # Resolve the output dir.
-        if keep_outputs is False:
-            out_dir_ctx: Any = tempfile.TemporaryDirectory(prefix="p2g_")
-            cleanup = True
-        else:
-            cleanup = False
-            if keep_outputs is True:
-                out_dir = tempfile.mkdtemp(prefix="p2g_")
-            else:
-                out_dir = os.fspath(keep_outputs)
-                os.makedirs(out_dir, exist_ok=True)
-            out_dir_ctx = _NullCtx(out_dir)
-
-        with out_dir_ctx as out_dir, \
-             tempfile.NamedTemporaryFile(
-                 "w", suffix=".bed", delete=False, prefix="p2g_query_") as bed_fh:
+        with tempfile.NamedTemporaryFile(
+                "w", suffix=".bed", delete=False, prefix="p2g_query_") as bed_fh:
             bed_path = bed_fh.name
             bed_fh.write("# fastCDS batch query (auto-generated)\n")
             bed_fh.write("\n".join(bed_lines) + "\n")
 
+        # Output dir. The binary runs and its files are read while the
+        # directory is still ours; a directory this call created and does not
+        # hand back (keep_outputs=False, or a failed run) is removed, whether
+        # the run succeeded or not.
+        made_here = keep_outputs is False or keep_outputs is True
+        if made_here:
+            out_dir = tempfile.mkdtemp(prefix="p2g_")
+        else:
+            out_dir = os.fspath(keep_outputs)
+            os.makedirs(out_dir, exist_ok=True)
+        ok = False
         try:
             self._run(bed_path=bed_path, out_dir=out_dir, output=output)
             result = read_results_dir(out_dir)
-            # When we don't keep_outputs, blank out the out_dir field because
-            # the directory is about to disappear and a stale path would
-            # mislead the user.
-            if cleanup:
+            if keep_outputs is False:
+                # the directory is about to disappear: a stale path would mislead
                 result.out_dir = None
+            ok = True
             return result
         finally:
             try:
                 os.unlink(bed_path)
             except OSError:
                 pass
-            if cleanup:
-                out_dir_ctx.cleanup()
+            if made_here and (keep_outputs is False or not ok):
+                shutil.rmtree(out_dir, ignore_errors=True)
 
     # ------------------------------------------------------------------ #
     # Internals
@@ -293,24 +348,6 @@ class Mapper:
                 f"command: {' '.join(cmd)}\n"
                 f"stderr:\n{err}"
             )
-
-
-class _NullCtx:
-    """Pretends to be a context manager for a path we don't own. Allows the
-    same `with ... as out_dir:` block to handle both the tempdir-managed and
-    user-supplied cases without branching."""
-
-    def __init__(self, path: str) -> None:
-        self.path = path
-
-    def __enter__(self) -> str:
-        return self.path
-
-    def __exit__(self, *exc) -> None:
-        pass
-
-    def cleanup(self) -> None:  # parity with TemporaryDirectory
-        pass
 
 
 def map_query(protein_id: str,

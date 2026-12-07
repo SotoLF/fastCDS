@@ -57,6 +57,9 @@ struct DomainGenomic {
     std::vector<Range> ranges;
     uint32_t total_protein_length_aa = 0;
     bool fully_mapped = false;
+    // nt of the requested range projected onto the annotated CDS, counted in
+    // CDS coordinates (the clamped [domain_nt_start, domain_nt_end]).
+    uint32_t mapped_nt = 0;
 };
 
 DomainGenomic map_domain_to_genomic(const ProteinDomain& d,
@@ -84,8 +87,15 @@ DomainGenomic map_domain_to_genomic(const ProteinDomain& d,
         if (domain_nt_start >= total_nt) return dg;
         domain_nt_end = total_nt - 1;
     } else {
-        dg.fully_mapped = true;
+        // fully_mapped: every requested nt was projected onto the annotated
+        // CDS. The end fits (this branch); the start fits unless the window
+        // begins on the partial first codon (residue 1 of a lead-padded CDS),
+        // whose `lead` upstream bases were clamped away above. Equivalent to
+        // comparing projected and requested nt, and cheaper.
+        dg.fully_mapped = grid_start >= lead;
     }
+    // From the same clamped bounds, no extra pass over the CDS.
+    dg.mapped_nt = domain_nt_end - domain_nt_start + 1;
 
     for (size_t i = 0; i < cds_tx_order.size(); ++i) {
         uint32_t cds_nt_start = cumulative[i];
@@ -114,11 +124,18 @@ DomainGenomic map_domain_to_genomic(const ProteinDomain& d,
     return dg;
 }
 
+// Overlap of a CDS row (genomic s..e of CDS line `cds_index`, in translation
+// order) with the domain: only the domain range projected onto that same CDS
+// line counts. CDS lines can share a genome base (a -1 programmed frameshift,
+// PEG10): the shared base is coding in both lines, but a domain range on one
+// line does not make the other line encode the domain there.
 bool genomic_overlaps_any_domain_range(uint32_t s, uint32_t e,
                                        const std::vector<DomainGenomic::Range>& ranges,
+                                       uint32_t cds_index,
                                        uint32_t& ovl_s, uint32_t& ovl_e) {
     bool found = false;
     for (const auto& r : ranges) {
+        if (r.cds_index_in_translation != cds_index) continue;
         if (intervals_overlap(s, e, r.genomic_start, r.genomic_end)) {
             uint32_t a = std::max(s, r.genomic_start);
             uint32_t b = std::min(e, r.genomic_end);
@@ -152,6 +169,10 @@ DomainMapper::DomainMapper(const GTFParser& parser, OutputKind output_kind)
     domains_.reserve(100000);
 }
 
+// Largest aa coordinate a query may give: 3 x end must fit the 32-bit nt
+// arithmetic (no protein comes near it).
+static constexpr unsigned long long kMaxQueryAa = 0xFFFFFFFFull / 3;
+
 ErrorCode DomainMapper::load_domains(const std::string& bed_filename) {
     std::ifstream file(bed_filename);
     if (!file.is_open()) {
@@ -162,26 +183,60 @@ ErrorCode DomainMapper::load_domains(const std::string& bed_filename) {
     std::string line;
     while (std::getline(file, line)) {
         if (line.empty() || line[0] == '#') continue;
-        std::istringstream iss(line);
+        // Tab-separated rows keep spaces inside a field (a domain_id such as
+        // "zinc finger 1"); rows without a tab are split on whitespace, as
+        // before (fields 5+ are free metadata in both).
         std::vector<std::string> cols;
-        std::string tok;
-        while (iss >> tok) cols.push_back(tok);
-        if (cols.empty()) continue;
+        if (line.find('\t') != std::string::npos) {
+            std::istringstream iss(line);
+            std::string field;
+            while (std::getline(iss, field, '\t')) {
+                const size_t a = field.find_first_not_of(" \r\n\v\f");
+                const size_t b = field.find_last_not_of(" \r\n\v\f");
+                cols.push_back(a == std::string::npos ? std::string() : field.substr(a, b - a + 1));
+            }
+            while (!cols.empty() && cols.back().empty()) cols.pop_back();
+        } else {
+            std::istringstream iss(line);
+            std::string tok;
+            while (iss >> tok) cols.push_back(tok);
+        }
+        if (cols.empty() || cols[0].empty()) continue;
 
         ProteinDomain d;
         d.protein_id = cols[0];
 
-        // Domain coords are optional. Missing -> no-domain mode.
-        if (cols.size() >= 3) {
-            try {
-                d.start = static_cast<uint32_t>(std::stoul(cols[1]));
-                d.end   = static_cast<uint32_t>(std::stoul(cols[2]));
-            } catch (...) { d.start = 0; d.end = 0; }
+        // Domain coords are optional: none, or 0 0 -> no-domain mode. Anything
+        // else must be two whole numbers 1 <= start <= end, small enough for
+        // the nt arithmetic (3 x end fits in 32 bits); otherwise the row is
+        // refused as invalid_aa_range (the batch goes on).
+        auto aa_value = [](const std::string& s, uint32_t& v) {
+            if (s.empty() || s.size() > 10) return false;
+            for (char c : s) if (c < '0' || c > '9') return false;
+            const unsigned long long x = std::stoull(s);
+            if (x > kMaxQueryAa) return false;
+            v = static_cast<uint32_t>(x);
+            return true;
+        };
+        if (cols.size() == 2) {
+            d.invalid_range = true;
+        } else if (cols.size() >= 3) {
+            uint32_t s = 0, e = 0;
+            if (!aa_value(cols[1], s) || !aa_value(cols[2], e)
+                    || (s == 0) != (e == 0) || s > e) {
+                d.invalid_range = true;
+            } else {
+                d.start = s;
+                d.end = e;
+            }
         }
         if (cols.size() >= 4) d.domain_id = cols[3];
 
         if (!d.domain_id.empty()) {
             d.input_id = d.domain_id;
+        } else if (d.invalid_range) {
+            // the row as written, so it can be found in the input
+            d.input_id = d.protein_id + ":" + cols[1] + (cols.size() >= 3 ? "-" + cols[2] : "");
         } else if (d.has_domain()) {
             std::ostringstream oss;
             oss << d.protein_id << ":" << d.start << "-" << d.end;
@@ -198,7 +253,17 @@ ErrorCode DomainMapper::load_domains(const std::string& bed_filename) {
 DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
     DomainResult R;
     R.domain = d;
-    R.no_domain_mode = !d.has_domain();
+    R.no_domain_mode = !d.has_domain() && !d.invalid_range;
+
+    if (d.invalid_range) {
+        // Refused before any lookup: aa_start / aa_end are written NA.
+        R.unmapped.input_id = d.input_id;
+        R.unmapped.protein_id = utils::strip_version(d.protein_id);
+        R.unmapped.domain_id = d.domain_id;
+        R.unmapped.aa_start = R.unmapped.aa_end = 0;
+        R.unmapped.reason = "invalid_aa_range";
+        return R;
+    }
 
     // The BED's "protein_id" field can in fact be an ENSP or an ENST. Try the
     // protein index first; if the id starts with ENST or simply isn't found
@@ -224,7 +289,7 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
     if (!looks_like_transcript(d.protein_id)) {
         intervals = gtf_.get_protein_intervals(d.protein_id);
         if (intervals && !intervals->empty()) {
-            input_id_type = "ENSP";
+            input_id_type = "protein";      // resolved through the protein index
             strip_version(resolved_protein_id);
             const std::string* tx = gtf_.get_transcript_id(d.protein_id);
             if (tx) resolved_transcript_id = *tx;
@@ -234,7 +299,7 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
         std::string mapped_protein;
         intervals = gtf_.get_transcript_intervals(d.protein_id, &mapped_protein);
         if (intervals && !intervals->empty()) {
-            input_id_type = "ENST";
+            input_id_type = "transcript";   // resolved through the transcript index
             resolved_transcript_id = d.protein_id;
             strip_version(resolved_transcript_id);
             resolved_protein_id = mapped_protein; // already unversioned in index
@@ -242,8 +307,10 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
     }
 
     if (!intervals || intervals->empty()) {
+        // Ids are written version-stripped everywhere, as the index stores
+        // them; the lookup itself is unchanged.
         R.unmapped.input_id = d.input_id;
-        R.unmapped.protein_id = d.protein_id;
+        R.unmapped.protein_id = utils::strip_version(d.protein_id);
         R.unmapped.aa_start = d.start;
         R.unmapped.aa_end = d.end;
         R.unmapped.domain_id = d.domain_id;
@@ -256,10 +323,13 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
     if (cds_tx.empty()) {
         R.unmapped.input_id = d.input_id;
         R.unmapped.protein_id = resolved_protein_id;
+        R.unmapped.transcript_id = resolved_transcript_id;   // known already
         R.unmapped.aa_start = d.start;
         R.unmapped.aa_end = d.end;
         R.unmapped.domain_id = d.domain_id;
         R.unmapped.reason = "no_CDS_for_protein";
+        R.summary.input_id_type = input_id_type;
+        R.refused_known = 1;
         return R;
     }
 
@@ -294,25 +364,23 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
     const uint32_t lead = codon_lead(cds_tx);
     const uint8_t cds_start_phase = static_cast<uint8_t>(cds_tx.front().phase % 3);
     uint8_t cds_remainder = static_cast<uint8_t>((cds_total_nt + lead) % 3);
-    TriBool start_nf = gtf_.cds_start_nf(transcript_id);
-    TriBool end_nf = gtf_.cds_end_nf(transcript_id);
-    bool start_incomplete = lead != 0 || start_nf == TriBool::TRUE_;
-    bool end_incomplete = end_nf == TriBool::TRUE_;
+    // CDS ends from the GTF (cds_*_NF tags, RefSeq `partial` + codon lines;
+    // see GTFParser::cds_ends) and the first-CDS frame, which shows a missing
+    // 5' end in any GTF and any index version. `internal`: the GTF marks the
+    // CDS incomplete with both ends present. NA: the GTF does not say.
+    const CdsEnds ends = gtf_.cds_ends(transcript_id);
+    bool start_incomplete = lead != 0 || ends.start_missing == TriBool::TRUE_;
+    bool end_incomplete = ends.end_missing == TriBool::TRUE_;
     bool cds_mismatch = cds_remainder != 0 && !end_incomplete;
     const char* cds_incomplete =
         start_incomplete && end_incomplete ? "both"
         : start_incomplete                 ? "start"
         : end_incomplete                   ? "end"
-        : start_nf == TriBool::NA          ? "NA"
-                                           : "no";
+        : ends.internal                    ? "internal"
+        : (ends.start_missing == TriBool::FALSE_ && ends.end_missing == TriBool::FALSE_)
+                                           ? "no"
+                                           : "NA";
 
-    uint32_t n_short_introns = 0;
-    for (size_t i = 1; i < exons.size(); ++i) {
-        if (exons[i - 1].end + 1 < exons[i].start
-                && exons[i].start - exons[i - 1].end - 1 < short_intron_nt_) {
-            ++n_short_introns;
-        }
-    }
 
     DomainGenomic dg = map_domain_to_genomic(d, cds_tx, lead);
 
@@ -320,9 +388,28 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
     if (d.has_domain() && dg.ranges.empty()) {
         R.unmapped.input_id = d.input_id;
         R.unmapped.protein_id = resolved_protein_id;
+        R.unmapped.transcript_id = transcript_id;            // resolved above
         R.unmapped.aa_start = d.start;
         R.unmapped.aa_end = d.end;
         R.unmapped.domain_id = d.domain_id;
+        // Everything below was computed before the refusal: keep it for the
+        // summary row (it explains e.g. domain_beyond_protein_length).
+        {
+            MappingSummaryRow& s = R.summary;
+            s.input_id_type = input_id_type;
+            s.gene_id = gene_id;
+            s.gene_name = gene_name;
+            s.chrom = chrom;
+            s.strand = strand;
+            s.protein_length_aa = dg.total_protein_length_aa;
+            s.cds_start_phase = cds_start_phase;
+            s.cds_incomplete = cds_incomplete;
+            s.cds_length_mismatch = cds_mismatch;
+            s.cds_nt_remainder = cds_remainder;
+            s.is_mane_select = is_mane;
+            s.is_ensembl_canonical = is_canon;
+            R.refused_known = 2;
+        }
         R.unmapped.reason = dg.total_protein_length_aa == 0
             ? "no_CDS_for_protein"
             : (d.start > dg.total_protein_length_aa
@@ -373,6 +460,7 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
         s.aa_end = d.end;
         s.domain_length_aa = d.has_domain() ? (d.end - d.start + 1) : 0;
         s.domain_length_nt = domain_length_nt;
+        s.mapped_length_nt = d.has_domain() ? dg.mapped_nt : 0;
         s.protein_length_aa = dg.total_protein_length_aa;
         s.domain_genomic_start = domain_g_min;
         s.domain_genomic_end = domain_g_max;
@@ -385,7 +473,6 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
         s.cds_nt_remainder = cds_remainder;
         s.cds_start_phase = cds_start_phase;
         s.cds_incomplete = cds_incomplete;
-        s.n_short_introns = n_short_introns;
         s.input_id_type = input_id_type;
         R.summary = s;
     }
@@ -430,8 +517,11 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
                 ir.feature_genomic_start = prev.end + 1;
                 ir.feature_genomic_end = cur.start - 1;
                 ir.feature_length_nt = ir.feature_genomic_end - ir.feature_genomic_start + 1;
-                ir.feature_type = ir.feature_length_nt < short_intron_nt_
-                    ? PlotFeatureType::GAP : PlotFeatureType::INTRON;
+                // Every space between two exon lines is an intron, whatever its
+                // length: the GTF does not tell an intron from an indel the
+                // annotation models by splitting the exon (validate's
+                // alignment does).
+                ir.feature_type = PlotFeatureType::INTRON;
                 rows.push_back(std::move(ir));
             }
         }
@@ -502,7 +592,7 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
         }
         uint32_t ovl_s = 0, ovl_e = 0;
         bool any = genomic_overlaps_any_domain_range(ir.feature_genomic_start, ir.feature_genomic_end,
-                                                    dg.ranges, ovl_s, ovl_e);
+                                                    dg.ranges, ir.source_cds_index, ovl_s, ovl_e);
         if (!any) { rows2.push_back(std::move(ir)); continue; }
         auto make_cds_row = [&](uint32_t s, uint32_t e) {
             IsoformSegmentRow nr = ir;
@@ -550,7 +640,6 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
 
         std::unordered_map<int, uint32_t> per_utr_counter;       // by PlotFeatureType
         uint32_t intron_counter = 0;
-        uint32_t gap_counter = 0;
         // For CDS: source_cds_index -> running part counter
         std::unordered_map<uint32_t, uint32_t> cds_part_counter;
 
@@ -565,11 +654,6 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
                 case PlotFeatureType::INTRON: {
                     ++intron_counter;
                     r.feature_id = "intron_" + std::to_string(intron_counter);
-                    r.feature_part = 1;
-                    break;
-                }
-                case PlotFeatureType::GAP: {
-                    r.feature_id = "gap_" + std::to_string(++gap_counter);
                     r.feature_part = 1;
                     break;
                 }
@@ -592,12 +676,9 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
         r.gene_name = gene_name;
         r.transcript_id = transcript_id;
         r.protein_id = resolved_protein_id;
-        r.domain_id = d.domain_id;
         r.no_domain_mode = !d.has_domain();
         r.is_mane_select = is_mane;
         r.is_ensembl_canonical = is_canon;
-        r.cds_length_mismatch = cds_mismatch;
-        r.cds_nt_remainder = cds_remainder;
 
         if (!d.has_domain()) {
             r.overlap = DomainOverlapKind::NO;
@@ -610,28 +691,21 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
         if (r.feature_type == PlotFeatureType::CDS) {
             uint32_t ovl_s = 0, ovl_e = 0;
             bool any = genomic_overlaps_any_domain_range(r.feature_genomic_start, r.feature_genomic_end,
-                                                        dg.ranges, ovl_s, ovl_e);
+                                                        dg.ranges, r.source_cds_index, ovl_s, ovl_e);
             if (any) {
                 r.overlap = DomainOverlapKind::CODING_OVERLAP;
                 r.has_overlap_coords = true;
                 r.domain_overlap_genomic_start = ovl_s;
                 r.domain_overlap_genomic_end = ovl_e;
-                size_t tx_i = r.source_cds_index;
-                CdsCoord cc = cds_genomic_to_aa(cds_tx[tx_i], cum_nt[tx_i], ovl_s, ovl_e, lead);
-                r.domain_overlap_cds_nt_start = cc.cds_nt_start;
-                r.domain_overlap_cds_nt_end = cc.cds_nt_end;
-                r.domain_overlap_aa_start = cc.aa_start;
-                r.domain_overlap_aa_end = cc.aa_end;
-                double feat_len = static_cast<double>(r.feature_length_nt);
                 double ovl_len = static_cast<double>(ovl_e - ovl_s + 1);
-                r.domain_overlap_fraction_of_feature = feat_len > 0 ? ovl_len / feat_len : 0.0;
-                r.domain_overlap_fraction_of_domain = domain_length_nt > 0
+                const GenomicInterval& seg = cds_tx[r.source_cds_index];
+                r.fraction_of_cds_segment_in_domain = ovl_len / static_cast<double>(seg.end - seg.start + 1);
+                r.fraction_of_domain_in_cds_segment = domain_length_nt > 0
                     ? ovl_len / static_cast<double>(domain_length_nt) : 0.0;
             } else {
                 r.overlap = DomainOverlapKind::NO;
             }
-        } else if (r.feature_type == PlotFeatureType::INTRON
-                   || r.feature_type == PlotFeatureType::GAP) {
+        } else if (r.feature_type == PlotFeatureType::INTRON) {
             r.overlap = (r.feature_genomic_start >= domain_g_min && r.feature_genomic_end <= domain_g_max)
                 ? DomainOverlapKind::INSIDE_DOMAIN_GENOMIC_SPAN
                 : DomainOverlapKind::NO;
@@ -645,12 +719,12 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
     // Computed here (not in the summary block above) because they need the
     // fully classified `rows2`. Zero/false for no-domain or unmapped queries.
     if (d.has_domain()) {
-        std::unordered_map<uint32_t, double> fraction_by_exon;   // source_cds_index → Σ fraction_of_domain
+        std::unordered_map<uint32_t, double> fraction_by_segment;   // source_cds_index (CDS line) → Σ fraction_of_domain
         uint32_t n_introns_spanned = 0;
         uint32_t intron_burden_nt = 0;
         for (const auto& r : rows2) {
             if (r.overlap == DomainOverlapKind::CODING_OVERLAP) {
-                fraction_by_exon[r.source_cds_index] += r.domain_overlap_fraction_of_domain;
+                fraction_by_segment[r.source_cds_index] += r.fraction_of_domain_in_cds_segment;
             } else if (r.overlap == DomainOverlapKind::INSIDE_DOMAIN_GENOMIC_SPAN
                        && r.feature_type == PlotFeatureType::INTRON) {
                 ++n_introns_spanned;
@@ -658,13 +732,13 @@ DomainResult DomainMapper::process_one(const ProteinDomain& d) const {
             }
         }
         double max_fraction = 0.0;
-        for (const auto& kv : fraction_by_exon) {
+        for (const auto& kv : fraction_by_segment) {
             if (kv.second > max_fraction) max_fraction = kv.second;
         }
-        R.summary.n_coding_exons_touched = static_cast<uint32_t>(fraction_by_exon.size());
+        R.summary.n_coding_exons_touched = static_cast<uint32_t>(fraction_by_segment.size());
         R.summary.n_introns_spanned = n_introns_spanned;
-        R.summary.is_single_exon_domain = (fraction_by_exon.size() == 1);
-        R.summary.fraction_domain_in_largest_exon = max_fraction;
+        R.summary.is_single_cds_segment = (fraction_by_segment.size() == 1);
+        R.summary.fraction_domain_in_largest_cds_segment = max_fraction;
         R.summary.intron_burden_nt = intron_burden_nt;
     }
 

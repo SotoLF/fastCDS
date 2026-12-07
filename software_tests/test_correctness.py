@@ -89,18 +89,19 @@ def test_enst_input_equals_ensp(out_all):
     query — only input_id_type differs."""
     summary = summary_by_id(out_all)
     ensp, enst = summary["Q1_ENSP"], summary["Q2_ENST"]
-    assert ensp["input_id_type"] == "ENSP"
-    assert enst["input_id_type"] == "ENST"
+    assert ensp["input_id_type"] == "protein"
+    assert enst["input_id_type"] == "transcript"
     assert enst["protein_id"] == "ENSP1"
-    assert enst["domain_genomic_start"] == ensp["domain_genomic_start"]
-    assert enst["domain_genomic_end"] == ensp["domain_genomic_end"]
+    assert enst["mapped_genomic_start"] == ensp["mapped_genomic_start"]
+    assert enst["mapped_genomic_end"] == ensp["mapped_genomic_end"]
 
 
 def test_selenoprotein_like_cds_mismatch(out_all):
     """A CDS whose length isn't a multiple of 3 (selenoprotein-like) is still
-    mapped, but flagged: cds_length_mismatch=true and status carries
-    `_cds_mismatch`."""
+    mapped, but flagged: cds_length_mismatch=true, independently of
+    map_completeness."""
     q7 = summary_by_id(out_all)["Q7_SEC"]
     assert q7["cds_length_mismatch"] == "true"
     assert q7["cds_nt_remainder"] == "1"
-    assert "_cds_mismatch" in q7["status"]
+    assert q7["map_completeness"] == "complete"
+    assert q7["map_incomplete_reason"] == "-"

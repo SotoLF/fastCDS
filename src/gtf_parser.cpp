@@ -35,6 +35,15 @@ ErrorCode GTFParser::load_gtf(const std::string& filename) {
         if (parse_line(line, record)) {
             if (is_relevant_feature(record.feature)) {
                 process_record(record);
+            } else if (record.feature == "start_codon" || record.feature == "stop_codon") {
+                // Only which codon lines a transcript has (CDS incompleteness);
+                // no interval is kept.
+                std::string tid = extract_attribute(record.attributes, "transcript_id");
+                if (!tid.empty()) {
+                    TranscriptFlags& tf = transcript_flags_[utils::strip_version(tid)];
+                    (record.feature == "start_codon" ? tf.has_start_codon : tf.has_stop_codon) = true;
+                    gtf_has_codon_lines_ = true;
+                }
             }
         }
         if (lines_processed_ % 100000 == 0) {
@@ -181,6 +190,13 @@ void GTFParser::process_record(const GTFRecord& record) {
 
     temp_transcript_data_[transcript_id].push_back(interval);
 
+    // RefSeq marks an incomplete CDS with `partial "true"` on its CDS lines.
+    if (feature_type == FeatureType::CDS
+            && record.attributes.find("partial \"true\"") != std::string::npos) {
+        transcript_flags_[transcript_id].cds_partial = true;
+        gtf_uses_partial_ = true;
+    }
+
     if (!gene_name.empty()) transcript_to_gene_name_[transcript_id] = gene_name;
     transcript_to_gene_id_[transcript_id] = gene_id;
 
@@ -205,10 +221,17 @@ void GTFParser::process_record(const GTFRecord& record) {
         if (!tags.empty()) {
             TranscriptFlags& tf = transcript_flags_[transcript_id];
             for (const auto& t : tags) {
-                if (t == "MANE_Select") tf.is_mane_select = true;
-                else if (t == "Ensembl_canonical") tf.is_ensembl_canonical = true;
-                else if (t == "cds_start_NF") tf.cds_start_nf = true;
-                else if (t == "cds_end_NF") tf.cds_end_nf = true;
+                // GENCODE writes MANE_Select, RefSeq "MANE Select". MANE Plus
+                // Clinical and RefSeq Select are other sets and not counted.
+                if (t == "MANE_Select" || t == "MANE Select") {
+                    tf.is_mane_select = true;
+                    gtf_has_mane_tag_ = true;
+                } else if (t == "Ensembl_canonical") {
+                    tf.is_ensembl_canonical = true;
+                    gtf_has_canonical_tag_ = true;
+                }
+                else if (t == "cds_start_NF") { tf.cds_start_nf = true; gtf_uses_nf_tags_ = true; }
+                else if (t == "cds_end_NF") { tf.cds_end_nf = true; gtf_uses_nf_tags_ = true; }
             }
         }
     }
@@ -272,6 +295,7 @@ std::string GTFParser::get_gene_id_by_tx(const std::string& transcript_id) const
 
 TriBool GTFParser::is_mane_select(const std::string& transcript_id) const {
     if (!gtf_has_tags_) return TriBool::NA;
+    if (tag_vocab_stored_ && !gtf_has_mane_tag_) return TriBool::NA;
     auto it = transcript_flags_.find(strip_version(transcript_id));
     if (it == transcript_flags_.end()) return TriBool::FALSE_;
     return it->second.is_mane_select ? TriBool::TRUE_ : TriBool::FALSE_;
@@ -279,6 +303,7 @@ TriBool GTFParser::is_mane_select(const std::string& transcript_id) const {
 
 TriBool GTFParser::is_ensembl_canonical(const std::string& transcript_id) const {
     if (!gtf_has_tags_) return TriBool::NA;
+    if (tag_vocab_stored_ && !gtf_has_canonical_tag_) return TriBool::NA;
     auto it = transcript_flags_.find(strip_version(transcript_id));
     if (it == transcript_flags_.end()) return TriBool::FALSE_;
     return it->second.is_ensembl_canonical ? TriBool::TRUE_ : TriBool::FALSE_;
@@ -296,6 +321,31 @@ TriBool GTFParser::cds_end_nf(const std::string& transcript_id) const {
     auto it = transcript_flags_.find(strip_version(transcript_id));
     if (it == transcript_flags_.end()) return TriBool::FALSE_;
     return it->second.cds_end_nf ? TriBool::TRUE_ : TriBool::FALSE_;
+}
+
+CdsEnds GTFParser::cds_ends(const std::string& transcript_id) const {
+    // Missing: a cds_*_NF tag, or (RefSeq) a partial CDS without that codon
+    // line. Present: the GTF uses the vocabulary and says nothing (no NF tag;
+    // a CDS not marked partial, or a partial one with that codon line).
+    // Otherwise not stated (NA). The first-CDS frame is the caller's (it is
+    // evidence of a missing 5' end in any GTF and any index version).
+    CdsEnds out;
+    static const TranscriptFlags none;
+    auto it = transcript_flags_.find(strip_version(transcript_id));
+    const TranscriptFlags& f = it != transcript_flags_.end() ? it->second : none;
+    const bool partial_known = gtf_uses_partial_ && gtf_has_codon_lines_;
+    auto end = [&](bool nf, bool has_codon) {
+        if (gtf_uses_nf_tags_ && nf) return TriBool::TRUE_;
+        if (partial_known && f.cds_partial) return has_codon ? TriBool::FALSE_ : TriBool::TRUE_;
+        if (gtf_uses_partial_ && f.cds_partial) return TriBool::NA;     // partial, no codon lines
+        if (gtf_uses_nf_tags_ || gtf_uses_partial_) return TriBool::FALSE_;
+        return TriBool::NA;
+    };
+    out.start_missing = end(f.cds_start_nf, f.has_start_codon);
+    out.end_missing = end(f.cds_end_nf, f.has_stop_codon);
+    out.internal = partial_known && f.cds_partial && f.has_start_codon && f.has_stop_codon
+                   && !(gtf_uses_nf_tags_ && (f.cds_start_nf || f.cds_end_nf));
+    return out;
 }
 
 uint32_t GTFParser::cds_total_nt_for_protein(const std::string& protein_id) const {
@@ -368,9 +418,22 @@ ErrorCode GTFParser::save_index(const std::string& filename) const {
     file.write(reinterpret_cast<const char*>(&magic), sizeof(magic));
     file.write(reinterpret_cast<const char*>(&version), sizeof(version));
 
-    // Index-wide flag: did the source GTF carry any `tag "..."` attribute?
-    uint8_t has_tags = gtf_has_tags_ ? 1u : 0u;
+    // Index-wide tag byte. bit 0: the GTF carries some `tag "..."`; when it
+    // does, bit 7 says bits 1-2 are stored: bit 1 MANE Select used, bit 2
+    // Ensembl_canonical used. A GTF without tags still writes 0, so readers
+    // that only test `!= 0` (fastCDS <= 2.4.0) keep reading NA for it.
+    uint8_t has_tags = 0;
+    if (gtf_has_tags_) {
+        has_tags = 0x01u | 0x80u
+                 | (gtf_has_mane_tag_      ? 0x02u : 0u)
+                 | (gtf_has_canonical_tag_ ? 0x04u : 0u);
+    }
     file.write(reinterpret_cast<const char*>(&has_tags), sizeof(has_tags));
+    // v5: the CDS-incompleteness vocabulary the GTF uses.
+    uint8_t incomplete_vocab = (gtf_uses_nf_tags_   ? 0x01u : 0u)
+                             | (gtf_uses_partial_   ? 0x02u : 0u)
+                             | (gtf_has_codon_lines_ ? 0x04u : 0u);
+    file.write(reinterpret_cast<const char*>(&incomplete_vocab), sizeof(incomplete_vocab));
 
     auto write_str = [&](const std::string& s) {
         uint16_t len = static_cast<uint16_t>(s.size());
@@ -436,9 +499,12 @@ ErrorCode GTFParser::save_index(const std::string& filename) const {
         auto tf_it = transcript_flags_.find(transcript_id);
         if (tf_it != transcript_flags_.end()) {
             const auto& tf = tf_it->second;
-            mane  = (tf.is_mane_select ? 1u : 0u)
-                  | (tf.cds_start_nf   ? 2u : 0u)
-                  | (tf.cds_end_nf     ? 4u : 0u);
+            mane  = (tf.is_mane_select  ? 1u : 0u)
+                  | (tf.cds_start_nf    ? 2u : 0u)
+                  | (tf.cds_end_nf      ? 4u : 0u)
+                  | (tf.cds_partial     ? 8u : 0u)      // bits 3-5 since v5
+                  | (tf.has_start_codon ? 16u : 0u)
+                  | (tf.has_stop_codon  ? 32u : 0u);
             canon = tf.is_ensembl_canonical ? 1u : 0u;
         }
         file.write(reinterpret_cast<const char*>(&mane),  sizeof(mane));
@@ -447,6 +513,10 @@ ErrorCode GTFParser::save_index(const std::string& filename) const {
         write_intervals(intervals);
     }
 
+    // A failed write (disk full, I/O error) leaves the stream failed; close()
+    // flushes the last block and fails too if that flush does.
+    file.close();
+    if (file.fail()) return ErrorCode::WRITE_ERROR;
     return ErrorCode::SUCCESS;
 }
 
@@ -472,8 +542,21 @@ ErrorCode GTFParser::load_index(const std::string& filename) {
 
     uint8_t has_tags = 0;
     file.read(reinterpret_cast<char*>(&has_tags), sizeof(has_tags));
+    // Older indices wrote exactly 0 or 1 here: no vocabulary bits, so they
+    // keep the old rule for MANE / canonical (see tag_vocab_stored_).
     gtf_has_tags_ = (has_tags != 0);
+    tag_vocab_stored_ = (has_tags & 0x80u) != 0;
+    gtf_has_mane_tag_ = (has_tags & 0x02u) != 0;
+    gtf_has_canonical_tag_ = (has_tags & 0x04u) != 0;
     nf_tags_stored_ = (version >= 4);
+    gtf_uses_nf_tags_ = gtf_uses_partial_ = gtf_has_codon_lines_ = false;
+    if (version >= 5) {
+        uint8_t incomplete_vocab = 0;
+        file.read(reinterpret_cast<char*>(&incomplete_vocab), sizeof(incomplete_vocab));
+        gtf_uses_nf_tags_    = (incomplete_vocab & 0x01u) != 0;
+        gtf_uses_partial_    = (incomplete_vocab & 0x02u) != 0;
+        gtf_has_codon_lines_ = (incomplete_vocab & 0x04u) != 0;
+    }
 
     auto read_str = [&]() {
         uint16_t len = 0;
@@ -553,6 +636,15 @@ ErrorCode GTFParser::load_index(const std::string& filename) {
             tf.is_mane_select       = (mane & 1u) != 0;
             tf.cds_start_nf         = (mane & 2u) != 0;
             tf.cds_end_nf           = (mane & 4u) != 0;
+            if (version >= 5) {
+                tf.cds_partial     = (mane & 8u) != 0;
+                tf.has_start_codon = (mane & 16u) != 0;
+                tf.has_stop_codon  = (mane & 32u) != 0;
+            } else if (version == 4 && (tf.cds_start_nf || tf.cds_end_nf)) {
+                // v4 stores the NF tags but not whether the GTF uses them:
+                // a tagged transcript shows it does.
+                gtf_uses_nf_tags_ = true;
+            }
             tf.is_ensembl_canonical = (canon != 0);
             transcript_flags_[transcript_id] = tf;
         }
@@ -617,7 +709,6 @@ std::string plot_feature_to_string(PlotFeatureType t) {
         case PlotFeatureType::CDS:             return "CDS";
         case PlotFeatureType::THREE_PRIME_UTR: return "three_prime_UTR";
         case PlotFeatureType::INTRON:          return "intron";
-        case PlotFeatureType::GAP:             return "gap";
     }
     return "unknown";
 }
@@ -640,8 +731,6 @@ std::string plot_group_for(PlotFeatureType t, DomainOverlapKind k) {
         case PlotFeatureType::INTRON:
             return (k == DomainOverlapKind::INSIDE_DOMAIN_GENOMIC_SPAN)
                 ? "intron_domain_span" : "intron";
-        case PlotFeatureType::GAP:
-            return "gap";
     }
     return "unknown";
 }

@@ -16,7 +16,7 @@ Usually not. It flags cases where the sum of CDS lengths isn't a clean multiple 
 
 ## A query has `reason = no_CDS_for_protein` - what's going on?
 
-You probably passed a transcript ID for a *non-coding* transcript (lncRNA, processed transcript, ...). There's no CDS to map onto, so the row goes to `unmapped_domains.tsv`. The summary's `input_id_type` column distinguishes ENSP / ENST queries.
+You probably passed a transcript ID for a *non-coding* transcript (lncRNA, processed transcript, ...). There's no CDS to map onto, so the row goes to `unmapped_domains.tsv`. The summary row has `map_completeness = unmapped`, `map_incomplete_reason = no_CDS_for_protein` and the transcript in `transcript_id`.
 
 ## How do I build a query BED from a domain database (Pfam, InterProScan, UniProt)?
 
@@ -28,7 +28,7 @@ Codons that straddle two CDS exons (1+2 or 2+1 patterns) are handled correctly -
 
 ## MANE Select and Ensembl canonical - where are they?
 
-`is_mane_select` and `is_ensembl_canonical` columns are present on every TSV. They're booleans (`true` / `false`) parsed from GENCODE/Ensembl `tag` annotations. RefSeq GTFs don't carry MANE Select tags, so both columns are `NA` there.
+`is_mane_select` and `is_ensembl_canonical` columns are present on every TSV: `true` / `false`, parsed from the `tag` attributes (GENCODE `MANE_Select` and `Ensembl_canonical`; RefSeq `MANE Select`), or `NA` when the annotation does not use that tag at all. RefSeq has no Ensembl_canonical, so that column is `NA` there; RefSeq GRCh37 also has no MANE tag. Rebuild indices made with fastCDS 2.4.0 or earlier to pick up the RefSeq MANE tag.
 
 ## The plot looks empty / I see no UTRs
 

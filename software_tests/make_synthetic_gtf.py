@@ -70,6 +70,13 @@ ENST6 — non-coding (no protein_id, no CDS records). One exon. Used to test
     no_CDS_for_protein.
     chrF  +   exon1 500..600 (101 nt)
 
+ENST8 / ENSP8 — plus strand, `tag "cds_end_NF"` (3' end of the CDS missing,
+    GENCODE style). Single exon, CDS 2000..2019 (20 nt, remainder 2: not a
+    cds_length_mismatch because the 3' end is declared missing). Its tag makes
+    the GTF use the cds_*_NF vocabulary, so the absence of the tags on the
+    other transcripts reads as cds_incomplete = no (not NA).
+    chrH  +   exon1 1990..2019, CDS 2000..2019
+
 Transcript inventory (no_tags.gtf)
 ==================================
 
@@ -201,6 +208,14 @@ def build_with_tags(path):
         gid="ENSG5", tid="ENST5", pid="ENSP5", gname="TEST5",
         exons=[(100, 104), (200, 203)],
         cds_intervals=[(100, 104), (200, 203)])
+
+    # ENST8 — 3' end of the CDS missing (GENCODE cds_end_NF)
+    emit_simple(rows,
+        chrom="chrH", strand="+",
+        gid="ENSG8", tid="ENST8", pid="ENSP8", gname="TEST8",
+        exons=[(1990, 2019)],
+        cds_intervals=[(2000, 2019)],
+        tags=["cds_end_NF"])
 
     # ENST6 — non-coding (lncRNA), one exon
     emit_noncoding(rows,

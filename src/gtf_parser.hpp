@@ -83,6 +83,20 @@ struct TranscriptFlags {
     bool is_ensembl_canonical = false;
     bool cds_start_nf = false;
     bool cds_end_nf = false;
+    // RefSeq: `partial "true"` on a CDS line (the CDS is incomplete, the GTF
+    // does not say where), and which codon lines the GTF has (index v5).
+    bool cds_partial = false;
+    bool has_start_codon = false;
+    bool has_stop_codon = false;
+};
+
+// What the GTF says about a CDS end: missing (TRUE_), present (FALSE_), or
+// not stated (NA: the GTF uses no vocabulary for it). `internal`: the CDS is
+// marked incomplete but both of its ends are present.
+struct CdsEnds {
+    TriBool start_missing = TriBool::NA;
+    TriBool end_missing = TriBool::NA;
+    bool internal = false;
 };
 
 class GTFParser {
@@ -100,8 +114,24 @@ private:
     // when intervals are finalized. Used for the cds_length_mismatch flag.
     std::unordered_map<std::string, uint32_t> protein_cds_total_nt_;
     bool gtf_has_tags_ = false;
+    // Does the annotation use the MANE Select / Ensembl_canonical tags at all?
+    // Without them the flags are unknown (NA), not false: RefSeq has no
+    // Ensembl_canonical, and older annotations have no MANE.
+    bool gtf_has_mane_tag_ = false;
+    bool gtf_has_canonical_tag_ = false;
+    // False for indices written before the two flags above were stored (they
+    // keep the old rule: any tag in the GTF -> false when absent).
+    bool tag_vocab_stored_ = true;
     // False for v3 indices, which predate the cds_start_NF / cds_end_NF bits.
     bool nf_tags_stored_ = true;
+    // Vocabulary of CDS incompleteness the GTF uses at all: cds_start_NF /
+    // cds_end_NF tags (GENCODE), `partial "true"` on CDS lines (RefSeq),
+    // start_codon / stop_codon lines. The absence of a mark is evidence only
+    // when the GTF uses that mark. Stored since index v5; a v4 index infers
+    // the NF tags from its per-transcript bits and knows nothing of the rest.
+    bool gtf_uses_nf_tags_ = false;
+    bool gtf_uses_partial_ = false;
+    bool gtf_has_codon_lines_ = false;
     std::string current_file_;
     size_t lines_processed_;
 
@@ -147,14 +177,16 @@ public:
     std::string get_gene_name_by_tx(const std::string& transcript_id) const;
     std::string get_gene_id_by_tx(const std::string& transcript_id) const;
 
-    // Transcript-level MANE/canonical. If the GTF carried no `tag` attribute
-    // at all, returns TriBool::NA; otherwise true/false.
+    // Transcript-level MANE Select / Ensembl_canonical: NA when the annotation
+    // does not use that tag at all (or carries no tag), else true/false.
+    // MANE Select is read as GENCODE `MANE_Select` and RefSeq `MANE Select`.
     TriBool is_mane_select(const std::string& transcript_id) const;
     TriBool is_ensembl_canonical(const std::string& transcript_id) const;
     // GENCODE/Ensembl incomplete-CDS tags. NA when the GTF has no tags or the
     // index is older than v4.
     TriBool cds_start_nf(const std::string& transcript_id) const;
     TriBool cds_end_nf(const std::string& transcript_id) const;
+    CdsEnds cds_ends(const std::string& transcript_id) const;
     bool gtf_has_tags() const { return gtf_has_tags_; }
 
     // CDS total length (nt) for this protein. 0 if not found / no CDS.
@@ -185,7 +217,13 @@ public:
         transcript_flags_.clear();
         protein_cds_total_nt_.clear();
         gtf_has_tags_ = false;
+        gtf_has_mane_tag_ = false;
+        gtf_has_canonical_tag_ = false;
+        tag_vocab_stored_ = true;
         nf_tags_stored_ = true;
+        gtf_uses_nf_tags_ = false;
+        gtf_uses_partial_ = false;
+        gtf_has_codon_lines_ = false;
     }
     size_t estimate_memory_usage() const;
 };
