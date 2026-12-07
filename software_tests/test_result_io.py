@@ -62,7 +62,9 @@ OLD_SUMMARY = (
     "NM_001438709\tNP_001425638\tNM_001438709\tWDR90\tWDR90\tNA\tNC_000016.10\t+\tNA\tNA\tNA\tNA\t1756\tNA\tNA\t"
     "NA\ttrue\ttrue\tENST\tfalse\tfalse\tfalse\t0\t0\tno\t0\tNA\tNA\tNA\tNA\tNA\tstructure_only\n"
 )
-TUTORIAL_ISOFORM = Path(__file__).resolve().parents[1] / "tutorial" / "examples" / "tp53_isoforms.tsv"
+# isoform_structure.tsv written by fastCDS 2.4.0 (the former tutorial example), kept as
+# a fixed old-format sample: the tutorial example now follows the current schema.
+OLD_ISOFORM = Path(__file__).resolve().parent / "data" / "tp53_isoforms_2.4.0.tsv"
 
 
 @pytest.fixture(scope="module")
@@ -130,7 +132,7 @@ def test_old_outputs_keep_their_types_and_round_trip(tmp_path):
     old = tmp_path / "old"
     old.mkdir()
     (old / "domain_mapping_summary.tsv").write_text(OLD_SUMMARY)
-    (old / "isoform_structure.tsv").write_text(TUTORIAL_ISOFORM.read_text())
+    (old / "isoform_structure.tsv").write_text(OLD_ISOFORM.read_text())
     r = fc.read_results_dir(str(old))
     s = r.summary
     assert str(s["fraction_domain_in_largest_exon"].dtype) == "float64"

@@ -56,6 +56,8 @@ pixi add -c bioconda -c conda-forge fastCDS         # or via pixi
 
 The PyPI package includes the compiled binary on supported Linux/macOS platforms. On platforms without a pre-built wheel, such as Windows, pip builds from source. See [Installation](https://github.com/SotoLF/fastCDS/wiki/Installation) for requirements and build instructions.
 
+Upgrading from 2.4.0: the output tables, some values and the index format changed (rebuild indexes); see [docs/MIGRATING_FROM_2.4.0.md](docs/MIGRATING_FROM_2.4.0.md).
+
 ## Quickstart
 
 The basic workflow is:
@@ -196,7 +198,7 @@ Inputs from different sources are checked before anything runs. If none of the r
 
 `fastCDS map` also explains queries it cannot resolve: when most query ids are missing from the index it reports what kind of ids the BED and the index contain (Ensembl, RefSeq, UniProt), and it exits with status 3 when nothing maps because the ids come from another annotation.
 
-The summary also reports `cds_start_phase`, `cds_incomplete` (from `cds_start_NF`/`cds_end_NF` tags) and `n_transcript_gaps`. The last one counts spaces between exons of the transcript shorter than `--short-intron-nt` (default 30). Most of these are transcript/genome indels (in RefSeq, genome bases missing from the mRNA), so the structure tables report them as `feature_type` `gap`, not `intron`, and leave them out of `domain_introns.tsv` and the intron counts. The 30-nt default is a heuristic: the GTF does not say which spaces are indels, and a few real introns are shorter (see the wiki, *Short gaps between exons*). `is_single_cds_segment` and `fraction_domain_in_largest_cds_segment` count CDS segments (CDS lines of the GTF) and do not depend on the threshold.
+The summary also reports `cds_start_phase`, `cds_incomplete` (which end of the CDS the GTF says is missing: GENCODE's `cds_start_NF` / `cds_end_NF` tags, RefSeq's `partial "true"` with its `start_codon` / `stop_codon` lines - `internal` when both codons are there - and the first-CDS frame; `NA` when the GTF records neither) and `n_transcript_gaps`. The last one counts spaces between exons of the transcript shorter than `--short-intron-nt` (default 30). Most of these are transcript/genome indels (in RefSeq, genome bases missing from the mRNA), so the structure tables report them as `feature_type` `gap`, not `intron`, and leave them out of `domain_introns.tsv` and the intron counts. The 30-nt default is a heuristic: the GTF does not say which spaces are indels, and a few real introns are shorter (see the wiki, *Short gaps between exons*). `is_single_cds_segment` and `fraction_domain_in_largest_cds_segment` count CDS segments (CDS lines of the GTF) and do not depend on the threshold; a segment is not always an exon (at a programmed frameshift RefSeq writes two CDS lines in one exon line: OAZ1 +1, PEG10 -1). `validate` aligns spaces under 30 nt with the exons whatever threshold `map` used.
 
 ## Validation + benchmarks
 
