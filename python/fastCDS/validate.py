@@ -706,6 +706,17 @@ def compare(obs: str, ref: str, first: int = 1) -> Comparison:
     return Comparison("indel", [], notes, (start, end))
 
 
+def _ranges(positions) -> str:
+    """1,2,3,7 -> '1-3,7'; never truncated. NA when empty."""
+    out: list[list[int]] = []
+    for p in sorted(set(positions)):
+        if out and p == out[-1][1] + 1:
+            out[-1][1] = p
+        else:
+            out.append([p, p])
+    return ",".join(f"{a}-{b}" if a != b else str(a) for a, b in out) or "NA"
+
+
 def _fmt_diffs(diffs: list[tuple[int, str, str]], limit: int) -> str:
     shown = ",".join(f"{r}{pos}{o}" for pos, r, o in diffs[:limit])
     if len(diffs) > limit:
@@ -1738,7 +1749,9 @@ def _completeness(requested: int, mapped: int, outside: int, absent: int,
       internal_unaligned  validate's own alignment leaves them unplaced
       unknown             none of the above explains it
     (adjust_domain sets unmapped with gtf_incomplete / unknown itself when the
-    annotated CDS numbers the residues differently and is not renumbered.)"""
+    annotated CDS numbers the residues differently and is not renumbered;
+    check_transcripts sets no_transcript / contig_not_in_genome when the
+    transcript could not be checked.)"""
     if mapped >= requested:
         return "complete", "-"
     reasons = []
@@ -1775,9 +1788,10 @@ def adjust_domain(q: Query, tx: TxAlignment, T: str, contig: str | None,
     check run when the alignment leaves map's coordinates as they are."""
     original = _blocks([c for s, e in _domain_pieces(q.rows) for c in range(s, e + 1)])
     row = {"original_blocks": original, "corrected_blocks": original,
-           "status": "ok", "genome_nt_diffs": 0, "absent_in_genome_nt": 0,
-           "ambiguous_repeat": False, "aa_changes": [], "vs_protein": "NA"}
+           "coordinate_status": "unchanged", "genome_nt_diffs": 0, "absent_in_genome_nt": 0,
+           "ambiguous_repeat": False, "aa_changes": [], "unresolved": [], "vs_protein": "NA"}
     requested = 3 * (q.aa_end - q.aa_start + 1)
+    every_residue = list(range(q.aa_start, q.aa_end + 1))
     if tx.numbering_ok is False and tx.t2g is not None:
         # Renumbered: the annotated CDS numbers the residues differently from
         # the source protein, which the mRNA encodes whole at exactly one
@@ -1797,11 +1811,12 @@ def adjust_domain(q: Query, tx: TxAlignment, T: str, contig: str | None,
         # corrected; map's stay in original_blocks. With an --alignments record
         # the mRNA placement is given, so the difference is the annotation's;
         # with validate's own alignment the alignment itself may be the cause.
-        row.update(corrected_blocks=[], status="unverified", genome_nt_diffs="NA",
+        row.update(corrected_blocks=[], coordinate_status="no_coordinates", genome_nt_diffs="NA",
                    absent_in_genome_nt="NA", ambiguous_repeat="NA",
                    completeness="unmapped",
                    incomplete_reason="gtf_incomplete" if tx.source == "file" else "unknown",
-                   vs_protein=NOT_COMPARED if ref is not None else "NA")
+                   vs_protein=NOT_COMPARED if ref is not None else "NA",
+                   unresolved=every_residue)
         return row
     elif tx.cds_bases is None:
         # No genome/mRNA difference in the CDS: map's coordinates stand. With
@@ -1810,13 +1825,16 @@ def adjust_domain(q: Query, tx: TxAlignment, T: str, contig: str | None,
         n = sum(b - a + 1 for a, b in original)
         row["completeness"], row["incomplete_reason"] = _completeness(
             requested, n, requested - n, 0, tx.source)
+        # map's projection: the requested bases [o, o + n), o = the bases of a
+        # partial first codon the annotation lacks; the rest runs past its end.
+        o = _lead(q.cds_start_phase) if q.aa_start == 1 else 0
+        row["unresolved"] = [k for i, k in enumerate(every_residue)
+                             if 3 * i < o or 3 * i + 2 >= o + n]
         if ref is not None and genome is not None and contig is not None:
             nt = _cds_bases(genome, contig, q.strand, _domain_pieces(q.rows))
             if q.aa_start == 1:
                 nt = "N" * _lead(q.cds_start_phase) + nt
             row["vs_protein"] = _vs_protein(translate(nt, _table(q, contig)), ref, q.aa_start)
-            if row["vs_protein"] in ("frameshift", "indel", NOT_COMPARED):
-                row["status"] = "unverified"
         return row
     else:
         lead = _lead(q.cds_start_phase)
@@ -1836,44 +1854,54 @@ def adjust_domain(q: Query, tx: TxAlignment, T: str, contig: str | None,
                    e.ambiguous and min(ts) <= e.t <= max(ts)
                    for e in tx.events if e.kind != "sub"))
 
-    # Residues the genome encodes differently from the mRNA at the corrected position.
+    # Residues the genome encodes differently from the mRNA at the corrected
+    # position. A codon with a base without genomic coordinate (absent from
+    # the genome, left unplaced by the alignment, the missing bases of a
+    # partial first codon) or past the annotated CDS / the mRNA is unresolved,
+    # not a change; an X left in the changes comes from the sequences (N).
     table = _table(q, contig)
     changes = []
     encoded = []
-    for k, codon in zip(range(q.aa_start, q.aa_end + 1), codons):
+    unresolved = []
+    for k, codon in zip(every_residue, codons):
         if len(codon) < 3:
+            unresolved.extend(range(k, q.aa_end + 1))
             break
         mrna = "".join(T[t] if t >= 0 else "N" for _, t, _ in codon)
         gen = "".join(b if p >= 0 else "N" for p, _, b in codon)
         a, b = table.get(mrna, "X"), table.get(gen, "X")
         encoded.append(b)
-        if a != b:
+        if any(p < 0 for p, _, _ in codon):
+            unresolved.append(k)
+        elif all(t >= 0 for _, t, _ in codon) and a != b:
             changes.append((k, a, b))
     row["aa_changes"] = changes
+    row["unresolved"] = unresolved
     if ref is not None:
         row["vs_protein"] = _vs_protein("".join(encoded), ref, q.aa_start)
-    unchecked = row["vs_protein"] in ("frameshift", "indel", NOT_COMPARED)
-
-    if corrected != original:
-        # With the protein, a correction counts as verified when the genome at
-        # the new coordinates encodes it, up to residues the genome lacks and
-        # a few isolated substitutions (compare(): at most MAX_SUBSTITUTIONS,
-        # not clustered). Otherwise it is reported, but not as verified: the
-        # genome does not encode the protein, or no residue could be compared.
-        if not corrected:
-            # The alignment places none of the requested bases: there is no
-            # corrected coordinate to call a successful correction.
-            row["status"] = "unverified"
-        else:
-            row["status"] = "corrected_unverified" if unchecked else "corrected"
-    elif unchecked:
-        # Nothing to move, yet the genome here does not encode the protein
-        # (the mRNA differs from the protein, or its CDS starts off the genome),
-        # or no residue of it could be compared.
-        row["status"] = "unverified"
-    elif subs:
-        row["status"] = "ok_substitutions"
+    # coordinate_status says only what happened to the coordinates; whether
+    # the genome there encodes the protein is corrected_vs_protein (a
+    # correction is confirmed up to residues the genome lacks and a few
+    # isolated substitutions), mRNA/genome differences are substituted_nt and
+    # missing bases are completeness.
+    if not corrected:
+        # The alignment places none of the requested bases.
+        row["coordinate_status"] = "no_coordinates"
+    elif corrected != original:
+        row["coordinate_status"] = "adjusted"
     return row
+
+
+# vs_protein values that do not confirm the coordinates against the protein.
+UNCONFIRMED = ("frameshift", "indel", NOT_COMPARED)
+
+
+def _bed_rgb(coordinate_status: str, vs_protein: str) -> str:
+    """BED colour, as before v10: red, adjusted and confirmed by the protein (or
+    no protein given); orange, not confirmed (adjusted or not); grey, unchanged."""
+    if vs_protein in UNCONFIRMED:
+        return "230,145,56"
+    return "220,50,47" if coordinate_status == "adjusted" else "120,120,120"
 
 
 def resolve_transcript_id(tid: str, available) -> str:
@@ -1956,19 +1984,23 @@ def check_transcripts(queries: list[Query], genome: Genome, transcripts: dict[st
             # No corrected coordinates: the transcript could not be aligned
             # (unalignable) or checked (no_transcript, contig_not_in_genome);
             # with the protein, nothing could be compared with it.
-            why = "internal_unaligned" if tx.status == "unalignable" else "unknown"
+            why = "internal_unaligned" if tx.status == "unalignable" else tx.status
             vs = NOT_COMPARED if ref is not None else "NA"
             dom_rows.append(_row(ADJUSTED_HEADER, {
-                **base, "status": tx.status, "validate_completeness": "unmapped",
+                **base, "coordinate_status": "no_coordinates",
+                "validate_completeness": "unmapped",
                 "validate_incomplete_reason": why, "original_blocks": _fmt_blocks(original),
                 "corrected_genomic_start": "NA", "corrected_genomic_end": "NA",
                 "corrected_blocks": "NA", "corrected_vs_protein": vs, "substituted_nt": "NA",
-                "absent_in_genome_nt": "NA", "ambiguous_repeat": "NA", "aa_changes": "NA"}))
+                "absent_in_genome_nt": "NA", "ambiguous_repeat": "NA",
+                "mrna_vs_genome_aa_changes": "NA",
+                "unresolved_aa_positions": _ranges(range(q.aa_start, q.aa_end + 1))}))
             continue
         r = adjust_domain(q, tx, T, contig, ref, genome)
         cb = r["corrected_blocks"]
         dom_rows.append(_row(ADJUSTED_HEADER, {
-            **base, "status": r["status"], "validate_completeness": r["completeness"],
+            **base, "coordinate_status": r["coordinate_status"],
+            "validate_completeness": r["completeness"],
             "validate_incomplete_reason": r["incomplete_reason"],
             "original_blocks": _fmt_blocks(r["original_blocks"]),
             "corrected_genomic_start": cb[0][0] if cb else "NA",
@@ -1978,20 +2010,19 @@ def check_transcripts(queries: list[Query], genome: Genome, transcripts: dict[st
             "absent_in_genome_nt": r["absent_in_genome_nt"],
             "ambiguous_repeat": str(r["ambiguous_repeat"]).lower()
             if isinstance(r["ambiguous_repeat"], bool) else r["ambiguous_repeat"],
-            "aa_changes": _fmt_diffs(r["aa_changes"], max_positions)}))
-        bed.append(_bed12(q, r["corrected_blocks"], r["status"]))
+            "mrna_vs_genome_aa_changes": _fmt_diffs(r["aa_changes"], max_positions),
+            "unresolved_aa_positions": _ranges(r["unresolved"])}))
+        bed.append(_bed12(q, r["corrected_blocks"], _bed_rgb(r["coordinate_status"],
+                                                             r["vs_protein"])))
     return tx_rows, dom_rows, bed
 
 
-def _bed12(q: Query, blocks: list[tuple[int, int]], status: str) -> str:
+def _bed12(q: Query, blocks: list[tuple[int, int]], rgb: str) -> str:
     if not blocks:
         return ""
     start, end = blocks[0][0] - 1, blocks[-1][1]
     sizes = ",".join(str(b - a + 1) for a, b in blocks)
     starts = ",".join(str(a - 1 - start) for a, _ in blocks)
-    # red: corrected; orange: corrected but not verified against the protein
-    rgb = {"corrected": "220,50,47", "corrected_unverified": "230,145,56",
-           "unverified": "230,145,56"}.get(status, "120,120,120")
     return "\t".join(map(str, [q.chrom, start, end, q.input_id, 0, q.strand,
                                start, end, rgb, len(blocks), sizes, starts]))
 
@@ -2122,10 +2153,10 @@ DIFFERENCE_HEADER = [
 ]
 ADJUSTED_HEADER = [
     "input_id", "protein_id", "transcript_id", "chrom", "strand", "aa_start", "aa_end",
-    "status", "validate_completeness", "validate_incomplete_reason",
+    "coordinate_status", "validate_completeness", "validate_incomplete_reason",
     "original_blocks", "corrected_genomic_start", "corrected_genomic_end", "corrected_blocks",
     "corrected_vs_protein", "substituted_nt", "absent_in_genome_nt", "ambiguous_repeat",
-    "aa_changes",
+    "mrna_vs_genome_aa_changes", "unresolved_aa_positions",
 ]
 COPY_HEADER = [
     "transcript_id", "protein_id", "gene_name", "chrom", "genome_vs_mrna",
@@ -2363,29 +2394,20 @@ def main(argv: list[str] | None = None) -> int:
                "coordinate differs from map's (NA when none moves, also when the GTF "
                "already models the indels; in a repeat it can be one residue before "
                "the indel). fasta_protein_id / fasta_transcript_id: the ids looked up "
-               "in the FASTA files. Domain correction (status, adjusted_domains): ok (coordinates "
-               "unchanged; with --proteins, the genome there encodes the protein up to a "
-               "few isolated substitutions, and at least one residue was compared), "
-               "ok_substitutions (coordinates unchanged, genome differs from the mRNA), "
-               "corrected (coordinates moved through the alignment; with --proteins, "
-               "the genome at the new coordinates encodes the protein except for "
-               "residues it lacks and at most 10 isolated substitutions, and at least "
-               "one residue was compared), "
-               "corrected_unverified (moved, but with --proteins the genome at the "
-               "new coordinates does not encode the protein: more or clustered "
-               "differences, or another length; or no residue could be compared "
-               "(corrected_vs_protein not_compared); check before use), unverified "
-               "(not moved, but with --proteins the genome at the coordinates does "
-               "not encode the protein, or no residue could be compared; or there is "
-               "no corrected coordinate; or, with --proteins, the annotated CDS numbers "
-               "the residues differently from the protein, which the mRNA encodes "
-               "elsewhere, and the domain cannot be renumbered (see below): "
-               "corrected_blocks and the columns measured on them are NA, "
-               "original_blocks keeps map's coordinates; or the alignment places none "
-               "of the requested bases, so corrected_blocks is NA). A domain of a "
-               "transcript that could not be aligned or checked carries the transcript "
-               "status (unalignable, no_transcript, contig_not_in_genome), with "
-               "corrected_blocks NA and validate_completeness unmapped. "
+               "in the FASTA files. coordinate_status (adjusted_domains): unchanged "
+               "(corrected_blocks = map's coordinates), adjusted (moved through the "
+               "alignment), no_coordinates (no requested base placed: the alignment "
+               "places none, the transcript could not be aligned or checked, or, with "
+               "--proteins, the annotated CDS numbers the residues differently from the "
+               "protein, which the mRNA encodes elsewhere, and the domain cannot be "
+               "renumbered; corrected_blocks and the columns measured on them are NA, "
+               "original_blocks keeps map's coordinates). It says nothing else: "
+               "corrected_vs_protein tells whether the genome there encodes the "
+               "protein, substituted_nt whether the mRNA and the genome differ there, "
+               "validate_completeness / validate_incomplete_reason whether bases are "
+               "missing and why. BED colour: red, adjusted and corrected_vs_protein ok "
+               "or substitution (or no --proteins); orange, corrected_vs_protein "
+               "frameshift, indel or not_compared; grey otherwise. "
                "Renumbering: with --proteins and an --alignments record, when the "
                "annotated CDS numbers the residues differently from the protein and "
                "the mRNA encodes the whole protein at exactly one position, each "
@@ -2397,6 +2419,14 @@ def main(argv: list[str] | None = None) -> int:
                "validate's own alignment (no --alignments, or internal:<reason> when "
                "the file has no usable record), the domain is not renumbered, since "
                "that alignment can misplace low-identity ends, repeats and gaps. "
+               "mrna_vs_genome_aa_changes: residues the genome encodes differently "
+               "from the mRNA at the corrected coordinates (mRNA residue, position, "
+               "genome residue; at most --max-positions); an X there comes from an "
+               "ambiguous base (N) in a sequence. unresolved_aa_positions: residues "
+               "with at least one base without a genomic coordinate (absent from the "
+               "genome, left unplaced by the alignment, the missing bases of a partial "
+               "first codon, past the annotated CDS or the mRNA, or no coordinate at "
+               "all), as ranges (1965-1970), never truncated; NA when none. "
                "corrected_genomic_start / _end: first and last base of corrected_blocks; "
                "substituted_nt: domain bases where the mRNA and the genome differ. "
                "corrected_vs_protein (with --proteins): what the genome encodes at "
@@ -2419,7 +2449,9 @@ def main(argv: list[str] | None = None) -> int:
                "annotated CDS does not number, or numbers differently and is not "
                "renumbered), bam_unaligned "
                "(bases the --alignments record leaves unplaced), internal_unaligned "
-               "(bases validate's own alignment leaves unplaced), unknown; several "
+               "(bases validate's own alignment leaves unplaced), no_transcript (the "
+               "transcript is not in --transcripts / --alignments), "
+               "contig_not_in_genome (its contig is not in --genome), unknown; several "
                "are joined with '+'. "
                "alignment_source: file (an --alignments record), internal, or "
                "internal:<reason> when --alignments had no usable record "
@@ -2590,7 +2622,7 @@ def main(argv: list[str] | None = None) -> int:
     if want_tx:
         trows = TableSink(os.path.join(out_dir, "validation_transcripts.tsv"),
                           TRANSCRIPT_HEADER, "genome_vs_mrna")
-        arows = TableSink(os.path.join(out_dir, "adjusted_domains.tsv"), ADJUSTED_HEADER, "status")
+        arows = TableSink(os.path.join(out_dir, "adjusted_domains.tsv"), ADJUSTED_HEADER, "coordinate_status")
         bed = TableSink(os.path.join(out_dir, "adjusted_domains.bed"), None)
         diffs = TableSink(os.path.join(out_dir, "transcript_differences.tsv"),
                           DIFFERENCE_HEADER, "kind")
@@ -2629,7 +2661,7 @@ def main(argv: list[str] | None = None) -> int:
         sink.close()
         if want_tx:
             dsink = TableSink(os.path.join(out_dir, "adjusted_domains_copies.tsv"),
-                              ADJUSTED_HEADER, "status")
+                              ADJUSTED_HEADER, "coordinate_status")
             for r in copies.domains:
                 dsink.append(r)
             dsink.close()

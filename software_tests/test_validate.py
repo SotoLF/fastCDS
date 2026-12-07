@@ -293,12 +293,12 @@ def test_transcripts_correct_an_mrna_insertion(binary, tmp_path):
     assert tx[0]["cds_transcript_only_nt"] == "1"
     assert tx[0]["first_coordinate_shift_aa"] == "7"
     assert tx[0]["cds_ambiguous_repeat"] == "true"     # the extra G sits in a GG run
-    assert adj["D_UP"]["status"] == "ok"
+    assert adj["D_UP"]["coordinate_status"] == "unchanged"
     # fastCDS put residues 9-14 one base too far downstream.
     assert adj["D_DOWN"]["original_blocks"] == "44-50,100-110"
     assert adj["D_DOWN"]["corrected_blocks"] == "43-50,100-109"
-    assert adj["D_DOWN"]["status"] == "corrected"
-    assert adj["D_DOWN"]["aa_changes"] == "NA"
+    assert adj["D_DOWN"]["coordinate_status"] == "adjusted"
+    assert adj["D_DOWN"]["mrna_vs_genome_aa_changes"] == "NA"
     bed = (out / "adjusted_domains.bed").read_text().splitlines()
     assert any(l.startswith("chrI\t42\t109\tD_DOWN") for l in bed)
     # The extra mRNA base, placed between its two flanking genome bases.
@@ -324,9 +324,9 @@ def test_transcripts_report_substitution_without_moving(binary, tmp_path):
     run_mapping(binary, index(binary, gtf, tmp_path), "ENSPT\t2\t6\tD\n", out)
     tx, adj = run_tx(out, fa, rna)
     assert tx[0]["genome_vs_mrna"] == "cds_substitution"
-    assert adj["D"]["status"] == "ok_substitutions"
+    assert (adj["D"]["coordinate_status"], adj["D"]["substituted_nt"]) == ("unchanged", "1")
     assert adj["D"]["corrected_blocks"] == adj["D"]["original_blocks"]
-    assert adj["D"]["aa_changes"] == "R4K"           # transcript R, genome K
+    assert adj["D"]["mrna_vs_genome_aa_changes"] == "R4K"           # transcript R, genome K
     diff = read_tsv(out / "transcript_differences.tsv")
     assert [(d["kind"], d["genomic_start"], d["genome_allele"], d["transcript_allele"],
              d["residue"]) for d in diff] == [("substitution", "30", "A", "G", "4")]
@@ -346,7 +346,7 @@ def test_programmed_frameshift_is_not_corrected(binary, tmp_path):
     run_mapping(binary, index(binary, gtf, tmp_path), "ENSPT\t9\t12\tD\n", out)
     tx, adj = run_tx(out, fa, rna, "--proteins", pep)
     assert adj["D"]["original_blocks"] == "45-56"
-    assert adj["D"]["status"] == "ok"
+    assert adj["D"]["coordinate_status"] == "unchanged"
     assert adj["D"]["corrected_blocks"] == "45-56"
     assert tx[0]["mrna_vs_protein"] == "ok"
 
@@ -368,13 +368,13 @@ def test_gap_bases_are_aligned(binary, tmp_path):
     diff = read_tsv(out / "transcript_differences.tsv")
     assert [(d["kind"], d["genomic_start"], d["genomic_end"]) for d in diff] == [
         ("transcript_deletion", "31", "31")]
-    assert adj["B"]["status"] == "ok"
+    assert adj["B"]["coordinate_status"] == "unchanged"
 
     tx, adj = run_tx(out, fa, transcript_fasta(tmp_path, g[9:31] + "GA" + g[31:60]))
     diff = read_tsv(out / "transcript_differences.tsv")
     assert [(d["kind"], d["genomic_start"], d["genomic_end"], d["transcript_allele"])
             for d in diff] == [("transcript_insertion", "31", "32", "GA")]
-    assert adj["A"]["status"] == "ok"
+    assert adj["A"]["coordinate_status"] == "unchanged"
     assert adj["B"]["original_blocks"] == "32-40"
     assert adj["B"]["corrected_blocks"] == "31-37"
 
@@ -541,7 +541,7 @@ def test_alignments_file_placement_is_kept(binary, tmp_path):
     assert diff_rows(out, *keys) == [
         ("transcript_deletion", "24", "26", "GGA", "24", "36", "true")]
     assert adj["D_REP"]["corrected_blocks"] == "27-35"
-    assert adj["D_REP"]["status"] == "corrected"
+    assert adj["D_REP"]["coordinate_status"] == "adjusted"
     assert adj["D_DOWN"]["corrected_blocks"] == "39-53"
 
     # Without --transcripts the mRNA is read from the records.
@@ -568,7 +568,7 @@ def test_alignments_sam_minus_strand_and_fallbacks(binary, tmp_path):
     rna = transcript_fasta(tmp_path, mrna)
 
     tx, adj = run_tx(out, fa, rna)
-    assert adj["D"]["status"] == "corrected"
+    assert adj["D"]["coordinate_status"] == "adjusted"
     internal = adj["D"]["corrected_blocks"]
 
     sam = tmp_path / "alns.sam"
@@ -679,10 +679,10 @@ def test_copies_on_other_contigs_are_checked(binary, tmp_path):
     assert (c["copy_genome_vs_mrna"], c["copy_genome_vs_protein"]) == ("identical", "ok")
     # Residues 3-6: chrA 27-38 (genome encodes E5), chrP 32-43, nothing to correct.
     adj = {r["input_id"]: r for r in read_tsv(out / "adjusted_domains.tsv")}
-    assert (adj["D"]["status"], adj["D"]["corrected_blocks"]) == ("ok_substitutions", "27-38")
+    assert (adj["D"]["coordinate_status"], adj["D"]["corrected_blocks"]) == ("unchanged", "27-38")
     on_copy = read_tsv(out / "adjusted_domains_copies.tsv")
-    assert [(r["input_id"], r["chrom"], r["status"], r["corrected_blocks"])
-            for r in on_copy] == [("D", "chrP", "ok", "32-43")]
+    assert [(r["input_id"], r["chrom"], r["coordinate_status"], r["corrected_blocks"])
+            for r in on_copy] == [("D", "chrP", "unchanged", "32-43")]
 
 
 def test_copy_on_a_contig_missing_from_the_genome(binary, tmp_path, capsys):
@@ -757,18 +757,21 @@ def test_correction_the_protein_does_not_confirm_is_unverified(binary, tmp_path)
     protein = fv.translate("ATG" + "".join(CODONS[:14]))
     pep = protein_fasta(tmp_path, protein[:8] + "WWWWWW" + protein[14:])
     _, adj = run_tx(out, fa, rna, "--proteins", pep)
-    assert (adj["D_DOWN"]["status"], adj["D_DOWN"]["corrected_vs_protein"]) == (
-        "corrected_unverified", "frameshift")
-    assert adj["D_UP"]["status"] == "ok"
+    assert (adj["D_DOWN"]["coordinate_status"], adj["D_DOWN"]["corrected_vs_protein"]) == (
+        "adjusted", "frameshift")
+    assert adj["D_UP"]["coordinate_status"] == "unchanged"
     bed = {f[3]: f[8] for f in (line.split("\t") for line in
                                 (out / "adjusted_domains.bed").read_text().splitlines())}
     assert bed["D_DOWN"] == "230,145,56"
     # Not moved, but the protein disagrees there too: unverified.
     pep = protein_fasta(tmp_path, protein[:1] + "WWWW" + protein[5:])
     _, adj = run_tx(out, fa, rna, "--proteins", pep)
-    assert (adj["D_UP"]["status"], adj["D_UP"]["corrected_vs_protein"]) == (
-        "unverified", "frameshift")
-    assert adj["D_DOWN"]["status"] == "corrected"
+    assert (adj["D_UP"]["coordinate_status"], adj["D_UP"]["corrected_vs_protein"]) == (
+        "unchanged", "frameshift")
+    bed = {f[3]: f[8] for f in (line.split("\t") for line in
+                                (out / "adjusted_domains.bed").read_text().splitlines())}
+    assert (bed["D_UP"], bed["D_DOWN"]) == ("230,145,56", "220,50,47")   # orange, red
+    assert adj["D_DOWN"]["coordinate_status"] == "adjusted"
 
 
 def test_copy_group():
@@ -798,7 +801,7 @@ def test_minus1_frameshift_base_is_in_the_exon_once(tmp_path):
     aln = fv.Alignment("chrF", 1, 36, False, [("=", 36), ("S", 10)], 46)
     tx = fv.align_transcript(q, genome, "chrF", T, True, aln)
     assert (tx.source, tx.events) == ("file", [])
-    assert fv.adjust_domain(q, tx, T, "chrF")["status"] == "ok"
+    assert fv.adjust_domain(q, tx, T, "chrF")["coordinate_status"] == "unchanged"
 
 
 def test_validate_table_layout(binary, tmp_path):
@@ -846,3 +849,18 @@ def test_copy_counts_zero_and_cds_coverage():
     assert tx == {"T1": (3, 1, 1)}                 # T1_2: CDS not fully aligned
     assert fv.copy_counts(res, "protein") == {"T1": (3, 2, 1)}   # T1_3: not_mapped
     assert fv._counts(tx, "T2") == (0, 0, 0) and fv._counts(None, "T1") == ("NA", "NA", "NA")
+
+
+def test_unresolved_aa_positions_end_to_end(binary, tmp_path):
+    """The mRNA base the genome lacks (codon 7) and a range past the CDS
+    (residue 16 of a 15-residue mRNA protein) are unresolved, never truncated,
+    and not listed as aa changes."""
+    idx, fa, rna = insertion_case(binary, tmp_path)
+    out = tmp_path / "out"
+    run_mapping(binary, idx, "ENSPT\t5\t8\tD_INS\nENSPT\t13\t16\tD_END\n", out)
+    pep = protein_fasta(tmp_path, fv.translate("ATG" + "".join(CODONS[:14])))
+    _, adj = run_tx(out, fa, rna, "--proteins", pep)
+    got = {k: (r["coordinate_status"], r["validate_completeness"], r["validate_incomplete_reason"],
+               r["mrna_vs_genome_aa_changes"], r["unresolved_aa_positions"]) for k, r in adj.items()}
+    assert got == {"D_INS": ("adjusted", "partial", "internal_unaligned", "NA", "7"),
+                   "D_END": ("adjusted", "partial", "gtf_incomplete", "NA", "16")}

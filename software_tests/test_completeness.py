@@ -87,9 +87,9 @@ def test_numbering_mismatch_discards_corrected_coordinates():
     tx.cds_bases = bases_from(utr_cds)
     r = fv.adjust_domain(query(2, 3), tx, utr_cds, "chr1", PROT)
     assert r["corrected_blocks"] == []                       # NA in the tables
-    assert r["status"] == "unverified"
+    assert r["coordinate_status"] == "no_coordinates"
     assert (r["completeness"], r["incomplete_reason"]) == ("unmapped", "gtf_incomplete")
-    assert fv._bed12(query(2, 3), r["corrected_blocks"], r["status"]) == ""
+    assert fv._bed12(query(2, 3), r["corrected_blocks"], "120,120,120") == ""
     tx.source = "internal"
     r = fv.adjust_domain(query(2, 3), tx, utr_cds, "chr1", PROT)
     assert (r["completeness"], r["incomplete_reason"]) == ("unmapped", "unknown")
@@ -125,13 +125,13 @@ def test_correction_without_coordinates_is_not_corrected():
     r = fv.adjust_domain(q, tx_with(bases), T, "chr1", PROT)
     assert r["original_blocks"] == [(1003, 1008)]
     assert r["corrected_blocks"] == []
-    assert r["status"] == "unverified"
+    assert r["coordinate_status"] == "no_coordinates"
     assert (r["completeness"], r["incomplete_reason"]) == ("unmapped", "bam_unaligned")
     # a partial result with coordinates keeps its status
     q = query(2, 4)
     q.rows = [fv.CdsRow(1000, 1017, 1, 18, True, 1003, 1011)]
     r = fv.adjust_domain(q, tx_with(bases_from(T, absent={6, 7, 8})), T, "chr1", PROT)
-    assert r["corrected_blocks"] == [(1003, 1008)] and r["status"] == "corrected"
+    assert r["corrected_blocks"] == [(1003, 1008)] and r["coordinate_status"] == "adjusted"
 
 
 # --------------------------------------------------------------------------- #
@@ -151,7 +151,7 @@ def test_protein_positions_unique_or_ambiguous():
     assert (tx.numbering_ok, tx.protein_start) == (False, None)
     tx.cds_bases = bases_from(twice)
     r = fv.adjust_domain(query(2, 3), tx, twice, "chr1", PROT)    # no t2g: v3 discard
-    assert r["corrected_blocks"] == [] and r["status"] == "unverified"
+    assert r["corrected_blocks"] == [] and r["coordinate_status"] == "no_coordinates"
     assert (r["completeness"], r["incomplete_reason"]) == ("unmapped", "gtf_incomplete")
 
 
@@ -168,7 +168,7 @@ def test_renumbered_window_uses_the_alignment_and_counts_unplaced_bases():
     assert r["original_blocks"] == [(2003, 2008)]
     assert r["corrected_blocks"] == [(2000, 2002)]                # residue 1 unplaced
     assert (r["completeness"], r["incomplete_reason"]) == ("partial", "bam_unaligned")
-    assert r["absent_in_genome_nt"] == 3 and r["status"] == "corrected"
+    assert r["absent_in_genome_nt"] == 3 and r["coordinate_status"] == "adjusted"
     r = fv.adjust_domain(query(3, 4), tx, utr_cds, "chr1", PROT)
     assert r["corrected_blocks"] == [(2003, 2005), (3000, 3002)]
     assert (r["completeness"], r["vs_protein"]) == ("complete", "ok")
@@ -222,13 +222,13 @@ def test_shifted_cds_is_renumbered_through_the_alignment(binary, tmp_path, stran
         assert coords(r) == expected(a, b), qid
         assert r["original_blocks"] != r["corrected_blocks"], qid   # map's, kept
         assert original[qid]["map_completeness"] in ("complete", "partial")
-    assert (adj["R1"]["status"], adj["R1"]["validate_completeness"], adj["R1"]["validate_incomplete_reason"]) \
-        == ("unverified", "unmapped", "bam_unaligned")
-    assert (adj["R3"]["status"], adj["R3"]["validate_completeness"], adj["R3"]["validate_incomplete_reason"]) \
-        == ("corrected", "partial", "bam_unaligned")
+    assert (adj["R1"]["coordinate_status"], adj["R1"]["validate_completeness"], adj["R1"]["validate_incomplete_reason"]) \
+        == ("no_coordinates", "unmapped", "bam_unaligned")
+    assert (adj["R3"]["coordinate_status"], adj["R3"]["validate_completeness"], adj["R3"]["validate_incomplete_reason"]) \
+        == ("adjusted", "partial", "bam_unaligned")
     for qid in ("R6", "R14"):
-        assert (adj[qid]["status"], adj[qid]["validate_completeness"],
-                adj[qid]["corrected_vs_protein"]) == ("corrected", "complete", "ok")
+        assert (adj[qid]["coordinate_status"], adj[qid]["validate_completeness"],
+                adj[qid]["corrected_vs_protein"]) == ("adjusted", "complete", "ok")
 
     # validate's own alignment, without --alignments or as the fallback when
     # the file has no record of the transcript: not renumbered (v3 discard)
@@ -238,10 +238,10 @@ def test_shifted_cds_is_renumbered_through_the_alignment(binary, tmp_path, stran
         tx, adj = run_tx(out, fa, rna, "--proteins", pep, *extra)
         assert tx[0]["alignment_source"] == source
         for qid in ("R3", "R6", "R14"):
-            assert (adj[qid]["corrected_blocks"], adj[qid]["status"],
+            assert (adj[qid]["corrected_blocks"], adj[qid]["coordinate_status"],
                     adj[qid]["validate_completeness"], adj[qid]["validate_incomplete_reason"],
                     adj[qid]["corrected_vs_protein"]) \
-                == ("NA", "unverified", "unmapped", "unknown", "not_compared"), qid
+                == ("NA", "no_coordinates", "unmapped", "unknown", "not_compared"), qid
 
 
 # --------------------------------------------------------------------------- #
@@ -256,11 +256,11 @@ def test_vs_protein_complete_and_partial_with_comparable_residues():
     T = "".join(CODONS)
     q = rows_q(query(1, 6), 1000, 1017)
     r = fv.adjust_domain(q, tx_with(bases_from(T)), T, "chr1", PROT)
-    assert (r["vs_protein"], r["completeness"], r["status"]) == ("ok", "complete", "ok")
+    assert (r["vs_protein"], r["completeness"], r["coordinate_status"]) == ("ok", "complete", "unchanged")
     # codon 3 not in the genome: residues 2 and 4 are compared and match
     q = rows_q(query(2, 4), 1003, 1011)
     r = fv.adjust_domain(q, tx_with(bases_from(T, absent={6, 7, 8})), T, "chr1", PROT)
-    assert (r["vs_protein"], r["completeness"], r["status"]) == ("ok", "partial", "corrected")
+    assert (r["vs_protein"], r["completeness"], r["coordinate_status"]) == ("ok", "partial", "adjusted")
 
 
 def test_vs_protein_partial_without_comparable_residues_is_not_compared():
@@ -270,11 +270,12 @@ def test_vs_protein_partial_without_comparable_residues_is_not_compared():
     q = rows_q(query(2, 3), 1003, 1008)
     r = fv.adjust_domain(q, tx_with(bases_from(T, absent={4, 7})), T, "chr1", PROT)
     assert r["corrected_blocks"] and r["corrected_blocks"] != r["original_blocks"]
-    assert (r["vs_protein"], r["completeness"], r["status"]) == \
-        ("not_compared", "partial", "corrected_unverified")
+    assert (r["vs_protein"], r["completeness"], r["coordinate_status"]) == \
+        ("not_compared", "partial", "adjusted")
+    assert fv._bed_rgb(r["coordinate_status"], r["vs_protein"]) == "230,145,56"     # orange
     # without a reference protein: NA, and the correction keeps its status
     r = fv.adjust_domain(q, tx_with(bases_from(T, absent={4, 7})), T, "chr1", None)
-    assert (r["vs_protein"], r["status"]) == ("NA", "corrected")
+    assert (r["vs_protein"], r["coordinate_status"]) == ("NA", "adjusted")
 
 
 def test_vs_protein_unmoved_but_not_comparable_is_unverified():
@@ -284,23 +285,23 @@ def test_vs_protein_unmoved_but_not_comparable_is_unverified():
     q = rows_q(query(2, 3), 1003, 1008)
     r = fv.adjust_domain(q, tx_with(bases), T, "chr1", PROT)
     assert r["corrected_blocks"] == r["original_blocks"] == [(1003, 1008)]
-    assert (r["vs_protein"], r["status"]) == ("not_compared", "unverified")
+    assert (r["vs_protein"], r["coordinate_status"]) == ("not_compared", "unchanged")
     r = fv.adjust_domain(q, tx_with(bases), T, "chr1", None)
-    assert (r["vs_protein"], r["status"]) == ("NA", "ok_substitutions")
+    assert (r["vs_protein"], r["coordinate_status"], r["genome_nt_diffs"] > 0) == ("NA", "unchanged", True)
 
 
 def test_vs_protein_without_coordinates():
     T = "".join(CODONS)
     q = rows_q(query(2, 3), 1003, 1008)
     r = fv.adjust_domain(q, tx_with(bases_from(T, absent=set(range(3, 9)))), T, "chr1", PROT)
-    assert (r["corrected_blocks"], r["vs_protein"], r["status"], r["completeness"]) == \
-        ([], "not_compared", "unverified", "unmapped")
+    assert (r["corrected_blocks"], r["vs_protein"], r["coordinate_status"], r["completeness"]) == \
+        ([], "not_compared", "no_coordinates", "unmapped")
     r = fv.adjust_domain(q, tx_with(bases_from(T, absent=set(range(3, 9)))), T, "chr1", None)
-    assert (r["vs_protein"], r["status"]) == ("NA", "unverified")
+    assert (r["vs_protein"], r["coordinate_status"]) == ("NA", "no_coordinates")
     # shifted numbering that is not renumbered: no coordinate, not compared
     tx = tx_with(bases_from(T), numbering_ok=False)
     r = fv.adjust_domain(q, tx, T, "chr1", PROT)
-    assert (r["corrected_blocks"], r["vs_protein"], r["status"]) == ([], "not_compared", "unverified")
+    assert (r["corrected_blocks"], r["vs_protein"], r["coordinate_status"]) == ([], "not_compared", "no_coordinates")
 
 
 def test_vs_protein_end_to_end_unmoved_domains_and_missing_transcript(binary, tmp_path):
@@ -320,12 +321,12 @@ def test_vs_protein_end_to_end_unmoved_domains_and_missing_transcript(binary, tm
     pep = protein_fasta(tmp_path, "X" + fv.translate("".join(VCODONS[:19])))
     tx, adj = run_tx(out, fa, rna, "--proteins", pep)
     assert tx[0]["genome_vs_mrna"] in ("identical", "utr_only")
-    assert (adj["R2"]["corrected_vs_protein"], adj["R2"]["status"]) == ("ok", "ok")
-    assert (adj["R1"]["corrected_vs_protein"], adj["R1"]["status"]) == ("not_compared", "unverified")
+    assert (adj["R2"]["corrected_vs_protein"], adj["R2"]["coordinate_status"]) == ("ok", "unchanged")
+    assert (adj["R1"]["corrected_vs_protein"], adj["R1"]["coordinate_status"]) == ("not_compared", "unchanged")
     assert adj["R1"]["corrected_blocks"] == adj["R1"]["original_blocks"]
     tx, adj = run_tx(out, fa, rna)
     assert {r["corrected_vs_protein"] for r in adj.values()} == {"NA"}
-    assert (adj["R1"]["status"], adj["R2"]["status"]) == ("ok", "ok")
+    assert (adj["R1"]["coordinate_status"], adj["R2"]["coordinate_status"]) == ("unchanged", "unchanged")
     # the transcript is missing from the transcripts given
     queries, has_utr = fv.read_run(str(out))
     genome = fv.Genome(str(fa))
@@ -334,8 +335,17 @@ def test_vs_protein_end_to_end_unmoved_domains_and_missing_transcript(binary, tm
         _, dom, bed = fv.check_transcripts(queries, genome, {}, has_utr, None, proteins, None, 20)
         h = fv.ADJUSTED_HEADER
         rows = {d[0]: dict(zip(h, map(str, d))) for d in dom}
-        assert (rows["R2"]["status"], rows["R2"]["corrected_vs_protein"],
-                rows["R2"]["corrected_blocks"]) == ("no_transcript", want, "NA")
+        assert (rows["R2"]["coordinate_status"], rows["R2"]["corrected_vs_protein"],
+                rows["R2"]["corrected_blocks"], rows["R2"]["validate_incomplete_reason"]) == (
+                    "no_coordinates", want, "NA", "no_transcript")
+    # the run's contig is missing from the genome FASTA
+    other = tmp_path / "other.fa"
+    other.write_text(">chrZ\nACGT\n")
+    _, dom, _ = fv.check_transcripts(queries, fv.Genome(str(other)), {"ENSTT": "ACGT"}, has_utr,
+                                     None, prot, None, 20)
+    r = dict(zip(fv.ADJUSTED_HEADER, map(str, dom[0])))
+    assert (r["coordinate_status"], r["validate_completeness"], r["validate_incomplete_reason"]) == (
+        "no_coordinates", "unmapped", "contig_not_in_genome")
 
 
 def test_validate_reads_refused_rows_in_both_summary_formats():
@@ -350,3 +360,28 @@ def test_validate_reads_refused_rows_in_both_summary_formats():
         assert fv.map_refused({"status": st})
     for st in ("ok", "partial", "ok_cds_mismatch", "partial_cds_mismatch", "structure_only"):
         assert not fv.map_refused({"status": st})
+
+
+def test_unresolved_positions_and_aa_changes():
+    """unresolved_aa_positions: residues with a base without genomic
+    coordinate, or past the CDS; they are not listed as aa changes. An N in
+    a sequence (coordinates known) stays a change, with X."""
+    T = "".join(CODONS)                                         # M A K D C W
+    q = rows_q(query(2, 6), 1003, 1017)
+    r = fv.adjust_domain(q, tx_with(bases_from(T, absent={7, 13})), T, "chr1", PROT)
+    assert (r["unresolved"], r["aa_changes"]) == ([3, 5], [])       # bases 7 (K) and 13 (C)
+    assert fv._ranges(r["unresolved"]) == "3,5" and fv._ranges([]) == "NA"
+    assert fv._ranges(range(1961, 1971)) == "1961-1970"
+    # genome N at a placed base: sequence ambiguity, not a missing coordinate
+    amb = [(p, t, "N" if t == 9 else b) for p, t, b in bases_from(T)]   # D: GAT -> NAT
+    r = fv.adjust_domain(q, tx_with(amb), T, "chr1", PROT)
+    assert (r["unresolved"], r["aa_changes"]) == ([], [(4, "D", "X")])
+    # past the annotated CDS: the codons there are unresolved
+    r = fv.adjust_domain(rows_q(query(5, 8), 1012, 1017), tx_with(bases_from(T)), T, "chr1", PROT[:6] + "GG")
+    assert (r["unresolved"], r["completeness"]) == ([7, 8], "partial")
+    # no genome/mRNA difference (map's coordinates): residue 1 of a frame-2 CDS
+    q1 = query(1, 2, phase=2)
+    q1.rows = [fv.CdsRow(1000, 1004, 1, 5, True, 1000, 1004)]     # 2 + 3 nt
+    tx = fv.TxAlignment("identical", "exons", [], 0, 10, 0)
+    r = fv.adjust_domain(q1, tx, T, "chr1", None)
+    assert (r["unresolved"], r["completeness"]) == ([1], "partial")
