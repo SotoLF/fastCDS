@@ -40,11 +40,17 @@ the run, or in --out-dir):
                               another contig (patch, alt locus, PAR)
   validation_metadata.json    what the run used: the map run, the annotation
                               and where it came from, the structure, inputs,
-                              options and files (map's run_metadata.json is
+                              options, recovery and files (map's run_metadata.json is
                               never written)
 
 Every column is always present, NA when the input that gives it was not
 passed. The map runs validate makes itself go to validate_work/.
+
+Recovery: with --proteins and --alignments, the queries map refused as
+domain_beyond_protein_length (the protein is longer than the annotated CDS)
+are also placed, through each transcript's --alignments record (never
+validate's own alignment), as coordinate_status recovered; without either
+input they are left out, as map left them, and validate says how many.
 
 Copies: RefSeq places some transcripts on several contigs (NM_x on chr22 and
 NM_x_1 on a fix patch, PAR and alt-locus copies); `map` reports the first,
@@ -401,7 +407,8 @@ class Query:
     # Exonic pieces (UTR and CDS) in transcript order, when the run has them.
     exons: list[tuple[int, int, str]] = field(default_factory=list)
     # A query map refused with domain_beyond_protein_length, placed by validate
-    # (--recover-beyond-length): its rows carry the structure, none in the domain.
+    # (recovery, with --proteins and --alignments): its rows carry the
+    # structure, none in the domain.
     recovered: bool = False
 
 
@@ -597,7 +604,8 @@ MAP_RUN_KEYS = ("version", "output_kind", "bed12", "annotation_source", "annotat
 def write_validation_metadata(path: str, *, results: str, run_meta: dict | None,
                               ann: "Annotation | None", notes: list[str],
                               structure_source: str, args, copies_checked: bool,
-                              n_queries: int, n_recovered: int, out_dir: str,
+                              n_queries: int, n_recovered: int, recovery: dict,
+                              out_dir: str,
                               cli: list[str]) -> None:
     """validation_metadata.json: what this validate run read and wrote."""
     import time
@@ -628,12 +636,12 @@ def write_validation_metadata(path: str, *, results: str, run_meta: dict | None,
         },
         "options": {
             "no_copies": bool(args.no_copies),
-            "recover_beyond_length": bool(args.recover_beyond_length),
             "max_positions": args.max_positions,
             "align_scoring": [float(x) for x in args.align_scoring.split(",")],
             "short_gap_nt": SHORT_GAP_NT,
         },
         "copies_checked": copies_checked,
+        "recovery": recovery,
         "query_counts": {"mapped": n_queries, "recovered": n_recovered},
         "files": files,
         "cli": cli,
@@ -790,25 +798,57 @@ def resolve_annotation(explicit: str | None, results: str
 RECOVERABLE_REASON = "domain_beyond_protein_length"
 
 
+def recovery_state(proteins, alignments, results: str) -> dict:
+    """Whether the queries map refused with domain_beyond_protein_length are
+    recovered (recover_beyond_length): always with --proteins and
+    --alignments, the inputs recovery needs (the protein, whose length the
+    range is checked against, and the records that place the mRNA; the
+    internal alignment is never used). Otherwise it is off and says so when
+    the run has such queries. The dict goes to validation_metadata.json
+    (`recovery`), with the query counts."""
+    if proteins and alignments:
+        # the counts are filled in by recover_beyond_length
+        return {"active": True, "inactive_because": None, "refused_beyond_length": 0,
+                "recovered": 0, "not_recovered_no_structure": 0}
+    need = " and ".join(o for o, v in (("--proteins", proteins), ("--alignments", alignments))
+                        if not v)
+    n = sum(1 for r in read_summary(results)
+            if map_refused(r) and r.get("map_incomplete_reason", r.get("status"))
+            == RECOVERABLE_REASON)
+    if n:
+        print(f"[validate] recovery: off (no {need}); {n} queries map refused "
+              f"({RECOVERABLE_REASON}) are not placed", file=sys.stderr)
+    return {"active": False, "inactive_because": f"no {need}",
+            "refused_beyond_length": n, "recovered": 0, "not_recovered_no_structure": 0}
+
+
 def recover_beyond_length(results: str, queries: list[Query], annotation: str | None,
                           out_dir: str, work_name: str = "recover_structure",
-                          label: str = "", query_ids: dict[str, str] | None = None
-                          ) -> list[Query]:
+                          label: str = "", query_ids: dict[str, str] | None = None,
+                          counts: dict | None = None) -> list[Query]:
     """Queries of `results` map refused with domain_beyond_protein_length, as
     Query objects carrying their transcript's structure (no row in the domain),
-    for check_transcripts to place through the --alignments record. map's
+    for check_transcripts to place through the --alignments record (recovery:
+    automatic with --proteins and --alignments, see recovery_state). map's
     files are only read. The structure is the first query of the transcript in
     the run (read_run keeps the whole structure there); a transcript with no
     accepted query is mapped from the annotation without residues
     (out_dir/validate_work/<work_name>), whatever --output the run used: by protein id, or
     by `query_ids`[transcript] when given (copies: the copy's own id, since
-    its protein id names the queried placement)."""
+    its protein id names the queried placement). `counts`, when given, gets
+    the number of refused queries (refused_beyond_length), of those recovered
+    and of those left out for want of a structure (not_recovered_no_structure:
+    a transcript with no accepted query and no annotation, or one the
+    annotation does not have), for validation_metadata.json."""
     refused = []
     for r in read_summary(results):
         reason = r.get("map_incomplete_reason", r.get("status"))
         if map_refused(r) and reason == RECOVERABLE_REASON \
                 and r["aa_start"] not in ("", "NA") and r["transcript_id"] not in ("", "NA"):
             refused.append(r)
+    if counts is not None:
+        counts.update(refused_beyond_length=len(refused), recovered=0,
+                      not_recovered_no_structure=0)
     if not refused:
         return []
     tmpl: dict[str, Query] = {}
@@ -818,9 +858,17 @@ def recover_beyond_length(results: str, queries: list[Query], annotation: str | 
     if missing:
         binary = find_binary()
         if annotation is None or binary is None:
-            raise SystemExit(f"--recover-beyond-length: {len(missing)} transcripts have no "
-                             "accepted query in the run; pass --index (or --gtf) and make the "
-                             "fastCDS binary reachable (FASTCDS_BIN) to read their structure")
+            # Recovery is automatic: without the annotation (or the binary)
+            # these queries are not recovered, as before recovery existed;
+            # validate goes on with the rest.
+            why = "the run's annotation is not known (pass --index or --gtf)" \
+                if annotation is None else "the fastCDS binary is not reachable (FASTCDS_BIN)"
+            n_q = sum(1 for r in refused if r["transcript_id"] in set(missing))
+            warn(f"recovery{label}: {n_q} queries map refused ({RECOVERABLE_REASON}), on "
+                 f"{len(missing)} transcripts with no accepted query in the run, are not "
+                 f"recovered: {why}")
+            missing = []
+    if missing:
         work = os.path.join(out_dir, WORK_DIR, work_name)
         os.makedirs(work, exist_ok=True)
         ids = {}
@@ -836,7 +884,7 @@ def recover_beyond_length(results: str, queries: list[Query], annotation: str | 
                                os.path.join(work, "queries.bed"), "--out-dir", work,
                                "--output", "isoform"], capture_output=True, text=True)
         if proc.returncode != 0:
-            raise SystemExit(f"--recover-beyond-length: reading the structure failed:\n{proc.stderr}")
+            raise SystemExit(f"recovery{label}: reading the structure failed:\n{proc.stderr}")
         for q in read_run(work, True)[0]:
             tmpl.setdefault(q.transcript_id, q)
     out: list[Query] = []
@@ -851,13 +899,15 @@ def recover_beyond_length(results: str, queries: list[Query], annotation: str | 
             rows=[dataclasses.replace(x, in_domain=False, dom_g_start=0, dom_g_end=0)
                   for x in t.rows],
             exons=list(t.exons), recovered=True))
-    msg = (f"[validate] --recover-beyond-length{label}: {len(refused)} queries map refused "
+    msg = (f"[validate] recovery{label}: {len(refused)} queries map refused "
            f"({RECOVERABLE_REASON}); {len(out)} with their transcript's structure")
     if missing:
         msg += f" ({len(missing)} transcripts read from the annotation)"
     if no_structure:
         msg += f"; {no_structure} without structure (skipped)"
     print(msg, file=sys.stderr)
+    if counts is not None:
+        counts.update(recovered=len(out), not_recovered_no_structure=no_structure)
     return out
 
 
@@ -1159,7 +1209,7 @@ class ProteinCheck:
     row with the first query of each (protein_id, transcript_id), one per
     placement (copies of a transcript on other contigs share the protein id);
     the domain row with each query that has a range and is not recovered
-    (--recover-beyond-length: map placed no domain there). A recovered query
+    (recovered, see recover_beyond_length: map placed no domain there). A recovered query
     gives its transcript's protein row when it is the transcript's first
     query. Results are cached per (protein_id, transcript_id)."""
 
@@ -2628,7 +2678,7 @@ UNCONFIRMED = ("indel", NOT_COMPARED)
 def _bed_rgb(coordinate_status: str, vs_protein: str) -> str:
     """BED colour, as before v10: red, adjusted and corrected_vs_protein ok or
     substitution (or no protein given); orange, indel or not_compared
-    (adjusted, recovered or not); blue, recovered (--recover-beyond-length) and ok
+    (adjusted, recovered or not); blue, recovered and ok
     or substitution; grey, unchanged."""
     if vs_protein in UNCONFIRMED:
         return "230,145,56"
@@ -3208,7 +3258,7 @@ def check_copies(queries: list[Query], found: dict[str, list[tuple[str, str, str
                  recover: bool = False, summary_rows=None) -> CopyChecks | None:
     """Map the queries of the run's transcripts onto each of their copies
     (list_copies) and check the copies as the run's own placements are
-    checked. `queries` may include recovered ones (--recover-beyond-length):
+    checked. `queries` may include recovered ones (recover_beyond_length):
     they are mapped onto the copies too, and with `recover` the copy queries
     map refuses with domain_beyond_protein_length are recovered on the copy
     as on the run's placement. The copies' validation_summary rows go to
@@ -3511,7 +3561,7 @@ def main(argv: list[str] | None = None) -> int:
                "fasta_protein_id / fasta_transcript_id: the ids looked up "
                "in the FASTA files. coordinate_status (validation_summary): unchanged "
                "(corrected_blocks = map's coordinates), adjusted (moved through the "
-               "alignment), recovered (--recover-beyond-length: a query map refused with "
+               "alignment), recovered (with --proteins and --alignments: a query map refused with "
                "domain_beyond_protein_length, placed through its --alignments record; "
                "original_blocks NA; with a verified "
                "numbering, residues past the annotated CDS are read in the mRNA through "
@@ -3643,7 +3693,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="Contig name map: NCBI *_assembly_report.txt or two columns.")
     p.add_argument("--index", help="fastCDS index (or GTF) used for the run. Used to "
                                    "find copies of the run's transcripts on other "
-                                   "contigs, to read the structure of recovered queries, "
+                                   "contigs, to read the structure of recovered queries "
+                                   "(those of transcripts with no accepted query), "
                                    "and to regenerate the transcript structure when the "
                                    "run has no isoform_structure.tsv. Default: the "
                                    "annotation recorded in the run's run_metadata.json, "
@@ -3652,18 +3703,7 @@ def main(argv: list[str] | None = None) -> int:
                                    "runs before 2.5.0, is not used). Its type is read "
                                    "from the file, not from its name.")
     p.add_argument("--gtf", help="Alternative to --index (a plain GTF).")
-    p.add_argument("--recover-beyond-length", action="store_true",
-                   help="Also place the queries map refused with "
-                        "domain_beyond_protein_length (the protein is longer than the "
-                        "annotated CDS), through the --alignments records and the "
-                        "protein; requires --proteins and --alignments. Rows in "
-                        "validation_summary.tsv with coordinate_status recovered (or "
-                        "no_coordinates), original_blocks and map_* NA; blue in the BED (orange when "
-                        "corrected_vs_protein is indel or not_compared). map's files are only read; transcripts with no "
-                        "accepted query are mapped without residues from --index / "
-                        "--gtf into <out-dir>/validate_work/recover_structure. The recovered queries "
-                        "are also mapped onto the copies of their transcripts, and "
-                        "recovered there when map refuses them on the copy too.")
+    p.add_argument("--recover-beyond-length", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--no-copies", action="store_true",
                    help="Do not check copies of the run's transcripts on other contigs "
                         "(patches, alt loci, PAR).")
@@ -3673,8 +3713,9 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     if not (args.proteins or args.transcripts or args.alignments):
         p.error("give --proteins and/or --transcripts / --alignments")
-    if args.recover_beyond_length and not (args.proteins and args.alignments):
-        p.error("--recover-beyond-length requires --proteins and --alignments")
+    if args.recover_beyond_length:
+        p.error("--recover-beyond-length was removed in 2.5.0: recovery is automatic "
+                "with --proteins and --alignments")
     try:
         scoring = tuple(float(x) for x in args.align_scoring.split(","))
         if len(scoring) != 4:
@@ -3713,9 +3754,11 @@ def main(argv: list[str] | None = None) -> int:
     queries, has_utr = read_run(run_dir, want_tx)
     if want_tx and not has_utr:
         raise SystemExit(f"{run_dir}: no isoform_structure.tsv to align the transcripts to")
+    recovery = recovery_state(args.proteins, args.alignments, args.results)
     recovered: list[Query] = []
-    if args.recover_beyond_length:
-        recovered = recover_beyond_length(args.results, queries, annotation, out_dir)
+    if recovery["active"]:
+        recovered = recover_beyond_length(args.results, queries, annotation, out_dir,
+                                          counts=recovery)
     if not queries and not recovered:
         raise SystemExit("the run has no mapped queries to check")
     # map's accepted queries and the recovered ones: transcripts and their
@@ -3783,7 +3826,7 @@ def main(argv: list[str] | None = None) -> int:
                                  ("map_vs_protein", "coordinate_status"))
         copies = check_copies(all_queries, found, annotation, out_dir, genome, proteins,
                               protein_map, transcripts, tx_map, alignments, scoring,
-                              args.max_positions, args.recover_beyond_length, copy_summary)
+                              args.max_positions, recovery["active"], copy_summary)
         copy_summary.close()
         if copies is None:
             os.remove(copy_summary.path)   # copies not checked
@@ -3863,7 +3906,7 @@ def main(argv: list[str] | None = None) -> int:
         os.path.join(out_dir, METADATA_FILE), results=args.results, run_meta=run_meta,
         ann=ann, notes=notes, structure_source=structure_source, args=args,
         copies_checked=copies is not None, n_queries=len(queries),
-        n_recovered=len(recovered), out_dir=out_dir,
+        n_recovered=len(recovered), recovery=recovery, out_dir=out_dir,
         cli=list(sys.argv[1:] if argv is None else argv))
     print(f"[validate] tables written to {out_dir}", file=sys.stderr)
     return 0

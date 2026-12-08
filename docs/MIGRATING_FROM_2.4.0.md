@@ -66,9 +66,9 @@ A truncated or malformed `map` table (last line cut, missing fields, a bad numbe
 
 **Always the whole transcript:** the mRNA is aligned to the exons, UTRs included, whatever `--output` the run used; the column `aligned_on` is removed (it was `cds` for `--output coding` runs, where 2.4.0 aligned the CDS only, with `mrna_unaligned_terminal_nt` = `NA`). A run without `isoform_structure.tsv` has its structure regenerated from the run's annotation (`validate_work/structure`). The annotation is `--index` / `--gtf` (type read from the file, not the name) or, failing that, the one `run_metadata.json` records, used only when it is at an absolute path with the recorded size and kind; 2.4.0 used any recorded path that existed, relative ones resolved from the current directory. With `--transcripts` / `--alignments`, a `coding`, `introns` or `span` run made by 2.4.0 (no `run_metadata.json`) now needs `--index`; 2.4.0 aligned the CDS only (`coding`) or stopped (`introns`, `span`). `--proteins` alone is unchanged.
 
-New file: `validation_metadata.json` records what the validate run used (the `map` run, the annotation and its origin, the structure, inputs, options, files written).
+New file: `validation_metadata.json` records what the validate run used (the `map` run, the annotation and its origin, the structure, inputs, options, whether recovery ran, files written).
 
-New option: `--recover-beyond-length` (with `--alignments` and `--proteins`) places queries `map` refused as `domain_beyond_protein_length`.
+New: with `--proteins` and `--alignments`, validate also places the queries `map` refused as `domain_beyond_protein_length` (`coordinate_status` = `recovered`), through each transcript's `--alignments` record; there is no option (a `--recover-beyond-length` flag of the 2.5.0 development branch was removed: recovery is automatic). Without either input nothing is recovered, as in 2.4.0.
 
 ## Python API
 

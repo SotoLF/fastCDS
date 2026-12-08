@@ -1,10 +1,12 @@
-"""validate --recover-beyond-length: queries map refused with
-domain_beyond_protein_length (the protein is longer than the annotated CDS)
-placed through the --alignments record and the protein."""
+"""validate's recovery: queries map refused with domain_beyond_protein_length
+(the protein is longer than the annotated CDS) placed through the
+--alignments record and the protein. Automatic with --proteins and
+--alignments (no option); off without either."""
 
 from __future__ import annotations
 
 import hashlib
+import json
 import sys
 from pathlib import Path
 
@@ -43,15 +45,14 @@ def longer_protein(binary, tmp_path, queries=QUERIES, output="all"):
                 rna=tv.transcript_fasta(tmp_path, mrna))
 
 
-def validate(c, tmp_path, *extra, prot=None, name="val", bam=True, recover=True):
-    pep = tv.protein_fasta(tmp_path, prot or c["prot"])
+def validate(c, tmp_path, *extra, prot=None, name="val", bam=True, proteins=True):
+    """Recovery is on with the protein and the BAM (the defaults)."""
     args = ["--results", str(c["out"]), "--genome", str(c["fa"]), "--transcripts",
-            str(c["rna"]), "--proteins", str(pep), "--out-dir", str(tmp_path / name),
-            *map(str, extra)]
+            str(c["rna"]), "--out-dir", str(tmp_path / name), *map(str, extra)]
+    if proteins:
+        args += ["--proteins", str(tv.protein_fasta(tmp_path, prot or c["prot"]))]
     if bam:
         args += ["--alignments", str(c["bam"])]
-    if recover:
-        args.append("--recover-beyond-length")
     fv.main(args)
     o = tmp_path / name
     adj = {r["input_id"]: r for r in read_tsv(o / "validation_summary.tsv")}
@@ -73,10 +74,28 @@ def test_map_refuses_the_tail(binary, tmp_path):
     assert s["UP"]["map_completeness"] == "complete"
 
 
-def test_off_by_default(binary, tmp_path):
+def test_off_without_alignments_or_proteins(binary, tmp_path, capsys):
+    """Without --alignments, or without --proteins, nothing is recovered and
+    validate says so; the rest of the run is checked as usual."""
     c = longer_protein(binary, tmp_path)
-    adj, bed, _ = validate(c, tmp_path, recover=False)
-    assert set(adj) == {"UP"} and set(bed) == {"UP"}
+    for name, kw, need in (("nobam", {"bam": False}, "no --alignments"),
+                           ("noprot", {"proteins": False}, "no --proteins")):
+        adj, bed, o = validate(c, tmp_path, name=name, **kw)
+        assert set(adj) == {"UP"} and set(bed) == {"UP"}, name
+        assert f"recovery: off ({need}); 3 queries map refused" in capsys.readouterr().err
+        meta = json.loads((o / fv.METADATA_FILE).read_text())
+        assert meta["recovery"] == {"active": False, "inactive_because": need,
+                                    "refused_beyond_length": 3, "recovered": 0,
+                                    "not_recovered_no_structure": 0}
+        assert meta["query_counts"]["recovered"] == 0
+    adj, _, o = validate(c, tmp_path, name="on")
+    assert set(adj) == {"UP", "TAIL", "OVER", "PAST"}
+    meta = json.loads((o / fv.METADATA_FILE).read_text())
+    assert meta["recovery"] == {"active": True, "inactive_because": None,
+                                "refused_beyond_length": 3, "recovered": 3,
+                                "not_recovered_no_structure": 0}
+    assert meta["query_counts"]["recovered"] == 3
+    assert "recover_beyond_length" not in meta["options"]
 
 
 def test_recovered_through_the_record(binary, tmp_path):
@@ -139,17 +158,29 @@ def test_recovery_colour_follows_the_protein_comparison(binary, tmp_path):
     assert fv._bed_rgb("recovered", "indel") == fv._bed_rgb("recovered", fv.NOT_COMPARED) == ORANGE
 
 
-def test_requires_proteins_and_alignments(binary, tmp_path):
+def test_the_option_is_gone(binary, tmp_path, capsys):
+    """--recover-beyond-length was removed: an error that says recovery is
+    automatic."""
     c = longer_protein(binary, tmp_path)
-    base = ["--results", str(c["out"]), "--genome", str(c["fa"]),
-            "--recover-beyond-length", "--out-dir", str(tmp_path / "v")]
+    with pytest.raises(SystemExit) as e:
+        validate(c, tmp_path, "--recover-beyond-length")
+    assert e.value.code == 2
+    assert "recovery is automatic with --proteins and --alignments" in capsys.readouterr().err
+
+
+def test_needs_neither_bam_nor_proteins(binary, tmp_path):
+    """validate runs as usual with any of its inputs: --alignments alone,
+    --transcripts alone, --proteins alone (none of them recovers)."""
+    c = longer_protein(binary, tmp_path)
     pep = tv.protein_fasta(tmp_path, c["prot"])
-    for extra in ([ "--transcripts", str(c["rna"]), "--proteins", str(pep)],
-                  ["--alignments", str(c["bam"])],
-                  ["--transcripts", str(c["rna"])]):
-        with pytest.raises(SystemExit) as e:
-            fv.main(base + extra)
-        assert e.value.code == 2
+    base = ["--results", str(c["out"]), "--genome", str(c["fa"])]
+    for i, extra in enumerate((["--alignments", str(c["bam"])],
+                               ["--transcripts", str(c["rna"])],
+                               ["--proteins", str(pep)],
+                               ["--alignments", str(c["bam"]), "--transcripts", str(c["rna"])])):
+        o = tmp_path / f"v{i}"
+        assert fv.main(base + extra + ["--out-dir", str(o)]) == 0
+        assert [r["input_id"] for r in read_tsv(o / "validation_summary.tsv")] == ["UP"]
 
 
 def test_unusable_record_requires_alignments(binary, tmp_path):
@@ -212,11 +243,54 @@ def test_any_output_with_accepted_queries(binary, tmp_path, output):
     assert not (o / "validate_work" / "recover_structure").exists()
 
 
-def test_refused_only_transcript_needs_the_annotation(binary, tmp_path):
+def test_refused_only_transcript_without_the_annotation(binary, tmp_path, capsys):
+    """Its structure needs the annotation: without it those queries are not
+    recovered (a warning, not an error); here nothing else is left."""
     c = longer_protein(binary, tmp_path, queries="ENSPT\t15\t18\tTAIL\n", output="isoform")
     (c["out"] / "run_metadata.json").unlink(missing_ok=True)
-    with pytest.raises(SystemExit, match="no accepted query"):
+    with pytest.raises(SystemExit, match="no mapped queries"):
         validate(c, tmp_path)
+    err = capsys.readouterr().err
+    assert ("1 queries map refused (domain_beyond_protein_length), on 1 transcripts with "
+            "no accepted query in the run, are not recovered: the run's annotation is not "
+            "known") in err
+    assert "1 without structure (skipped)" in err
+
+
+def test_skipped_queries_are_counted(binary, tmp_path, capsys):
+    """Queries of a refused-only transcript left out for want of the
+    annotation are counted in the warning and in validation_metadata.json,
+    next to the ones recovered through an accepted query's structure."""
+    c = longer_protein(binary, tmp_path, output="all")
+    # ENSPT2: a second protein on the same transcript, refused only (in the
+    # run's summary, as map would write it for a transcript not in the run)
+    summ = c["out"] / "domain_mapping_summary.tsv"
+    rows = summ.read_text().splitlines()
+    head = rows[0].split("\t")
+    tail = next(r for r in rows[1:] if r.split("\t")[head.index("input_id")] == "TAIL").split("\t")
+    extra = dict(zip(head, tail))
+    extra.update(input_id="LOST", protein_id="ENSPX", transcript_id="ENSTX")
+    summ.write_text("\n".join(rows + ["\t".join(extra[h] for h in head)]) + "\n")
+    (c["out"] / "run_metadata.json").unlink()
+    adj, _, o = validate(c, tmp_path)
+    assert set(adj) == {"UP", "TAIL", "OVER", "PAST"}
+    err = capsys.readouterr().err
+    assert "1 queries map refused (domain_beyond_protein_length), on 1 transcripts" in err
+    meta = json.loads((o / fv.METADATA_FILE).read_text())
+    assert meta["recovery"] == {"active": True, "inactive_because": None,
+                                "refused_beyond_length": 4, "recovered": 3,
+                                "not_recovered_no_structure": 1}
+    assert meta["query_counts"]["recovered"] == 3
+
+
+def test_accepted_query_gives_the_structure_without_the_annotation(binary, tmp_path, capsys):
+    """A transcript with an accepted query (UP) needs no annotation: its
+    structure in the run serves its refused queries."""
+    c = longer_protein(binary, tmp_path, output="isoform")
+    (c["out"] / "run_metadata.json").unlink(missing_ok=True)
+    adj, _, _ = validate(c, tmp_path)
+    assert set(adj) == {"UP", "TAIL", "OVER", "PAST"}
+    assert "not recovered" not in capsys.readouterr().err
 
 
 SUMMARY_NAME = fv.SUMMARY
@@ -258,12 +332,13 @@ def copies_case(binary, tmp_path, copy_full):
 
 
 def run_copies(c, tmp_path, recover):
+    """recover: with the BAM (recovery automatic); off: without it."""
     pep = tv.protein_fasta(tmp_path, c["prot"], pid="NP_000010")
     o = tmp_path / ("on" if recover else "off")
     fv.main(["--results", str(c["out"]), "--genome", str(c["fa"]), "--transcripts",
-             str(c["rna"]), "--proteins", str(pep), "--alignments", str(c["bam"]),
-             "--index", str(c["idx"]), "--out-dir", str(o)]
-            + (["--recover-beyond-length"] if recover else []))
+             str(c["rna"]), "--proteins", str(pep), "--index", str(c["idx"]),
+             "--out-dir", str(o)]
+            + (["--alignments", str(c["bam"])] if recover else []))
     main = {r["input_id"]: r for r in read_tsv(o / "validation_summary.tsv")}
     copy = {r["input_id"]: r for r in read_tsv(o / "validation_summary_copies.tsv")}
     return main, copy, read_tsv(o / "validation_transcripts_copies.tsv"), o
@@ -330,11 +405,11 @@ def test_refused_only_transcript_has_its_protein_row(binary, tmp_path, output):
         == [("TAIL", "NA")]
 
 
-def test_protein_row_without_the_option(binary, tmp_path):
-    """Without --recover-beyond-length a refused-only run has nothing to check."""
+def test_protein_row_without_recovery(binary, tmp_path):
+    """Without --alignments (no recovery) a refused-only run has nothing to check."""
     c = longer_protein(binary, tmp_path, queries="ENSPT\t15\t18\tTAIL\n", output="isoform")
     with pytest.raises(SystemExit, match="no mapped queries"):
-        validate(c, tmp_path, "--index", c["idx"], recover=False)
+        validate(c, tmp_path, "--index", c["idx"], bam=False)
 
 
 def test_protein_row_same_as_with_accepted_queries(binary, tmp_path):
@@ -447,15 +522,17 @@ def test_past_the_cds_needs_a_usable_record(binary, tmp_path):
         "no_coordinates", "requires_alignments")
 
 
-def test_past_the_cds_off_without_the_option(binary, tmp_path):
+def test_past_the_cds_never_for_maps_queries(binary, tmp_path):
     """map's own queries are never read past the annotated CDS: a query map
     accepts partially (13-16: 13-14 in the CDS) keeps 15-16 unresolved, with
-    or without the option."""
+    recovery on (BAM) or off (no --proteins: the same record, no recovery)."""
     c = truncated_cds(binary, tmp_path, queries="ENSPT\t13\t16\tPART\nENSPT\t15\t18\tTAIL\n")
-    off, _, _ = validate(c, tmp_path, recover=False, name="off")
+    off, _, _ = validate(c, tmp_path, proteins=False, name="off")
     on, _, _ = validate(c, tmp_path, name="on")
     assert set(off) == {"PART"}
-    assert off["PART"] == on["PART"]
+    keys = ("coordinate_status", "corrected_blocks", "unresolved_aa_positions",
+            "validate_completeness", "validate_incomplete_reason", "original_blocks")
+    assert {k: off["PART"][k] for k in keys} == {k: on["PART"][k] for k in keys}
     assert (on["PART"]["corrected_blocks"], on["PART"]["unresolved_aa_positions"],
             on["PART"]["validate_incomplete_reason"]) == ("56-61", "15-16", "gtf_incomplete")
     assert on["TAIL"]["corrected_blocks"] == "62-73"
