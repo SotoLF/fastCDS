@@ -89,9 +89,9 @@ def test_encoded_position_is_recorded_by_check_numbering():
     q = type("Q", (), {"cds_start_phase": 0})()
     p = fv.translate(FULL)
     T = "CC" + FULL + "GG" + FULL + "TT"
-    tx = fv.TxAlignment("aligned", "exons", [], 0, 53, 2)
+    tx = fv.TxAlignment("aligned", [], 0, 53, 2)
     fv.check_numbering(q, tx, T, p, fv.STANDARD_TABLE)
     assert (tx.numbering_ok, tx.protein_encoded_at) == (True, 2)
-    tx = fv.TxAlignment("aligned", "exons", [], 0, 53, 0)          # annotated start off by 2
+    tx = fv.TxAlignment("aligned", [], 0, 53, 0)          # annotated start off by 2
     fv.check_numbering(q, tx, T, p, fv.STANDARD_TABLE)
     assert (tx.numbering_ok, tx.protein_start, tx.protein_encoded_at) == (False, None, 2)

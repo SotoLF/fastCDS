@@ -177,7 +177,7 @@ def test_protein_missing(binary, tmp_path):
     assert [q.input_id for q in rec] == ["TAIL", "OVER", "PAST"] and all(q.recovered for q in rec)
     rna = {"ENSTT": fv.read_fasta(str(c["rna"]))[0]["ENSTT"]}
     alns, _ = fv.read_alignments([str(c["bam"])], set(rna), rna)
-    _, rows, bed = fv.check_transcripts(queries + rec, fv.Genome(str(c["fa"])), rna, has_utr,
+    _, rows, bed = fv.check_transcripts(queries + rec, fv.Genome(str(c["fa"])), rna,
                                         None, {"OTHER": "MA"}, None, 20, alignments=alns)
     adj = {r["input_id"]: r for r in (dict(zip(fv.ADJUSTED_HEADER, map(str, x))) for x in rows)}
     assert adj["UP"]["coordinate_status"] == "unchanged"

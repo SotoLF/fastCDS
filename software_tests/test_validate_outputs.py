@@ -62,7 +62,7 @@ def separate_checks(out, fa, rna, pep, mode):
         d = [dict(zip(fv.DOMAIN_HEADER, map(str, r))) for r in d]
     if want_tx:
         rna_seqs = {k: v.replace("U", "T") for k, v in fv.read_fasta(str(rna))[0].items()}
-        t, a, _ = fv.check_transcripts(queries, genome, rna_seqs, has_utr, None, proteins,
+        t, a, _ = fv.check_transcripts(queries, genome, rna_seqs, None, proteins,
                                        None, 20)
         t = [dict(zip(fv.TRANSCRIPT_HEADER, map(str, r))) for r in t]
         a = [dict(zip(fv.ADJUSTED_HEADER, map(str, r))) for r in a]
@@ -168,7 +168,7 @@ def test_nothing_to_report(binary, tmp_path):
     genome = fv.Genome(str(fa))
     tx, summary = [], []
     fv.check_queries(queries, fv.ProteinCheck(genome, {}),
-                     fv.TranscriptCheck(genome, {}, has_utr, None, {}, None, 20),
+                     fv.TranscriptCheck(genome, {}, None, {}, None, 20),
                      tx, summary, [], [])
     s = dict(zip(fv.SUMMARY_HEADER, map(str, summary[0])))
     t = dict(zip(fv.VALIDATION_TRANSCRIPT_HEADER, map(str, tx[0])))
@@ -198,7 +198,7 @@ def test_rows_are_written_as_the_queries_are_checked(binary, tmp_path):
 
     tx, summary = Sink(), Sink()
     fv.check_queries(queries, Counted(genome, proteins),
-                     fv.TranscriptCheck(genome, rna_seqs, has_utr, None, proteins, None, 20),
+                     fv.TranscriptCheck(genome, rna_seqs, None, proteins, None, 20),
                      tx, summary, [], [])
     assert [n for n, _ in summary] == [1, 2, 3, 5]
     assert [n for n, _ in tx] == [1]

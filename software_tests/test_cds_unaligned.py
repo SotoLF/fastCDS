@@ -81,7 +81,7 @@ def test_genome_only_bases_are_not_unplaced(binary, tmp_path):
     q = queries[0]
     genome = fv.Genome(str(fa))
     T = fv.read_fasta(str(rna))[0]["ENSTT"]
-    tx = fv.align_transcript(q, genome, "chrI", T, has_utr)
+    tx = fv.align_transcript(q, genome, "chrI", T)
     assert tx.cds_unaligned_nt == 0
     assert all(p >= 0 or t >= 0 for p, t, _ in tx.cds_bases)   # no (-1, -1) base
 
@@ -106,6 +106,6 @@ def test_cds_unaligned_nt_zero_and_na(binary, tmp_path):
     tx, _ = tv.run_tx(out, fa, rna)
     assert (tx[0]["genome_vs_mrna"], tx[0]["cds_unaligned_nt"]) == ("cds_indel", "0")
     queries, has_utr = fv.read_run(str(out))
-    rows, _, _ = fv.check_transcripts(queries, fv.Genome(str(fa)), {}, has_utr, None, None, None, 20)
+    rows, _, _ = fv.check_transcripts(queries, fv.Genome(str(fa)), {}, None, None, None, 20)
     tx = dict(zip(fv.TRANSCRIPT_HEADER, map(str, rows[0])))
     assert (tx["genome_vs_mrna"], tx["cds_unaligned_nt"]) == ("no_transcript", "NA")
