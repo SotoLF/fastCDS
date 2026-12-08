@@ -114,6 +114,7 @@ private:
     // when intervals are finalized. Used for the cds_length_mismatch flag.
     std::unordered_map<std::string, uint32_t> protein_cds_total_nt_;
     bool gtf_has_tags_ = false;
+    uint32_t loaded_index_version_ = 0;   // format of the index read by load_index(); 0 = none (GTF)
     // Does the annotation use the MANE Select / Ensembl_canonical tags at all?
     // Without them the flags are unknown (NA), not false: RefSeq has no
     // Ensembl_canonical, and older annotations have no MANE.
@@ -188,6 +189,8 @@ public:
     TriBool cds_end_nf(const std::string& transcript_id) const;
     CdsEnds cds_ends(const std::string& transcript_id) const;
     bool gtf_has_tags() const { return gtf_has_tags_; }
+    // Format version of the index load_index() read (3, 4, 5); 0 after load_gtf().
+    uint32_t loaded_index_version() const { return loaded_index_version_; }
 
     // CDS total length (nt) for this protein. 0 if not found / no CDS.
     uint32_t cds_total_nt_for_protein(const std::string& protein_id) const;
@@ -217,6 +220,7 @@ public:
         transcript_flags_.clear();
         protein_cds_total_nt_.clear();
         gtf_has_tags_ = false;
+        loaded_index_version_ = 0;
         gtf_has_mane_tag_ = false;
         gtf_has_canonical_tag_ = false;
         tag_vocab_stored_ = true;

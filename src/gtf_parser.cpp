@@ -539,6 +539,7 @@ ErrorCode GTFParser::load_index(const std::string& filename) {
                   << "). Rebuild with --build-index." << std::endl;
         return ErrorCode::INDEX_VERSION_MISMATCH;
     }
+    loaded_index_version_ = version;
 
     uint8_t has_tags = 0;
     file.read(reinterpret_cast<char*>(&has_tags), sizeof(has_tags));

@@ -111,7 +111,8 @@ class MappingResult:
     """Everything the C++ binary produced for one invocation.
 
     Tables are pandas DataFrames, possibly empty. `metadata` is the parsed
-    `run_metadata.json` (only present for `--output all`).
+    `run_metadata.json` (written by every --output since 2.5.0; None when
+    the directory has none).
     """
 
     summary: pd.DataFrame

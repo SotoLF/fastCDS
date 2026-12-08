@@ -137,8 +137,7 @@ void print_usage(const char* program_name) {
 << "                            feature is drawn thick. itemRgb defaults to red.\n"
 << "\n"
 << "  --output all\n"
-<< "    Writes coding + introns + span + isoform + domain_blocks.bed\n"
-<< "    + run_metadata.json.\n"
+<< "    Writes coding + introns + span + isoform + domain_blocks.bed.\n"
 << "    domain_cds_segments.tsv and domain_introns.tsv then repeat the CDS and\n"
 << "    intron rows of isoform_structure.tsv (same rows, same order); for large\n"
 << "    runs, --output isoform (or coding) writes them once.\n"
@@ -146,6 +145,7 @@ void print_usage(const char* program_name) {
 << "  Every mode also writes:\n"
 << "    domain_mapping_summary.tsv   one row per input query (success or partial)\n"
 << "    unmapped_domains.tsv         only present when at least one row failed\n"
+<< "    run_metadata.json            the run: version, --output, annotation\n"
 << "\n"
 << "  No-domain mode: when a BED row provides only protein_id (or aa_start =\n"
 << "  aa_end = 0, both), the row is processed as 'just give me the structure of\n"
@@ -340,10 +340,14 @@ void print_usage(const char* program_name) {
 << "                                  aa_start exceeds protein length\n"
 << "      no_overlap                  aa range does not intersect the CDS\n"
 << "\n"
-<< "SCHEMA: run_metadata.json (only with --output all)\n"
-<< "  Records tool version, output_kind, annotation source, index format\n"
-<< "  version, coordinate conventions, total/mapped/unmapped/no_domain counts,\n"
-<< "  timestamp, and the full CLI invocation.\n"
+<< "SCHEMA: run_metadata.json (every --output)\n"
+<< "  Records tool version, command (map), output_kind, bed12 (whether\n"
+<< "  domain_blocks.bed was written), the annotation loaded\n"
+<< "  (annotation_source: absolute path; annotation_kind: index or gtf;\n"
+<< "  annotation_size_bytes; index_format_version of that index, null for a\n"
+<< "  GTF), coordinate conventions, total/mapped/unmapped/no_domain counts,\n"
+<< "  timestamp, and the full CLI invocation. The size flags a replaced file;\n"
+<< "  it does not prove two files are the same.\n"
 << "\n"
 << "BED INPUT FORMAT\n"
 << "  Whitespace-separated. Lines starting with '#' are comments.\n"
@@ -638,9 +642,15 @@ int main(int argc, char* argv[]) {
             if (rc != ErrorCode::SUCCESS) return 1;
         }
 
-        std::vector<std::string> cli_args;
-        for (int i = 0; i < argc; ++i) cli_args.emplace_back(argv[i]);
-        std::string source = config.use_index ? config.index_file : config.gtf_file;
+        // What was loaded: an index (map --index) or a GTF (map --gtf, or
+        // index --gtf ... --bed, which parses the GTF and maps from it).
+        output::RunInfo info;
+        for (int i = 0; i < argc; ++i) info.cli.emplace_back(argv[i]);
+        const std::string& source = config.use_index ? config.index_file : config.gtf_file;
+        info.annotation_source = output::absolute_path(source);
+        info.annotation_kind = config.use_index ? "index" : "gtf";
+        info.annotation_size_bytes = output::file_size_or_unknown(source);
+        info.index_format_version = config.use_index ? parser.loaded_index_version() : 0;
 
         if (config.batch_size == 0) {
             {
@@ -649,8 +659,7 @@ int main(int argc, char* argv[]) {
                 if (rc != ErrorCode::SUCCESS) return 1;
             }
             ErrorCode rc = output::write_all(config.out_dir, config.output_kind,
-                                             mapper.results(), source, cli_args,
-                                             config.also_bed12);
+                                             mapper.results(), info, config.also_bed12);
             if (rc != ErrorCode::SUCCESS) return 1;
         } else {
             Timer t("Domain mapping (streaming)");
@@ -664,7 +673,7 @@ int main(int argc, char* argv[]) {
                     writer.append(chunk);
                 });
             if (rc != ErrorCode::SUCCESS) return 1;
-            rc = writer.finalize(source, cli_args);
+            rc = writer.finalize(info);
             if (rc != ErrorCode::SUCCESS) return 1;
         }
 

@@ -379,20 +379,30 @@ def test_gap_bases_are_aligned(binary, tmp_path):
 
 
 def test_transcripts_with_cds_only_run(binary, tmp_path):
-    """--output coding has no UTR rows: the CDS is located inside the mRNA."""
+    """--output coding has no UTR rows. With the run's run_metadata.json the
+    structure is regenerated from its annotation; without it (a run from
+    before 2.5.0), the CDS is located inside the mRNA."""
     idx, fa, rna = insertion_case(binary, tmp_path)
     out = tmp_path / "out"
     run_mapping(binary, idx, "ENSPT\t9\t14\tD_DOWN\n", out, output_kind="coding")
+    tx, adj = run_tx(out, fa, rna)
+    assert tx[0]["aligned_on"] == "exons"
+    assert adj["D_DOWN"]["corrected_blocks"] == "43-50,100-109"
+    (out / "run_metadata.json").unlink()
     tx, adj = run_tx(out, fa, rna)
     assert tx[0]["aligned_on"] == "cds"
     assert adj["D_DOWN"]["corrected_blocks"] == "43-50,100-109"
 
 
 def test_any_map_output_with_index(binary, tmp_path):
-    """--output span has no feature table; validate re-derives it from the index."""
+    """--output span has no feature table; validate re-derives it from the
+    run's annotation (run_metadata.json) or from --index."""
     idx, fa, rna = insertion_case(binary, tmp_path)
     out = tmp_path / "out"
     run_mapping(binary, idx, "ENSPT\t9\t14\tD_DOWN\n", out, output_kind="span")
+    tx, adj = run_tx(out, fa, rna)
+    assert adj["D_DOWN"]["corrected_blocks"] == "43-50,100-109"
+    (out / "run_metadata.json").unlink()
     with pytest.raises(SystemExit):
         run_tx(out, fa, rna)
     tx, adj = run_tx(out, fa, rna, "--index", idx)

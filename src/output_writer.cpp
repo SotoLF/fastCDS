@@ -1,7 +1,10 @@
 #include "version.hpp"
 #include "output_writer.hpp"
 #include "utils.hpp"
+#include <cstdio>
+#include <filesystem>
 #include <fstream>
+#include <system_error>
 #include <sstream>
 #include <sys/stat.h>
 #include <ctime>
@@ -373,18 +376,26 @@ void append_unmapped_row(std::ostream& f, const DomainResult& r) {
 }
 
 void write_metadata_file(std::ostream& f,
-                         OutputKind kind,
+                         OutputKind kind, bool bed12,
                          size_t total, size_t mapped,
                          size_t unmapped, size_t no_domain,
-                         const std::string& source,
-                         const std::vector<std::string>& cli_args) {
+                         const output::RunInfo& info) {
+    using output::json_string;
     f << "{\n";
     f << "  \"tool\": \"fastCDS\",\n";
     f << "  \"version\": \"" << FASTCDS_VERSION << "\",\n";
+    f << "  \"command\": \"map\",\n";
     f << "  \"timestamp_utc\": \"" << iso8601_now() << "\",\n";
     f << "  \"output_kind\": \"" << output_kind_to_string(kind) << "\",\n";
-    f << "  \"annotation_source\": \"" << source << "\",\n";
-    f << "  \"index_format_version\": " << INDEX_FORMAT_VERSION << ",\n";
+    f << "  \"bed12\": " << (bed12 ? "true" : "false") << ",\n";
+    f << "  \"annotation_source\": " << json_string(info.annotation_source) << ",\n";
+    f << "  \"annotation_kind\": " << json_string(info.annotation_kind) << ",\n";
+    f << "  \"annotation_size_bytes\": ";
+    if (info.annotation_size_bytes >= 0) f << info.annotation_size_bytes; else f << "null";
+    f << ",\n";
+    f << "  \"index_format_version\": ";
+    if (info.index_format_version > 0) f << info.index_format_version; else f << "null";
+    f << ",\n";
     f << "  \"coordinate_conventions\": {\n";
     f << "    \"bed\": \"0-based half-open\",\n";
     f << "    \"tsv\": \"1-based inclusive (genomic and CDS nt)\",\n";
@@ -395,11 +406,9 @@ void write_metadata_file(std::ostream& f,
       << ", \"unmapped\": " << unmapped
       << ", \"no_domain_mode\": " << no_domain << " },\n";
     f << "  \"cli\": [";
-    for (size_t i = 0; i < cli_args.size(); ++i) {
+    for (size_t i = 0; i < info.cli.size(); ++i) {
         if (i) f << ", ";
-        f << "\"";
-        for (char c : cli_args[i]) { if (c == '\\' || c == '"') f << '\\'; f << c; }
-        f << "\"";
+        f << json_string(info.cli[i]);
     }
     f << "]\n";
     f << "}\n";
@@ -514,10 +523,9 @@ ErrorCode write_unmapped(const std::string& path, const std::vector<DomainResult
 }
 
 ErrorCode write_metadata(const std::string& path,
-                         OutputKind kind,
+                         OutputKind kind, bool bed12,
                          const std::vector<DomainResult>& results,
-                         const std::string& source,
-                         const std::vector<std::string>& cli_args) {
+                         const output::RunInfo& info) {
     BufferedOfstream f(path);
     if (!f.is_open()) {
         std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
@@ -528,8 +536,7 @@ ErrorCode write_metadata(const std::string& path,
         if (r.mapped) ++mapped; else ++unmapped;
         if (r.no_domain_mode) ++no_domain;
     }
-    write_metadata_file(f, kind, results.size(), mapped, unmapped, no_domain,
-                        source, cli_args);
+    write_metadata_file(f, kind, bed12, results.size(), mapped, unmapped, no_domain, info);
     return close_checked(f, path);
 }
 
@@ -537,11 +544,45 @@ ErrorCode write_metadata(const std::string& path,
 
 namespace output {
 
+std::string absolute_path(const std::string& path) {
+    std::error_code ec;
+    std::filesystem::path p = std::filesystem::absolute(path, ec);
+    if (ec) return path;
+    return p.lexically_normal().string();
+}
+
+long long file_size_or_unknown(const std::string& path) {
+    std::error_code ec;
+    auto n = std::filesystem::file_size(path, ec);
+    return ec ? -1 : static_cast<long long>(n);
+}
+
+std::string json_string(const std::string& s) {
+    std::string out = "\"";
+    for (unsigned char c : s) {
+        switch (c) {
+            case '"':  out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (c < 0x20) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+                    out += buf;
+                } else {
+                    out += static_cast<char>(c);
+                }
+        }
+    }
+    return out + "\"";
+}
+
 ErrorCode write_all(const std::string& out_dir,
                     OutputKind kind,
                     const std::vector<DomainResult>& results,
-                    const std::string& gtf_or_index_path,
-                    const std::vector<std::string>& cli_args,
+                    const RunInfo& info,
                     bool also_bed12) {
     if (!ensure_dir(out_dir)) {
         std::cerr << "Error: cannot create output directory: " << out_dir << std::endl;
@@ -567,7 +608,6 @@ ErrorCode write_all(const std::string& out_dir,
     const bool want_span    = (kind == OutputKind::SPAN    || kind == OutputKind::ALL);
     const bool want_isoform = (kind == OutputKind::ISOFORM || kind == OutputKind::ALL);
     const bool want_bed12   = (kind == OutputKind::ALL || also_bed12);
-    const bool want_meta    = (kind == OutputKind::ALL);
 
 #ifdef USE_OPENMP
     #pragma omp parallel sections
@@ -628,9 +668,8 @@ ErrorCode write_all(const std::string& out_dir,
 #ifdef USE_OPENMP
         #pragma omp section
 #endif
-        if (want_meta)
-            rc_metadata = write_metadata(join(out_dir, "run_metadata.json"), kind,
-                                         results, gtf_or_index_path, cli_args);
+        rc_metadata = write_metadata(join(out_dir, "run_metadata.json"), kind,
+                                     want_bed12, results, info);
     }
 
     for (ErrorCode rc : {rc_summary, rc_coding_tsv, rc_coding_bed,
@@ -736,8 +775,7 @@ void StreamingWriter::append(const std::vector<DomainResult>& chunk) {
     }
 }
 
-ErrorCode StreamingWriter::finalize(const std::string& gtf_or_index_path,
-                                    const std::vector<std::string>& cli_args) {
+ErrorCode StreamingWriter::finalize(const RunInfo& info) {
     ErrorCode rc = ErrorCode::SUCCESS;
     auto close_and_log = [&](std::ofstream& s, const char* name) {
         if (s.is_open()) {
@@ -763,15 +801,15 @@ ErrorCode StreamingWriter::finalize(const std::string& gtf_or_index_path,
         }
     }
 
-    if (kind_ == OutputKind::ALL) {
+    {
         std::string mpath = join(out_dir_, "run_metadata.json");
         std::ofstream m(mpath);
         if (!m.is_open()) {
             std::cerr << "Error: cannot open " << mpath << " for writing" << std::endl;
             return ErrorCode::FILE_NOT_FOUND;
         }
-        write_metadata_file(m, kind_, total_, mapped_, n_unmapped_, no_domain_,
-                            gtf_or_index_path, cli_args);
+        write_metadata_file(m, kind_, kind_ == OutputKind::ALL || also_bed12_,
+                            total_, mapped_, n_unmapped_, no_domain_, info);
         ErrorCode r = close_checked(m, mpath);
         if (r != ErrorCode::SUCCESS) rc = r;
     }

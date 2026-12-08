@@ -40,6 +40,37 @@ def test_output_files_exist(binary, with_tags_index, tmp_path):
     assert meta["query_counts"]["mapped"] == 1
 
 
+def test_run_metadata_every_output(binary, with_tags_index, synthetic_gtfs, tmp_path):
+    """run_metadata.json is written by every --output (and --batch-size): what
+    was loaded (absolute path, kind, size, the index's format; null for a GTF)
+    and whether domain_blocks.bed was written."""
+    import os
+    import shutil
+    import subprocess
+    bed = tmp_path / "q.bed"
+    bed.write_text("ENSP1\t1\t10\tM\n")
+    # a relative path with a quote and a backslash: escaped, made absolute
+    odd = tmp_path / 'we"ird\\x.idx'
+    shutil.copy(with_tags_index, odd)
+    cases = [("coding", [], "index"), ("introns", ["--batch-size", "1"], "index"),
+             ("span", ["--bed12"], "index"), ("isoform", [], "gtf"), ("all", [], "index")]
+    for kind, extra, src in cases:
+        out = tmp_path / f"o_{kind}"
+        ann = ["--index", odd.name] if src == "index" else ["--gtf", str(synthetic_gtfs["with_tags"])]
+        subprocess.run([str(binary), "map", *ann, "--bed", str(bed), "--out-dir", str(out),
+                        "--output", kind, *extra], cwd=tmp_path, check=True, capture_output=True)
+        meta = json.loads((out / "run_metadata.json").read_text())
+        assert (meta["command"], meta["output_kind"]) == ("map", kind)
+        assert meta["bed12"] == (kind == "all" or "--bed12" in extra)
+        assert meta["bed12"] == (out / "domain_blocks.bed").exists()
+        path = odd if src == "index" else synthetic_gtfs["with_tags"]
+        assert meta["annotation_source"] == os.path.abspath(path)
+        assert meta["annotation_kind"] == src
+        assert meta["annotation_size_bytes"] == os.path.getsize(path)
+        assert meta["index_format_version"] == (5 if src == "index" else None)
+        assert meta["query_counts"]["mapped"] == 1
+
+
 def test_coordinate_conventions(binary, with_tags_index, tmp_path):
     """BED is 0-based half-open; TSV is 1-based inclusive. For the same CDS slice
     both representations must agree: bed.start == tsv.start - 1, bed.end == tsv.end,

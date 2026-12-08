@@ -178,7 +178,7 @@ This is the table you feed to a renderer; see [[Plotting]] for turning it into a
 | `all` (default) | Everything above. | all 3 feature TSVs | the 3 BEDs above + `domain_blocks.bed` |
 | `--bed12` (flag, any mode) | One IGV-ready BED12 row per domain. | - | `domain_blocks.bed` |
 
-`all` additionally writes `run_metadata.json`. The `--bed12` flag adds `domain_blocks.bed` to any mode; `all` always writes it. With `all`, `domain_cds_segments.tsv` and `domain_introns.tsv` repeat the CDS and intron rows of `isoform_structure.tsv` (same rows, same order: about half of the output); this keeps each mode's files the same whatever the mode, and for large runs `--output isoform` (or `coding`) writes them once. Regardless of mode, `domain_mapping_summary.tsv` is always written and `unmapped_domains.tsv` is written on any failure.
+Every mode also writes `run_metadata.json`. The `--bed12` flag adds `domain_blocks.bed` to any mode; `all` always writes it. With `all`, `domain_cds_segments.tsv` and `domain_introns.tsv` repeat the CDS and intron rows of `isoform_structure.tsv` (same rows, same order: about half of the output); this keeps each mode's files the same whatever the mode, and for large runs `--output isoform` (or `coding`) writes them once. Regardless of mode, `domain_mapping_summary.tsv` is always written and `unmapped_domains.tsv` is written on any failure.
 
 `--verbose` prints the thread count (builds with OpenMP) and, at the end, the proteins in the index and the queries processed, mapped and unmapped to stderr; it does not change any output file.
 
@@ -295,7 +295,21 @@ When half or more of the query ids are not in the index, or they come from anoth
 
 ### `run_metadata.json`
 
-Written only with `--output all`. Records `tool` / `version` / `timestamp_utc`, `output_kind`, `annotation_source` (the GTF or index used), `index_format_version`, `coordinate_conventions`, `query_counts` (`{ total, mapped, unmapped, no_domain_mode }`), and `cli` (the full invocation).
+Written by every `--output`. Records:
+
+| Key | Value |
+|---|---|
+| `tool`, `version`, `command`, `timestamp_utc` | `fastCDS`, the version, `map`, the UTC time of the run |
+| `output_kind`, `bed12` | `--output`, and whether `domain_blocks.bed` was written (`--bed12`, or `all`) |
+| `annotation_source` | absolute path of the GTF or index loaded (symbolic links kept; the path as typed is in `cli`) |
+| `annotation_kind` | `index` or `gtf`: what was loaded (`index --gtf ... --bed` maps from the GTF it parsed) |
+| `annotation_size_bytes` | its size. It tells a moved or replaced file apart, but equal sizes do not prove two files are the same |
+| `index_format_version` | format of the index loaded (3, 4 or 5); `null` for a GTF |
+| `coordinate_conventions` | BED 0-based half-open; TSV and aa 1-based inclusive |
+| `query_counts` | `{ total, mapped, unmapped, no_domain_mode }` |
+| `cli` | the full invocation |
+
+`fastCDS validate` reads it to find the run's annotation (see [Checking a run against sequence](#checking-a-run-against-sequence-fastcds-validate)).
 
 ### MANE Select / Ensembl Canonical
 

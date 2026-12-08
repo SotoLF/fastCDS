@@ -41,6 +41,8 @@ What changes in fastCDS 2.5.0 for a pipeline written against fastCDS 2.4.0 (GitH
 
 **Output selection:** `--output bed12` is removed: `domain_blocks.bed` is the `--bed12` flag, which adds it to any `--output` (`--output span --bed12` writes the summary, the span BED and the BED12). `--output all` still writes it. `--output bed12` now exits `1` with that hint.
 
+**`run_metadata.json`** is written by every `--output` (2.4.0: `all` only) and records more of the run: `command` (`map`), `bed12`, `annotation_kind` (`index` / `gtf`), `annotation_size_bytes`, and `annotation_source` as an absolute path (2.4.0: the path as typed, unescaped, so a path with `"` or `\` gave invalid JSON). `index_format_version` is now the format of the index loaded (3, 4 or 5; `null` for a GTF); 2.4.0 wrote its own format whatever the index.
+
 **Exit status:** `map` and `index` now exit `1` when an output cannot be written whole (disk full, I/O error), naming the file; 2.4.0 exited `0` and printed `Wrote` for a truncated file.
 
 ## `validate`
