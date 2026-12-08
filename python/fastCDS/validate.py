@@ -51,7 +51,7 @@ patch shows that (n_copies_matching_* in validation_transcripts.tsv, each
 copy in validation_transcripts_copies.tsv). --no-copies skips this.
 
 The original run is never modified. Any `map` output works: if the run has no
-CDS table (--output introns / span / bed12), pass --index (or --gtf) and the
+CDS table (--output introns / span), pass --index (or --gtf) and the
 structure is regenerated for the mapped queries.
 
 Only the standard library is used, so this runs from the plain `bin/fastCDS`

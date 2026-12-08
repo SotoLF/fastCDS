@@ -80,3 +80,35 @@ def test_batch_size_equivalence(binary, with_tags_index, out_all, tmp_path):
 
     assert (canonical(out_all / "run_metadata.json")
             == canonical(out_batched / "run_metadata.json"))
+
+
+def test_output_bed12_is_refused_with_a_hint(binary, with_tags_index, tmp_path):
+    """`--output bed12` was removed in 2.5.0: the BED12 is the --bed12 flag."""
+    bed = tmp_path / "queries.bed"
+    bed.write_text(BED1)
+    proc = subprocess.run(
+        [str(binary), "map", "--index", str(with_tags_index), "--bed", str(bed),
+         "--out-dir", str(tmp_path / "o"), "--output", "bed12"],
+        capture_output=True, text=True)
+    assert proc.returncode == 1
+    assert "--bed12" in proc.stderr
+    assert not (tmp_path / "o").exists()
+
+
+def test_bed12_flag_with_every_output(binary, with_tags_index, out_all, tmp_path):
+    """--bed12 adds domain_blocks.bed to every --output, identical to the one
+    --output all writes (which writes it with or without the flag)."""
+    bed = tmp_path / "queries.bed"
+    bed.write_text(BED1)
+    ref = (out_all / "domain_blocks.bed").read_bytes()
+    for kind in ("coding", "introns", "span", "isoform", "all"):
+        for flag in ([], ["--bed12"]):
+            out = tmp_path / f"{kind}{len(flag)}"
+            subprocess.run(
+                [str(binary), "map", "--index", str(with_tags_index), "--bed", str(bed),
+                 "--out-dir", str(out), "--output", kind, *flag],
+                check=True, capture_output=True, text=True)
+            blocks = out / "domain_blocks.bed"
+            assert blocks.exists() == (kind == "all" or bool(flag)), (kind, flag)
+            if blocks.exists():
+                assert blocks.read_bytes() == ref

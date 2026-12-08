@@ -186,7 +186,7 @@ def test_protein_missing(binary, tmp_path):
                 adj[q]["corrected_vs_protein"]) == ("no_coordinates", "no_reference", "NA")
 
 
-@pytest.mark.parametrize("output", ["coding", "introns", "span", "isoform", "bed12", "all"])
+@pytest.mark.parametrize("output", ["coding", "introns", "span", "isoform", "span --bed12", "all"])
 def test_any_output_and_refused_only_transcript(binary, tmp_path, output):
     """Every --output of map; with no accepted query of the transcript the
     structure is mapped from the index (validate_work/recover_structure)."""
@@ -204,7 +204,7 @@ def test_any_output_and_refused_only_transcript(binary, tmp_path, output):
             for r in read_tsv(o / "validation_summary.tsv")] == [("TAIL", "NA", "NA")]
 
 
-@pytest.mark.parametrize("output", ["coding", "introns", "span", "isoform", "bed12", "all"])
+@pytest.mark.parametrize("output", ["coding", "introns", "span", "isoform", "span --bed12", "all"])
 def test_any_output_with_accepted_queries(binary, tmp_path, output):
     c = longer_protein(binary, tmp_path, output=output)
     adj, _, o = validate(c, tmp_path, "--index", c["idx"])
@@ -316,7 +316,7 @@ def test_refused_only_transcript_with_copies(binary, tmp_path):
 # Protein rows of transcripts (and copies) with recovered queries only
 # --------------------------------------------------------------------------- #
 
-@pytest.mark.parametrize("output", ["coding", "isoform", "bed12", "all"])
+@pytest.mark.parametrize("output", ["coding", "isoform", "span --bed12", "all"])
 def test_refused_only_transcript_has_its_protein_row(binary, tmp_path, output):
     c = longer_protein(binary, tmp_path, queries="ENSPT\t15\t18\tTAIL\n", output=output)
     _, _, o = validate(c, tmp_path, "--index", c["idx"])

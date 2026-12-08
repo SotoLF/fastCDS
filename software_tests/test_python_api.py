@@ -51,6 +51,16 @@ def test_mapper_map_single(binary, with_tags_index, tmp_path):
     assert len(result.bed12) == 1
 
 
+def test_bed12_flag(binary, with_tags_index):
+    """bed12=True adds domain_blocks.bed to a narrower output; output="bed12"
+    (removed in 2.5.0) is refused before the binary runs."""
+    mapper = fastCDS.Mapper(index=str(with_tags_index), binary=str(binary))
+    assert mapper.map("ENSP1", 1, 10, "B", output="coding").bed12.empty
+    assert len(mapper.map("ENSP1", 1, 10, "B", output="coding", bed12=True).bed12) == 1
+    with pytest.raises(ValueError, match="bed12=True"):
+        mapper.map("ENSP1", 1, 10, "B", output="bed12")
+
+
 def test_mapper_map_batch_and_slice(binary, with_tags_index, tmp_path):
     """`Mapper.map_batch(...)` does a single binary invocation for many queries
     and supports per-query slicing via by_input_id."""

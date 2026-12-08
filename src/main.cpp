@@ -25,7 +25,7 @@ struct Config {
     OutputKind output_kind = OutputKind::ALL;
     bool build_index = false;
     bool use_index = false;
-    bool also_bed12 = false;  // map mode: emit domain_blocks.bed alongside --output
+    bool also_bed12 = false;  // map mode: --bed12, domain_blocks.bed with any --output
     bool verbose = false;
     int threads = 1;
     // 0 = process all queries at once (current default; lowest overhead,
@@ -76,10 +76,10 @@ void print_usage(const char* program_name) {
 << "                     Use --gtf or --index, not both.\n"
 << "\n"
 << "  Output selection:\n"
-<< "    --output KIND    One of {coding, introns, span, isoform, bed12, all}.\n"
+<< "    --output KIND    One of {coding, introns, span, isoform, all}.\n"
 << "                     Default: all. See OUTPUT MODES below.\n"
-<< "    --bed12          Also write domain_blocks.bed alongside the chosen\n"
-<< "                     --output (no-op when --output is bed12 or all).\n"
+<< "    --bed12          Also write domain_blocks.bed (one BED12 row per domain)\n"
+<< "                     with any --output; --output all always writes it.\n"
 << "\n"
 << "  Other:\n"
 << "    --threads NUM    Process queries in parallel via OpenMP. Default: 1.\n"
@@ -127,7 +127,7 @@ void print_usage(const char* program_name) {
 << "    Plot-ready. CDS rows that the domain partially covers are split, sharing\n"
 << "    the same feature_id with different feature_part.\n"
 << "\n"
-<< "  --output bed12\n"
+<< "  --bed12 (a flag, combined with any --output)\n"
 << "    One BED12 row per domain, ready to drop into IGV / UCSC.\n"
 << "    Files written:\n"
 << "      domain_blocks.bed   chromStart..chromEnd is the genomic envelope\n"
@@ -137,7 +137,8 @@ void print_usage(const char* program_name) {
 << "                            feature is drawn thick. itemRgb defaults to red.\n"
 << "\n"
 << "  --output all\n"
-<< "    Writes coding + introns + span + isoform + bed12 + run_metadata.json.\n"
+<< "    Writes coding + introns + span + isoform + domain_blocks.bed\n"
+<< "    + run_metadata.json.\n"
 << "    domain_cds_segments.tsv and domain_introns.tsv then repeat the CDS and\n"
 << "    intron rows of isoform_structure.tsv (same rows, same order); for large\n"
 << "    runs, --output isoform (or coding) writes them once.\n"
@@ -457,7 +458,6 @@ bool parse_output_kind(const std::string& s, OutputKind& out) {
     if (s == "introns") { out = OutputKind::INTRONS; return true; }
     if (s == "span")    { out = OutputKind::SPAN;    return true; }
     if (s == "isoform") { out = OutputKind::ISOFORM; return true; }
-    if (s == "bed12")   { out = OutputKind::BED12;   return true; }
     if (s == "all")     { out = OutputKind::ALL;     return true; }
     return false;
 }
@@ -487,9 +487,14 @@ int parse_arguments(int argc, char* argv[], Config& config) {
             case 'b': config.bed_file = optarg; break;
             case 'O': config.out_dir = optarg; break;
             case 'o': {
+                if (std::string(optarg) == "bed12") {
+                    std::cerr << "Error: --output bed12 was removed in 2.5.0; use --bed12 "
+                                 "with any --output (e.g. --output span --bed12)\n";
+                    return 1;
+                }
                 if (!parse_output_kind(optarg, config.output_kind)) {
                     std::cerr << "Error: --output must be one of "
-                                 "{coding,introns,span,isoform,bed12,all}\n";
+                                 "{coding,introns,span,isoform,all}\n";
                     return 1;
                 }
                 break;

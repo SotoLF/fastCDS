@@ -99,7 +99,6 @@ std::string output_kind_to_string(OutputKind k) {
         case OutputKind::INTRONS: return "introns";
         case OutputKind::SPAN:    return "span";
         case OutputKind::ISOFORM: return "isoform";
-        case OutputKind::BED12:   return "bed12";
         case OutputKind::ALL:     return "all";
     }
     return "unknown";
@@ -567,7 +566,7 @@ ErrorCode write_all(const std::string& out_dir,
     const bool want_introns = (kind == OutputKind::INTRONS || kind == OutputKind::ALL);
     const bool want_span    = (kind == OutputKind::SPAN    || kind == OutputKind::ALL);
     const bool want_isoform = (kind == OutputKind::ISOFORM || kind == OutputKind::ALL);
-    const bool want_bed12   = (kind == OutputKind::BED12   || kind == OutputKind::ALL || also_bed12);
+    const bool want_bed12   = (kind == OutputKind::ALL || also_bed12);
     const bool want_meta    = (kind == OutputKind::ALL);
 
 #ifdef USE_OPENMP
@@ -688,7 +687,7 @@ ErrorCode StreamingWriter::open() {
         if (!open_with_header(isoform_tsv_, "isoform_structure.tsv", kFeatureTsvHeader))
             return ErrorCode::FILE_NOT_FOUND;
     }
-    if (kind_ == OutputKind::BED12 || kind_ == OutputKind::ALL || also_bed12_) {
+    if (kind_ == OutputKind::ALL || also_bed12_) {
         if (!open_with_header(bed12_, "domain_blocks.bed", nullptr))
             return ErrorCode::FILE_NOT_FOUND;
     }
@@ -727,7 +726,7 @@ void StreamingWriter::append(const std::vector<DomainResult>& chunk) {
         if (kind_ == OutputKind::ISOFORM || kind_ == OutputKind::ALL) {
             append_isoform_rows(isoform_tsv_, r);
         }
-        if (kind_ == OutputKind::BED12 || kind_ == OutputKind::ALL || also_bed12_) {
+        if (kind_ == OutputKind::ALL || also_bed12_) {
             append_bed12_row(bed12_, r);
         }
         if (!r.mapped) {

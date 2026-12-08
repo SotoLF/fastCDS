@@ -39,6 +39,8 @@ What changes in fastCDS 2.5.0 for a pipeline written against fastCDS 2.4.0 (GitH
 - A row with a tab is split on tabs, so a `domain_id` may contain spaces; rows without tabs are split on whitespace as before.
 - `input_id` is a label and need not be unique; a query is identified by `input_id` + `protein_id` + `aa_start` / `aa_end` (see the wiki, *Mapping*).
 
+**Output selection:** `--output bed12` is removed: `domain_blocks.bed` is the `--bed12` flag, which adds it to any `--output` (`--output span --bed12` writes the summary, the span BED and the BED12). `--output all` still writes it. `--output bed12` now exits `1` with that hint.
+
 **Exit status:** `map` and `index` now exit `1` when an output cannot be written whole (disk full, I/O error), naming the file; 2.4.0 exited `0` and printed `Wrote` for a truncated file.
 
 ## `validate`
@@ -65,5 +67,6 @@ New option: `--recover-beyond-length` (with `--alignments` and `--proteins`) pla
 - `MappingResult.by_input_id` returns exactly the BED rows of that label's queries (2.4.0 matched names as a regular expression / substring).
 - `MappingResult.write` writes booleans as `true` / `false`, so a written result reads back with the same types.
 - `read_results_dir` types `fraction_domain_in_largest_cds_segment` (float) and `is_single_cds_segment` (boolean), and their 2.4.0 names.
+- `output="bed12"` is refused (`ValueError`); pass `bed12=True` with any `output` (`Mapper.map`, `map_batch`, `map_query`).
 - `Mapper.map` / `map_batch` raise `ValueError` for an invalid range, an id with whitespace, or a `domain_id` with a tab or line break; the temporary output directory is always removed.
 - Plots (`plot`, `plot_all`, the HTML viewers and the CLI) draw one query at a time: a label shared by several queries gets one key per query (`<input_id>__<protein>_<start>-<end>`).

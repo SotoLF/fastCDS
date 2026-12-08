@@ -42,13 +42,13 @@ enum class FeaturePriority {
 };
 
 // What the user wants the package to produce.
-// Selected via --output {coding,introns,span,isoform,bed12,all}.
+// Selected via --output {coding,introns,span,isoform,all}; the BED12
+// (domain_blocks.bed) is the separate --bed12 flag, implied by ALL.
 enum class OutputKind {
     CODING,    // domain_cds_segments.{bed,tsv} — ALL CDS rows + overlap column
     INTRONS,   // domain_introns.{bed,tsv}     — ALL intron rows + overlap column
     SPAN,      // domain_span_with_introns.bed — single envelope row per domain
     ISOFORM,   // isoform_structure.tsv         — UTR/CDS/intron, plot-ready
-    BED12,     // domain_blocks.bed          — one BED12 per domain, IGV-ready
     ALL        // everything plus summary + unmapped + run_metadata
 };
 

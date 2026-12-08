@@ -122,7 +122,7 @@ See [Output description](#output-description) for the BED column meanings.
 
 ### Also emitting BED12 (`--bed12`)
 
-`--bed12` is an add-on flag, not an output mode: it writes one extra file, `domain_blocks.bed`, *in addition to* whatever `--output` you chose. Use it to get an IGV-ready BED12 alongside a narrower view such as `coding`. It is a no-op under `--output all` or `--output bed12`, which already write the file.
+`--bed12` is a flag, not an output mode: it writes one extra file, `domain_blocks.bed`, *in addition to* whatever `--output` you chose. Use it to get an IGV-ready BED12 alongside a narrower view such as `coding`. `--output all` always writes the file, with or without the flag. (`--output bed12` was removed in 2.5.0: use `--output span --bed12`, or any other mode, instead.)
 
 | Output File | Contents |
 |---|---|
@@ -135,8 +135,8 @@ fastCDS map --index human.idx --bed q.bed --out-dir results --output coding --be
 The same in Python:
 
 ```python
-# The Python results carry the bed12 rows whenever they're produced:
-result = mapper.map_batch(queries, output="all")
+# bed12=True is --bed12; output="all" always includes it
+result = mapper.map_batch(queries, output="coding", bed12=True)
 result.bed12          # DataFrame, one row per domain
 ```
 
@@ -175,10 +175,10 @@ This is the table you feed to a renderer; see [[Plotting]] for turning it into a
 | `introns` | Where are the introns, and which lie in the domain span? | `domain_introns.tsv` | `domain_introns.bed` |
 | `span`    | What is the domain's genomic envelope (introns included)? | - | `domain_span_with_introns.bed` |
 | `isoform` | How is the whole transcript organised? | `isoform_structure.tsv` | - |
-| `bed12`   | One IGV-ready BED12 row per domain. | - | `domain_blocks.bed` |
-| `all` (default) | Everything above. | all 3 feature TSVs | all 4 BEDs |
+| `all` (default) | Everything above. | all 3 feature TSVs | the 3 BEDs above + `domain_blocks.bed` |
+| `--bed12` (flag, any mode) | One IGV-ready BED12 row per domain. | - | `domain_blocks.bed` |
 
-`all` additionally writes `run_metadata.json`. The `--bed12` flag adds `domain_blocks.bed` to any of the first four modes. With `all`, `domain_cds_segments.tsv` and `domain_introns.tsv` repeat the CDS and intron rows of `isoform_structure.tsv` (same rows, same order: about half of the output); this keeps each mode's files the same whatever the mode, and for large runs `--output isoform` (or `coding`) writes them once. Regardless of mode, `domain_mapping_summary.tsv` is always written and `unmapped_domains.tsv` is written on any failure.
+`all` additionally writes `run_metadata.json`. The `--bed12` flag adds `domain_blocks.bed` to any mode; `all` always writes it. With `all`, `domain_cds_segments.tsv` and `domain_introns.tsv` repeat the CDS and intron rows of `isoform_structure.tsv` (same rows, same order: about half of the output); this keeps each mode's files the same whatever the mode, and for large runs `--output isoform` (or `coding`) writes them once. Regardless of mode, `domain_mapping_summary.tsv` is always written and `unmapped_domains.tsv` is written on any failure.
 
 `--verbose` prints the thread count (builds with OpenMP) and, at the end, the proteins in the index and the queries processed, mapped and unmapped to stderr; it does not change any output file.
 

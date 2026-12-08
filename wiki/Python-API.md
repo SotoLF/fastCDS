@@ -67,6 +67,8 @@ result = mapper.map_batch(million_queries)
 
 See [[Performance and Benchmarking]] for the 1 M-query benchmark.
 
+`output=` is `--output` (`"coding"`, `"introns"`, `"span"`, `"isoform"` or `"all"`, the default) and `bed12=True` is `--bed12`, which adds `domain_blocks.bed` (`result.bed12`) to any output; `"all"` always includes it.
+
 ## `map_query(...)` - one-off (creates a `Mapper` internally)
 
 ```python
