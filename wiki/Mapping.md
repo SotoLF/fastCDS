@@ -42,7 +42,7 @@ Every `--output` mode describes the *same* mapping; they are complementary views
        src="images/output_map.png" width="620">
 </p>
 
-A protein domain (top) maps down onto the transcript's exon / intron / UTR structure: the domain-coding bases fall in the red CDS blocks, and the boxed region marks its genomic span. `--output all` then reports that one mapping four complementary ways - **coding**, **introns**, **span**, and **isoform** - shown per section below. The first three become BED tracks for a genome browser; `isoform_structure.tsv` is what `fastCDS plot` draws (see [[Plotting]]).
+A protein domain (top) maps down onto the transcript's exon / intron / UTR structure: the domain-coding bases fall in the red CDS blocks, and the boxed region marks its genomic span. `--output all` then reports that one mapping four complementary ways - **coding**, **introns**, **span**, and **isoform** - shown per section below. Each writes a table and a BED track for a genome browser; `isoform_structure.tsv` is what `fastCDS plot` draws (see [[Plotting]]).
 
 ### Coding exons (`--output coding`)
 
@@ -106,6 +106,7 @@ Answers *what is the single genomic envelope of the domain, introns included?* -
 | Output File | Contents |
 |---|---|
 | `domain_span_with_introns.bed` | one row per domain: first -> last coding base, spanning any introns in between |
+| `domain_span_with_introns.tsv` | the same rows, 1-based, with the query's ids and requested aa range |
 
 ```bash
 fastCDS map --index human.idx --bed q.bed --out-dir results --output span
@@ -116,6 +117,7 @@ The same in Python:
 ```python
 result = mapper.map_batch(queries, output="span")
 result.span_bed       # DataFrame, one row per domain
+result.span           # the TSV
 ```
 
 See [Output description](#output-description) for the BED column meanings.
@@ -144,7 +146,7 @@ Field-by-field meaning in [Output description](#output-description).
 
 ## Get the transcript structure (`--output isoform`)
 
-`--output isoform` writes the plot-ready `isoform_structure.tsv`: one row per structural feature of the transcript - `five_prime_UTR`, `CDS`, `three_prime_UTR`, and inferred `intron` rows, one for every space between two exon lines of the GTF, whatever its length (see [Short introns, split exons and programmed frameshifts](#short-introns-split-exons-and-programmed-frameshifts)). CDS exons that the domain only partially covers are *split* into separate rows (the overlapping and non-overlapping portions), and every row carries a `plot_group` string for direct colour mapping.
+`--output isoform` writes the plot-ready `isoform_structure.tsv` (and `isoform_structure.bed`, the transcript of each query as a BED12 track; see [Companion BEDs](#companion-beds)): one row per structural feature of the transcript - `five_prime_UTR`, `CDS`, `three_prime_UTR`, and inferred `intron` rows, one for every space between two exon lines of the GTF, whatever its length (see [Short introns, split exons and programmed frameshifts](#short-introns-split-exons-and-programmed-frameshifts)). CDS exons that the domain only partially covers are *split* into separate rows (the overlapping and non-overlapping portions), and every row carries a `plot_group` string for direct colour mapping.
 
 <p align="center"><img alt="isoform output: the whole transcript structure with the domain marked" src="images/output_isoform.png" width="560"></p>
 
@@ -157,6 +159,7 @@ The same in Python:
 ```python
 result = mapper.map_batch(queries, output="isoform")
 result.isoform        # DataFrame, one row per structural feature
+result.isoform_bed    # isoform_structure.bed
 ```
 
 This is the table you feed to a renderer; see [[Plotting]] for turning it into a transcript diagram. The column layout (including `feature_id` / `feature_part` and the `plot_group` values) is in [Output description](#output-description).
@@ -173,9 +176,9 @@ This is the table you feed to a renderer; see [[Plotting]] for turning it into a
 |---|---|---|---|
 | `coding`  | Where are the CDS exons, and which code the domain? | `domain_cds_segments.tsv` | `domain_cds_segments.bed` |
 | `introns` | Where are the introns, and which lie in the domain span? | `domain_introns.tsv` | `domain_introns.bed` |
-| `span`    | What is the domain's genomic envelope (introns included)? | - | `domain_span_with_introns.bed` |
-| `isoform` | How is the whole transcript organised? | `isoform_structure.tsv` | - |
-| `all` (default) | Everything above. | all 3 feature TSVs | the 3 BEDs above + `domain_blocks.bed` |
+| `span`    | What is the domain's genomic envelope (introns included)? | `domain_span_with_introns.tsv` | `domain_span_with_introns.bed` |
+| `isoform` | How is the whole transcript organised? | `isoform_structure.tsv` | `isoform_structure.bed` |
+| `all` (default) | Everything above. | the 4 TSVs above | the 4 BEDs above + `domain_blocks.bed` |
 | `--bed12` (flag, any mode) | One IGV-ready BED12 row per domain. | - | `domain_blocks.bed` |
 
 Every mode also writes `run_metadata.json`. The `--bed12` flag adds `domain_blocks.bed` to any mode; `all` always writes it. With `all`, `domain_cds_segments.tsv` and `domain_introns.tsv` repeat the CDS and intron rows of `isoform_structure.tsv` (same rows, same order: about half of the output); this keeps each mode's files the same whatever the mode, and for large runs `--output isoform` (or `coding`) writes them once. Regardless of mode, `domain_mapping_summary.tsv` is always written and `unmapped_domains.tsv` is written on any failure.
@@ -248,17 +251,22 @@ A CDS segment that a domain only partially covers is split into rows that share 
 
 Runs written before this layout have 35 columns: they also carry `domain_id`, `cds_length_mismatch`, `cds_nt_remainder`, `domain_overlap_genomic/cds_nt/aa_start/_end` (equal to the row's own coordinates on `coding_overlap` rows) and `domain_overlap_fraction_of_feature` (always 1 there: it divided by the part, not by the segment), lack `fraction_of_cds_segment_in_domain`, and name the last two columns `exon_number` and `domain_overlap_fraction_of_domain`. `plot`, the interactive HTML, `validate` and the Python API read both layouts.
 
+### `domain_span_with_introns.tsv`
+
+The rows of `domain_span_with_introns.bed`, in the same order, 1-based inclusive: `input_id`, `protein_id`, `transcript_id`, `gene_id`, `gene_name`, `chrom`, `strand`, `aa_start`, `aa_end` (the requested range), `span_genomic_start`, `span_genomic_end` (= `mapped_genomic_start` / `_end` of the summary). The span's metrics (`mapped_length_nt`, `n_coding_segments`, `n_introns_spanned`, `spanned_intron_nt`) are in the summary and not repeated.
+
 ### Companion BEDs
 
-All three are 6-column standard BED (`chrom`, `start_0based`, `end`, `name`, `score=0`, `strand`).
+The first three are 6-column standard BED (`chrom`, `start_0based`, `end`, `name`, `score=0`, `strand`); `isoform_structure.bed` is BED12.
 
 | File | Rows |
 |---|---|
 | `domain_cds_segments.bed` | CDS rows with `overlaps_domain == coding_overlap` |
 | `domain_introns.bed` | intron rows with `overlaps_domain == inside_domain_genomic_span` |
 | `domain_span_with_introns.bed` | one row per domain (genomic envelope, introns included) |
+| `isoform_structure.bed` | one BED12 row per mapped query, structure-only ones included: the transcript, with the exons as blocks (the `five_prime_UTR` / `CDS` / `three_prime_UTR` rows of `isoform_structure.tsv`, adjacent or overlapping pieces joined), the introns as gaps, `thickStart` / `thickEnd` = first / last CDS base, `itemRgb` `0,0,255`. Two queries on the same transcript give two identical rows apart from `name` |
 
-`name` is `protein_id[_domain_id]_<aa_start>-<aa_end>`. No-domain queries contribute zero rows to any companion BED.
+`name` is `protein_id[_domain_id]_<aa_start>-<aa_end>` (`protein_id[_domain_id]_no_domain` for a structure-only query in `isoform_structure.bed`). No-domain queries contribute zero rows to the other companion BEDs.
 
 ### `domain_blocks.bed`
 

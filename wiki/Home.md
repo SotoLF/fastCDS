@@ -20,7 +20,7 @@ flowchart LR
     IDX --> MAP([fastCDS map])
     BED[query BED<br/>protein + aa range] --> MAP
     MAP --> TSV[isoform_structure.tsv]
-    MAP --> BEDS[BED tracks<br/>bed12 + coding / introns / span]
+    MAP --> BEDS[BED tracks<br/>coding / introns / span / isoform<br/>+ bed12]
     MAP --> TAB[feature + summary TSVs<br/>coding / introns / mapping_summary]
     TSV --> PLOT([fastCDS plot])
     PLOT --> STATIC[static figure<br/>.pdf / .png / .svg]

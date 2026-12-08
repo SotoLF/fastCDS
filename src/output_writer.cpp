@@ -1,6 +1,7 @@
 #include "version.hpp"
 #include "output_writer.hpp"
 #include "utils.hpp"
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -143,6 +144,13 @@ const char* kFeatureTsvHeader =
 "cds_nt_start\tcds_nt_end\taa_start_encoded\taa_end_encoded\t"
 "overlaps_domain\tfraction_of_domain_in_cds_segment\tfraction_of_cds_segment_in_domain\t"
 "plot_group\n";
+
+// domain_span_with_introns.tsv: the rows of domain_span_with_introns.bed with
+// the query's identity and requested range, 1-based inclusive. The span's
+// metrics (lengths, segments, introns) are in the summary.
+const char* kSpanTsvHeader =
+"input_id\tprotein_id\ttranscript_id\tgene_id\tgene_name\tchrom\tstrand\t"
+"aa_start\taa_end\tspan_genomic_start\tspan_genomic_end\n";
 
 const char* kUnmappedHeader =
 "input_id\tprotein_id\taa_start\taa_end\tdomain_id\treason\n";
@@ -316,6 +324,68 @@ void append_span_bed_row(std::ostream& f, const DomainResult& r) {
     const auto& s = r.span;
     f << s.chrom << "\t" << (s.genomic_start - 1) << "\t" << s.genomic_end
       << "\t" << name << "\t0\t" << s.strand << "\n";
+}
+
+void append_span_tsv_row(std::ostream& f, const DomainResult& r) {
+    if (!r.mapped || !r.has_span) return;
+    const auto& s = r.summary;
+    f << s.input_id << "\t";
+    w_str_or_na(f, s.protein_id);
+    f << "\t" << s.transcript_id << "\t";
+    w_str_or_na(f, s.gene_id);
+    f << "\t"; w_str_or_na(f, s.gene_name);
+    f << "\t" << r.span.chrom << "\t" << r.span.strand << "\t";
+    if (s.no_domain_mode) f << "NA\tNA";
+    else f << s.aa_start << "\t" << s.aa_end;
+    f << "\t" << r.span.genomic_start << "\t" << r.span.genomic_end << "\n";
+}
+
+// isoform_structure.bed: the transcript of every mapped query (structure-only
+// ones included) as one BED12 row: blocks are the exons (the 5'UTR / CDS /
+// 3'UTR rows of isoform_structure.tsv, adjacent and overlapping pieces
+// joined), introns the gaps between them, thickStart..thickEnd the CDS.
+void append_isoform_bed_row(std::ostream& f, const DomainResult& r) {
+    if (!r.mapped) return;
+    std::vector<std::pair<uint32_t, uint32_t>> blocks;
+    uint32_t cds_lo = 0, cds_hi = 0;
+    std::string chrom;
+    char strand = '.';
+    for (const auto& s : r.isoform_segments) {
+        if (s.feature_type == PlotFeatureType::INTRON) continue;
+        blocks.emplace_back(s.feature_genomic_start, s.feature_genomic_end);
+        chrom = s.chrom;
+        strand = s.strand;
+        if (s.feature_type == PlotFeatureType::CDS) {
+            if (cds_lo == 0 || s.feature_genomic_start < cds_lo) cds_lo = s.feature_genomic_start;
+            if (s.feature_genomic_end > cds_hi) cds_hi = s.feature_genomic_end;
+        }
+    }
+    if (blocks.empty()) return;
+    std::sort(blocks.begin(), blocks.end());
+    std::vector<std::pair<uint32_t, uint32_t>> merged;
+    for (const auto& b : blocks) {
+        if (!merged.empty() && b.first <= merged.back().second + 1)
+            merged.back().second = std::max(merged.back().second, b.second);
+        else
+            merged.push_back(b);
+    }
+    const uint32_t start = merged.front().first - 1;   // 0-based
+    const uint32_t end = merged.back().second;          // half-open
+    const uint32_t thick_start = cds_lo ? cds_lo - 1 : start;
+    const uint32_t thick_end = cds_lo ? cds_hi : start;
+    f << chrom << "\t" << start << "\t" << end << "\t" << bed_name(r) << "\t0\t"
+      << strand << "\t" << thick_start << "\t" << thick_end << "\t0,0,255\t"
+      << merged.size() << "\t";
+    for (size_t i = 0; i < merged.size(); ++i) {
+        if (i) f << ",";
+        f << (merged[i].second - merged[i].first + 1);
+    }
+    f << ",\t";
+    for (size_t i = 0; i < merged.size(); ++i) {
+        if (i) f << ",";
+        f << (merged[i].first - 1 - start);
+    }
+    f << ",\n";
 }
 
 void append_bed12_row(std::ostream& f, const DomainResult& r) {
@@ -498,6 +568,27 @@ ErrorCode write_bed12(const std::string& path, const std::vector<DomainResult>& 
     return close_checked(f, path);
 }
 
+ErrorCode write_span_tsv(const std::string& path, const std::vector<DomainResult>& results) {
+    BufferedOfstream f(path);
+    if (!f.is_open()) {
+        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
+        return ErrorCode::FILE_NOT_FOUND;
+    }
+    f << kSpanTsvHeader;
+    for (const auto& r : results) append_span_tsv_row(f, r);
+    return close_checked(f, path);
+}
+
+ErrorCode write_isoform_bed(const std::string& path, const std::vector<DomainResult>& results) {
+    BufferedOfstream f(path);
+    if (!f.is_open()) {
+        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
+        return ErrorCode::FILE_NOT_FOUND;
+    }
+    for (const auto& r : results) append_isoform_bed_row(f, r);
+    return close_checked(f, path);
+}
+
 ErrorCode write_span_bed(const std::string& path, const std::vector<DomainResult>& results) {
     BufferedOfstream f(path);
     if (!f.is_open()) {
@@ -598,6 +689,8 @@ ErrorCode write_all(const std::string& out_dir,
     ErrorCode rc_introns_tsv = ErrorCode::SUCCESS;
     ErrorCode rc_introns_bed = ErrorCode::SUCCESS;
     ErrorCode rc_span_bed   = ErrorCode::SUCCESS;
+    ErrorCode rc_span_tsv   = ErrorCode::SUCCESS;
+    ErrorCode rc_isoform_bed = ErrorCode::SUCCESS;
     ErrorCode rc_isoform    = ErrorCode::SUCCESS;
     ErrorCode rc_bed12      = ErrorCode::SUCCESS;
     ErrorCode rc_unmapped   = ErrorCode::SUCCESS;
@@ -651,8 +744,20 @@ ErrorCode write_all(const std::string& out_dir,
 #ifdef USE_OPENMP
         #pragma omp section
 #endif
+        if (want_span)
+            rc_span_tsv = write_span_tsv(join(out_dir, "domain_span_with_introns.tsv"), results);
+
+#ifdef USE_OPENMP
+        #pragma omp section
+#endif
         if (want_isoform)
             rc_isoform = write_isoform_tsv(join(out_dir, "isoform_structure.tsv"), results);
+
+#ifdef USE_OPENMP
+        #pragma omp section
+#endif
+        if (want_isoform)
+            rc_isoform_bed = write_isoform_bed(join(out_dir, "isoform_structure.bed"), results);
 
 #ifdef USE_OPENMP
         #pragma omp section
@@ -673,8 +778,8 @@ ErrorCode write_all(const std::string& out_dir,
     }
 
     for (ErrorCode rc : {rc_summary, rc_coding_tsv, rc_coding_bed,
-                         rc_introns_tsv, rc_introns_bed, rc_span_bed,
-                         rc_isoform, rc_bed12, rc_unmapped, rc_metadata}) {
+                         rc_introns_tsv, rc_introns_bed, rc_span_bed, rc_span_tsv,
+                         rc_isoform, rc_isoform_bed, rc_bed12, rc_unmapped, rc_metadata}) {
         if (rc != ErrorCode::SUCCESS) return rc;
     }
     return ErrorCode::SUCCESS;
@@ -721,9 +826,13 @@ ErrorCode StreamingWriter::open() {
     if (kind_ == OutputKind::SPAN || kind_ == OutputKind::ALL) {
         if (!open_with_header(span_bed_, "domain_span_with_introns.bed", nullptr))
             return ErrorCode::FILE_NOT_FOUND;
+        if (!open_with_header(span_tsv_, "domain_span_with_introns.tsv", kSpanTsvHeader))
+            return ErrorCode::FILE_NOT_FOUND;
     }
     if (kind_ == OutputKind::ISOFORM || kind_ == OutputKind::ALL) {
         if (!open_with_header(isoform_tsv_, "isoform_structure.tsv", kFeatureTsvHeader))
+            return ErrorCode::FILE_NOT_FOUND;
+        if (!open_with_header(isoform_bed_, "isoform_structure.bed", nullptr))
             return ErrorCode::FILE_NOT_FOUND;
     }
     if (kind_ == OutputKind::ALL || also_bed12_) {
@@ -761,9 +870,11 @@ void StreamingWriter::append(const std::vector<DomainResult>& chunk) {
         }
         if (kind_ == OutputKind::SPAN || kind_ == OutputKind::ALL) {
             append_span_bed_row(span_bed_, r);
+            append_span_tsv_row(span_tsv_, r);
         }
         if (kind_ == OutputKind::ISOFORM || kind_ == OutputKind::ALL) {
             append_isoform_rows(isoform_tsv_, r);
+            append_isoform_bed_row(isoform_bed_, r);
         }
         if (kind_ == OutputKind::ALL || also_bed12_) {
             append_bed12_row(bed12_, r);
@@ -789,7 +900,9 @@ ErrorCode StreamingWriter::finalize(const RunInfo& info) {
     close_and_log(introns_tsv_, "domain_introns.tsv");
     close_and_log(introns_bed_, "domain_introns.bed");
     close_and_log(span_bed_,    "domain_span_with_introns.bed");
+    close_and_log(span_tsv_,    "domain_span_with_introns.tsv");
     close_and_log(isoform_tsv_, "isoform_structure.tsv");
+    close_and_log(isoform_bed_, "isoform_structure.bed");
     close_and_log(bed12_,       "domain_blocks.bed");
     if (unmapped_) {
         if (!unmapped_->is_open()) {

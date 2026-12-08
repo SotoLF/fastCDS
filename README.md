@@ -34,7 +34,7 @@ For each query, you can provide a `protein_id` or `transcript_id`, with an optio
 1. **Mapping** - *which exact genomic bases code this domain?*
 2. **Structure** - *how is the whole transcript organised in 5'UTR / CDS / 3'UTR / intron, and where does the domain fall on it?*
 
-The core mapper is written in C++17. Once the index is loaded, mapping takes about 1 µs per query. In practice, end-to-end performance is therefore dominated by output generation: ~5,800 queries/s for a single-isoform TSV and ~2,800 queries/s for `--output all`. 
+The core mapper is written in C++17. Once the index is loaded, mapping takes about 1 µs per query. In practice, end-to-end performance is therefore dominated by output generation: ~5,800 queries/s for `--output isoform` and ~2,800 queries/s for `--output all` (measured before 2.5.0, whose new files cost about 3–5%). 
 
 Output includes:
 
@@ -74,7 +74,7 @@ flowchart TB
     BED[query BED<br/>protein + aa range] --> MAP([fastCDS map])
     IDX --> MAP
     MAP --> TSV[isoform_structure.tsv]
-    MAP --> BEDS[BED tracks<br/>bed12 + coding<br/>introns / span]
+    MAP --> BEDS[BED tracks<br/>coding / introns<br/>span / isoform + bed12]
     MAP --> TAB[feature + summary TSVs<br/>coding / introns<br/>mapping_summary]
     TSV --> PLOT([fastCDS plot])
     PLOT --> STATIC[static figure<br/>.pdf / .png / .svg]

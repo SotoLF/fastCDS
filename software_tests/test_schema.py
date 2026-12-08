@@ -14,10 +14,12 @@ EXPECTED_FILES_OUTPUT_ALL = [
     "isoform_structure.tsv",
     "domain_cds_segments.tsv",
     "domain_introns.tsv",
-    # BEDs (3 companion + 1 BED12)
+    "domain_span_with_introns.tsv",
+    # BEDs (4 companion, 2 of them BED12, + domain_blocks.bed)
     "domain_cds_segments.bed",
     "domain_introns.bed",
     "domain_span_with_introns.bed",
+    "isoform_structure.bed",
     "domain_blocks.bed",
     # Metadata
     "run_metadata.json",
@@ -25,7 +27,7 @@ EXPECTED_FILES_OUTPUT_ALL = [
 
 
 def test_output_files_exist(binary, with_tags_index, tmp_path):
-    """`--output all` writes every documented file (4 TSV + 3 BED + 1 BED12 + 1 JSON)."""
+    """`--output all` writes every documented file (5 TSV + 5 BED + 1 JSON)."""
     run_mapping(binary, with_tags_index,
                 "ENSP1\t1\t10\tSCHEMA\n",
                 tmp_path)
@@ -101,3 +103,89 @@ def test_coordinate_conventions(binary, with_tags_index, tmp_path):
     assert bed_start == tsv_start - 1, "BED start should be TSV start − 1"
     assert bed_end == tsv_end, "BED end (exclusive) should equal TSV end (inclusive)"
     assert bed_length == tsv_length, "length must be identical in both conventions"
+
+
+FILES_BY_OUTPUT = {
+    "coding": {"domain_cds_segments.tsv", "domain_cds_segments.bed"},
+    "introns": {"domain_introns.tsv", "domain_introns.bed"},
+    "span": {"domain_span_with_introns.tsv", "domain_span_with_introns.bed"},
+    "isoform": {"isoform_structure.tsv", "isoform_structure.bed"},
+}
+
+
+def test_every_output_has_a_tsv_and_a_bed(binary, with_tags_index, tmp_path):
+    """Each --output writes its TSV and its BED, the summary and the metadata,
+    and nothing else (unmapped_domains.tsv only on a refusal); all = the union
+    + domain_blocks.bed."""
+    from conftest import BED1
+    base = {"domain_mapping_summary.tsv", "run_metadata.json", "queries.bed"}
+    for kind, files in FILES_BY_OUTPUT.items():
+        out = tmp_path / kind
+        run_mapping(binary, with_tags_index, "ENSP1\t1\t10\tA\n", out, output_kind=kind)
+        assert {p.name for p in out.iterdir()} == base | files, kind
+    out = tmp_path / "all"
+    run_mapping(binary, with_tags_index, BED1, out)
+    names = {p.name for p in out.iterdir()}
+    assert set().union(*FILES_BY_OUTPUT.values()) | {"domain_blocks.bed"} <= names
+
+
+def _rows(path):
+    with open(path) as fh:
+        return list(csv.DictReader(fh, delimiter="\t"))
+
+
+def test_span_tsv_matches_its_bed_and_the_summary(binary, with_tags_index, tmp_path):
+    """domain_span_with_introns.tsv: the BED rows, 1-based, with the query's
+    identity and requested range; the span is the summary's mapped range."""
+    from conftest import BED1
+    run_mapping(binary, with_tags_index, BED1 + "ENSP2\n", tmp_path, output_kind="span")
+    tsv = _rows(tmp_path / "domain_span_with_introns.tsv")
+    assert list(tsv[0]) == ["input_id", "protein_id", "transcript_id", "gene_id", "gene_name",
+                            "chrom", "strand", "aa_start", "aa_end",
+                            "span_genomic_start", "span_genomic_end"]
+    bed = [l.split("\t") for l in (tmp_path / "domain_span_with_introns.bed").read_text().splitlines()]
+    assert len(tsv) == len(bed) > 0
+    for t, b in zip(tsv, bed):
+        assert (t["chrom"], int(t["span_genomic_start"]) - 1, int(t["span_genomic_end"]), t["strand"]) \
+            == (b[0], int(b[1]), int(b[2]), b[5])
+    summ = {(r["input_id"], r["aa_start"]): r for r in _rows(tmp_path / "domain_mapping_summary.tsv")}
+    for t in tsv:
+        s = summ[(t["input_id"], t["aa_start"])]
+        assert (t["span_genomic_start"], t["span_genomic_end"]) == (s["mapped_genomic_start"],
+                                                                  s["mapped_genomic_end"])
+        assert (t["protein_id"], t["transcript_id"], t["aa_end"]) == (s["protein_id"],
+                                                                     s["transcript_id"], s["aa_end"])
+
+
+def test_isoform_bed_is_the_transcript(binary, with_tags_index, tmp_path):
+    """isoform_structure.bed: one BED12 row per mapped query (structure-only
+    included) whose blocks are the exonic rows of isoform_structure.tsv,
+    joined, and whose thick part is the CDS."""
+    from conftest import BED1
+    run_mapping(binary, with_tags_index, BED1 + "ENSP2\n", tmp_path, output_kind="isoform")
+    summ = _rows(tmp_path / "domain_mapping_summary.tsv")
+    mapped = [r for r in summ if r["map_completeness"] != "unmapped"]
+    bed = [l.split("\t") for l in (tmp_path / "isoform_structure.bed").read_text().splitlines()]
+    assert len(bed) == len(mapped)
+    assert any(b[3].endswith("_no_domain") for b in bed)
+    iso = _rows(tmp_path / "isoform_structure.tsv")
+    for b, q in zip(bed, mapped):
+        rows = [r for r in iso if r["input_id"] == q["input_id"]
+                and r["protein_id"] == q["protein_id"]]
+        exonic = sorted((int(r["feature_genomic_start"]), int(r["feature_genomic_end"]))
+                        for r in rows if r["feature_type"] != "intron")
+        joined = []
+        for s_, e in exonic:
+            if joined and s_ <= joined[-1][1] + 1:
+                joined[-1][1] = max(joined[-1][1], e)
+            else:
+                joined.append([s_, e])
+        start = int(b[1])
+        assert (b[0], start, int(b[2]), b[5]) == (q["chrom"], joined[0][0] - 1, joined[-1][1], q["strand"])
+        assert int(b[9]) == len(joined)
+        sizes = [int(x) for x in b[10].rstrip(",").split(",")]
+        starts = [int(x) for x in b[11].rstrip(",").split(",")]
+        assert [[start + o + 1, start + o + n] for o, n in zip(starts, sizes)] == joined
+        cds = [(int(r["feature_genomic_start"]), int(r["feature_genomic_end"]))
+               for r in rows if r["feature_type"] == "CDS"]
+        assert (int(b[6]), int(b[7])) == (min(c[0] for c in cds) - 1, max(c[1] for c in cds))

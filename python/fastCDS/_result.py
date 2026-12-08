@@ -41,6 +41,7 @@ def _read_tsv(path: str) -> pd.DataFrame:
 _INT_COLS = {
     "aa_start", "aa_end", "requested_length_nt", "mapped_length_nt",
     "gtf_protein_length_aa", "mapped_genomic_start", "mapped_genomic_end",
+    "span_genomic_start", "span_genomic_end",
     "n_introns_spanned", "spanned_intron_nt",
     # names used by runs written before the renames / removals
     "requested_length_aa", "domain_genomic_start", "domain_genomic_end",
@@ -126,6 +127,10 @@ class MappingResult:
     unmapped: pd.DataFrame
     metadata: dict[str, Any] | None = None
     out_dir: str | None = None
+    # domain_span_with_introns.tsv (--output span / all) and
+    # isoform_structure.bed (--output isoform / all), since 2.5.0
+    span: pd.DataFrame = field(default_factory=pd.DataFrame)
+    isoform_bed: pd.DataFrame = field(default_factory=pd.DataFrame)
 
     # ------------------------------------------------------------------ #
     # Stats
@@ -173,21 +178,32 @@ class MappingResult:
             unmapped=keep(self.unmapped),
             metadata=self.metadata,
             out_dir=self.out_dir,
+            span=keep(self.span),
+            isoform_bed=bed_keep(self.isoform_bed),
         )
 
     def _bed_names(self, input_id: str) -> set[str]:
         """The exact BED `name`s `map` wrote for one query (output_writer.cpp
         `bed_name`): `<protein>_<domain_id>_<start>-<end>`, or
         `<protein>_<start>-<end>` when the BED row had no domain_id (its
-        input_id is then `<query id>:<start>-<end>`)."""
+        input_id is then `<query id>:<start>-<end>`). A structure-only query
+        has a row in isoform_structure.bed only: `<protein>_<domain_id>_no_domain`,
+        or `<protein>_no_domain` when its input_id is the query id itself."""
         s = self.summary
         need = {"input_id", "protein_id", "aa_start", "aa_end"}
         if s.empty or not need <= set(s.columns):
             return set()
         names = set()
         for r in s[s["input_id"] == input_id].itertuples(index=False):
-            if pd.isna(r.protein_id) or pd.isna(r.aa_start) or pd.isna(r.aa_end):
-                continue                      # structure-only / unresolved: no BED rows
+            if pd.isna(r.protein_id):
+                continue                      # unresolved: no BED rows
+            if pd.isna(r.aa_start) or pd.isna(r.aa_end):
+                # structure only
+                names.add(f"{r.protein_id}_{input_id}_no_domain")
+                ids = {r.protein_id, getattr(r, "transcript_id", None)}
+                if input_id in ids:
+                    names.add(f"{r.protein_id}_no_domain")
+                continue
             span = f"{int(r.aa_start)}-{int(r.aa_end)}"
             names.add(f"{r.protein_id}_{input_id}_{span}")
             if input_id.endswith(f":{span}"):
@@ -221,10 +237,12 @@ class MappingResult:
         w_tsv(self.cds_segments, "domain_cds_segments.tsv")
         w_tsv(self.introns,      "domain_introns.tsv")
         w_tsv(self.unmapped,     "unmapped_domains.tsv")
+        w_tsv(self.span,         "domain_span_with_introns.tsv")
         w_bed(self.cds_bed,      "domain_cds_segments.bed")
         w_bed(self.introns_bed,  "domain_introns.bed")
         w_bed(self.span_bed,     "domain_span_with_introns.bed")
         w_bed(self.bed12,        "domain_blocks.bed")
+        w_bed(self.isoform_bed,  "isoform_structure.bed")
         if self.metadata is not None:
             with open(os.path.join(out_dir, "run_metadata.json"), "w") as f:
                 json.dump(self.metadata, f, indent=2)
@@ -252,4 +270,6 @@ def read_results_dir(out_dir: str) -> MappingResult:
         unmapped=_read_tsv(j("unmapped_domains.tsv")),
         metadata=meta,
         out_dir=out_dir,
+        span=_read_tsv(j("domain_span_with_introns.tsv")),
+        isoform_bed=_read_bed(j("isoform_structure.bed"), ncols=12),
     )

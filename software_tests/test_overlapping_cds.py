@@ -99,3 +99,14 @@ def test_plus1_is_unchanged(binary, tmp_path):
     d = adj["D_X"]
     assert (d["validate_completeness"], d["unresolved_aa_positions"], d["corrected_blocks"],
             d["corrected_vs_protein"]) == ("complete", "NA", "35-40,42-47", "ok")
+
+
+@pytest.mark.parametrize("cds", [MINUS1, PLUS1])
+def test_isoform_bed_is_one_exon(binary, tmp_path, cds):
+    """isoform_structure.bed: the shared base (-1) and the skipped base (+1,
+    a 1-nt UTR row) stay inside the one exon; thick = first to last CDS base."""
+    _run(binary, tmp_path, cds)
+    for line in (tmp_path / "out" / "isoform_structure.bed").read_text().splitlines():
+        f = line.split("\t")
+        assert (f[1], f[2], f[6], f[7], f[9], f[10], f[11]) == (
+            "9", "80", "19", str(cds[-1][1]), "1", "71,", "0,")

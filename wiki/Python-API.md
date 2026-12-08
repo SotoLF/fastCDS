@@ -126,7 +126,8 @@ Dataclass with these attributes (all DataFrames):
 | `isoform` | `isoform_structure.tsv` |
 | `cds_segments` | `domain_cds_segments.tsv` |
 | `introns` | `domain_introns.tsv` |
-| `cds_bed`, `introns_bed`, `span_bed`, `bed12` | the four `*.bed` files |
+| `span` | `domain_span_with_introns.tsv` |
+| `cds_bed`, `introns_bed`, `span_bed`, `isoform_bed`, `bed12` | the five `*.bed` files (`isoform_bed`: `isoform_structure.bed`) |
 | `unmapped` | `unmapped_domains.tsv` (empty if all rows mapped) |
 | `metadata` | parsed `run_metadata.json` (every `--output` since 2.5.0; `None` for older runs without it) |
 | `out_dir` | path to the temp dir while alive |

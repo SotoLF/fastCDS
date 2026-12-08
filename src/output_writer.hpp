@@ -77,6 +77,8 @@ private:
     std::ofstream coding_bed_;
     std::ofstream introns_bed_;
     std::ofstream span_bed_;
+    std::ofstream span_tsv_;
+    std::ofstream isoform_bed_;
     std::ofstream bed12_;
     std::unique_ptr<std::ofstream> unmapped_;
 
