@@ -27,7 +27,7 @@ def query(a1, a2, phase=0):
 
 
 def tx_with(bases, source="file", numbering_ok=None):
-    tx = fv.TxAlignment("aligned", "exons", [], 0, 10, 0, source=source)
+    tx = fv.TxAlignment("aligned", [], 0, 10, 0, source=source)
     tx.cds_bases = bases
     tx.numbering_ok = numbering_ok
     return tx
@@ -81,7 +81,7 @@ def test_numbering_mismatch_discards_corrected_coordinates():
     # the protein starts 3 nt before the annotated CDS: the positions of these
     # residue numbers belong to other residues
     utr_cds = "GGG" + "".join(CODONS)
-    tx = fv.TxAlignment("aligned", "exons", [], 0, 20, 6, source="file")
+    tx = fv.TxAlignment("aligned", [], 0, 20, 6, source="file")
     fv.check_numbering(query(1, 1), tx, utr_cds, PROT, fv.STANDARD_TABLE)
     assert tx.numbering_ok is False
     tx.cds_bases = bases_from(utr_cds)
@@ -97,11 +97,11 @@ def test_numbering_mismatch_discards_corrected_coordinates():
 
 def test_numbering_right_or_unverifiable_keeps_coordinates():
     utr_cds = "GGG" + "".join(CODONS)
-    ok = fv.TxAlignment("aligned", "exons", [], 3, 20, 3, source="file")
+    ok = fv.TxAlignment("aligned", [], 3, 20, 3, source="file")
     fv.check_numbering(query(1, 1), ok, utr_cds, PROT, fv.STANDARD_TABLE)
     assert ok.numbering_ok is True
     # the mRNA does not encode the protein anywhere: not checked, kept
-    bad = fv.TxAlignment("aligned", "exons", [], 3, 20, 6, source="file")
+    bad = fv.TxAlignment("aligned", [], 3, 20, 6, source="file")
     fv.check_numbering(query(1, 1), bad, utr_cds, "MAKDCY", fv.STANDARD_TABLE)
     assert bad.numbering_ok is None
     bad.cds_bases = bases_from(utr_cds[6:])
@@ -110,7 +110,7 @@ def test_numbering_right_or_unverifiable_keeps_coordinates():
 
 
 def test_no_protein_no_check():
-    tx = fv.TxAlignment("aligned", "exons", [], 0, 20, 0, source="file")
+    tx = fv.TxAlignment("aligned", [], 0, 20, 0, source="file")
     fv.check_numbering(query(1, 1), tx, "".join(CODONS), None, fv.STANDARD_TABLE)
     assert tx.numbering_ok is None
 
@@ -139,14 +139,14 @@ def test_correction_without_coordinates_is_not_corrected():
 
 def test_protein_positions_unique_or_ambiguous():
     utr_cds = "GGG" + "".join(CODONS)
-    tx = fv.TxAlignment("aligned", "exons", [], 0, 20, 6, source="file")
+    tx = fv.TxAlignment("aligned", [], 0, 20, 6, source="file")
     fv.check_numbering(query(1, 1), tx, utr_cds, PROT, fv.STANDARD_TABLE)
     assert (tx.numbering_ok, tx.protein_start) == (False, 3)
     # the whole protein encoded twice (3 frames searched): shifted, but no
     # single position to renumber from
     twice = "GGG" + "".join(CODONS) + "GC" + "".join(CODONS)
     assert fv._protein_starts(twice, PROT, fv.STANDARD_TABLE) == [3, 23]
-    tx = fv.TxAlignment("aligned", "exons", [], 0, 20, 6, source="file")
+    tx = fv.TxAlignment("aligned", [], 0, 20, 6, source="file")
     fv.check_numbering(query(1, 1), tx, twice, PROT, fv.STANDARD_TABLE)
     assert (tx.numbering_ok, tx.protein_start) == (False, None)
     tx.cds_bases = bases_from(twice)
@@ -157,7 +157,7 @@ def test_protein_positions_unique_or_ambiguous():
 
 def test_renumbered_window_uses_the_alignment_and_counts_unplaced_bases():
     utr_cds = "GGG" + "".join(CODONS)                  # protein starts at mRNA 3
-    tx = fv.TxAlignment("aligned", "exons", [], 0, 20, 9, source="file")
+    tx = fv.TxAlignment("aligned", [], 0, 20, 9, source="file")
     tx.numbering_ok, tx.protein_start = False, 3
     # mRNA 0-5 unplaced (soft clip), the rest at 2000.. (one intron after mRNA 11)
     tx.t2g = [(-1, "-")] * 6 + [(2000 + t - 6, utr_cds[t]) for t in range(6, 12)] \
@@ -332,7 +332,7 @@ def test_vs_protein_end_to_end_unmoved_domains_and_missing_transcript(binary, tm
     genome = fv.Genome(str(fa))
     prot = {"ENSPT": "X" + fv.translate("".join(VCODONS[:19]))}
     for proteins, want in ((prot, "not_compared"), (None, "NA")):
-        _, dom, bed = fv.check_transcripts(queries, genome, {}, has_utr, None, proteins, None, 20)
+        _, dom, bed = fv.check_transcripts(queries, genome, {}, None, proteins, None, 20)
         h = fv.ADJUSTED_HEADER
         rows = {d[0]: dict(zip(h, map(str, d))) for d in dom}
         assert (rows["R2"]["coordinate_status"], rows["R2"]["corrected_vs_protein"],
@@ -341,7 +341,7 @@ def test_vs_protein_end_to_end_unmoved_domains_and_missing_transcript(binary, tm
     # the run's contig is missing from the genome FASTA
     other = tmp_path / "other.fa"
     other.write_text(">chrZ\nACGT\n")
-    _, dom, _ = fv.check_transcripts(queries, fv.Genome(str(other)), {"ENSTT": "ACGT"}, has_utr,
+    _, dom, _ = fv.check_transcripts(queries, fv.Genome(str(other)), {"ENSTT": "ACGT"},
                                      None, prot, None, 20)
     r = dict(zip(fv.ADJUSTED_HEADER, map(str, dom[0])))
     assert (r["coordinate_status"], r["validate_completeness"], r["validate_incomplete_reason"]) == (
@@ -382,6 +382,6 @@ def test_unresolved_positions_and_aa_changes():
     # no genome/mRNA difference (map's coordinates): residue 1 of a frame-2 CDS
     q1 = query(1, 2, phase=2)
     q1.rows = [fv.CdsRow(1000, 1004, 1, 5, True, 1000, 1004)]     # 2 + 3 nt
-    tx = fv.TxAlignment("identical", "exons", [], 0, 10, 0)
+    tx = fv.TxAlignment("identical", [], 0, 10, 0)
     r = fv.adjust_domain(q1, tx, T, "chr1", None)
     assert (r["unresolved"], r["completeness"]) == ([1], "partial")

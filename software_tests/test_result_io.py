@@ -42,8 +42,8 @@ QUERIES = [
     {"protein_id": "ENSP1", "aa_start": 5, "aa_end": 14, "domain_id": "KD"},
     {"protein_id": "ENSP2", "aa_start": 5, "aa_end": 14, "domain_id": "KD"},
 ]
-BEDS = ("cds_bed", "introns_bed", "span_bed", "bed12")
-TABLES = ("summary", "isoform", "cds_segments", "introns", "unmapped") + BEDS
+BEDS = ("cds_bed", "introns_bed", "span_bed", "bed12", "isoform_bed")
+TABLES = ("summary", "isoform", "cds_segments", "introns", "unmapped", "span") + BEDS
 
 # fastCDS 2.4.0 domain_mapping_summary.tsv (real rows: complete, partial,
 # structure only), to check that old outputs keep their types
@@ -84,8 +84,9 @@ def test_by_input_id_keeps_exactly_its_bed_rows(result):
         got = {iid: set(getattr(result.by_input_id(iid), b)["name"]) for iid in ids}
         # every row goes to exactly one query, and to its own
         assert sum(len(getattr(result.by_input_id(iid), b)) for iid in ids) == len(df), b
-        for iid in ("ENST1", "MISSING"):
-            assert got[iid] == set(), (b, iid)
+        assert got["MISSING"] == set(), b
+        # the structure-only query has a row in isoform_structure.bed only
+        assert got["ENST1"] == ({"ENSP1_no_domain"} if b == "isoform_bed" else set()), b
         assert got["KD"] == {"ENSP1_KD_5-14", "ENSP2_KD_5-14"} & set(df["name"]), b
         own = {"D|1-10": "ENSP1_D|1-10_1-10", "D|11-20": "ENSP1_D|11-20_11-20", "AD1": "ENSP1_AD1_21-30",
                "AD10": "ENSP1_AD10_31-40", "ENSP1:21-30": "ENSP1_21-30", "MINUS": "ENSP2_MINUS_1-20"}
@@ -94,6 +95,8 @@ def test_by_input_id_keeps_exactly_its_bed_rows(result):
             assert got[iid] == ({name} & set(df["name"])), (b, iid)
     # the TSV tables were already exact
     assert len(result.by_input_id("AD1").summary) == 1
+    assert list(result.by_input_id("AD1").span["span_genomic_start"]) == \
+        list(result.by_input_id("AD1").summary["mapped_genomic_start"])
     kd = result.by_input_id("KD")
     assert len(kd.summary) == 2 and len(kd.bed12) == 2 and set(kd.bed12["name"]) == {"ENSP1_KD_5-14", "ENSP2_KD_5-14"}
 

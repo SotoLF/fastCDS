@@ -67,6 +67,8 @@ result = mapper.map_batch(million_queries)
 
 See [[Performance and Benchmarking]] for the 1 M-query benchmark.
 
+`output=` is `--output` (`"coding"`, `"introns"`, `"span"`, `"isoform"` or `"all"`, the default) and `bed12=True` is `--bed12`, which adds `domain_blocks.bed` (`result.bed12`) to any output; `"all"` always includes it.
+
 ## `map_query(...)` - one-off (creates a `Mapper` internally)
 
 ```python
@@ -124,9 +126,10 @@ Dataclass with these attributes (all DataFrames):
 | `isoform` | `isoform_structure.tsv` |
 | `cds_segments` | `domain_cds_segments.tsv` |
 | `introns` | `domain_introns.tsv` |
-| `cds_bed`, `introns_bed`, `span_bed`, `bed12` | the four `*.bed` files |
+| `span` | `domain_span_with_introns.tsv` |
+| `cds_bed`, `introns_bed`, `span_bed`, `isoform_bed`, `bed12` | the five `*.bed` files (`isoform_bed`: `isoform_structure.bed`) |
 | `unmapped` | `unmapped_domains.tsv` (empty if all rows mapped) |
-| `metadata` | parsed `run_metadata.json` (only when `--output all`) |
+| `metadata` | parsed `run_metadata.json` (every `--output` since 2.5.0; `None` for older runs without it) |
 | `out_dir` | path to the temp dir while alive |
 
 Properties: `n_total`, `n_mapped`, `n_unmapped`.

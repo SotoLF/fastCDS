@@ -112,16 +112,13 @@ def test_coding_end_outside_the_exons_is_counted_in_the_protein_frame(binary, tm
 
 
 def test_cds_unaligned_spans():
-    """aligned_on = cds, identical: only the CDS (at cds_t) is aligned, so the
-    protein's coding bases past it count; the mRNA outside it is not
-    evaluated (no NA). aligned_on = exons, identical: the whole mRNA."""
+    """identical: the whole mRNA is the spliced annotation, so nothing is
+    unaligned; aligned with an unaligned 3' end: unknown unless the stop is
+    checked."""
     T = "C" * 100
-    tx = fv.TxAlignment("identical", "cds", [], 0, 59, 10, outside_nt=-1, cds_unaligned_nt=0)
-    assert fv._cds_unaligned(tx, T, (10, 82)) == 12
-    assert fv._cds_unaligned(tx, T, None) == 0
-    tx = fv.TxAlignment("identical", "exons", [], 10, 69, 10, cds_unaligned_nt=0)
+    tx = fv.TxAlignment("identical", [], 10, 69, 10, cds_unaligned_nt=0)
     assert fv._cds_unaligned(tx, T, (10, 82)) == 0
-    tx = fv.TxAlignment("aligned", "exons", [], 0, 59, 10, outside_nt=20, cds_unaligned_nt=0)
+    tx = fv.TxAlignment("aligned", [], 0, 59, 10, outside_nt=20, cds_unaligned_nt=0)
     tx.blocks = [(0, 0, 80)]
     assert fv._cds_unaligned(tx, T, None) is None             # 3' end, stop not checked
     tx.stop_ok = True

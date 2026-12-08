@@ -136,14 +136,15 @@ def out_all(binary, with_tags_index, tmp_path_factory) -> Path:
 
 def run_mapping(binary: Path, index: Path, bed_text: str, out_dir: Path,
                 *, output_kind: str = "all") -> None:
-    """Write `bed_text` to <out_dir>/queries.bed, then map into out_dir."""
+    """Write `bed_text` to <out_dir>/queries.bed, then map into out_dir.
+    `output_kind` may carry flags after the kind ("span --bed12")."""
     out_dir.mkdir(parents=True, exist_ok=True)
     bed = out_dir / "queries.bed"
     bed.write_text(bed_text)
     proc = subprocess.run(
         [str(binary), "map", "--index", str(index),
          "--bed", str(bed), "--out-dir", str(out_dir),
-         "--output", output_kind],
+         "--output", *output_kind.split()],
         capture_output=True, text=True,
     )
     if proc.returncode != 0:

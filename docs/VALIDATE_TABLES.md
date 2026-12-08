@@ -11,13 +11,15 @@ Two tables hold the results, whatever the inputs: `validation_summary.tsv` (one 
 | `validation_differences.tsv`, `validation_summary.bed` | with `--transcripts` and/or `--alignments` | genome/mRNA difference; corrected domain |
 | `validation_summary_copies.tsv`, `validation_transcripts_copies.tsv` | with the run's annotation known (`--index` / `--gtf` / `run_metadata.json`) and without `--no-copies` | query and copy; copy |
 
-The `map` runs validate makes itself are kept in `validate_work/`: `structure` (a run without a CDS table, remapped with `--output isoform`), `copies` (the queries mapped onto the copies), `recover_structure` and `recover_copies_structure` (`--recover-beyond-length`, transcripts with no accepted query).
+`validation_metadata.json` records the run: the `map` run read (`map_run`: its version, `--output` and annotation from `run_metadata.json`), the annotation used (`annotation`: path, kind, size and `origin`, `explicit` or `run_metadata`; `annotation_notes`: why the recorded one was not used), `structure_source` (`run:isoform_structure.tsv`, `run:domain_cds_segments.tsv` with `--proteins` alone, or `validate_work/structure`), the inputs with their sizes, the options, `copies_checked`, `recovery` (`active`; `inactive_because`: `no --proteins` / `no --alignments`; and the queries `map` refused as `domain_beyond_protein_length`: `refused_beyond_length`, `recovered`, `not_recovered_no_structure`, the ones of a transcript with no accepted query when the annotation is not known), the query counts (`mapped`, `recovered`), the files written and the command line. validate never writes `run_metadata.json`, which is `map`'s (and `--out-dir` defaults to the run's directory).
+
+The `map` runs validate makes itself are kept in `validate_work/`: `structure` (a run without `isoform_structure.tsv`, remapped with `--output isoform` from the run's annotation, so the mRNA is always aligned to the whole transcript), `copies` (the queries mapped onto the copies), `recover_structure` and `recover_copies_structure` (recovered queries of transcripts with no accepted query).
 
 `--max-positions N` (default 20) caps the lists of differences: `diff_positions` (`validation_transcripts.tsv`), `map_diff_positions` and `mrna_vs_genome_aa_changes` (`validation_summary.tsv`, `validation_summary_copies.tsv`). Each shows its first `N` entries, comma-separated, and ends with `,...(+n)` when `n` more were found (`R5W,A9T,...(+1)`); with `N` = 0 only `,...(+n)` remains. `NA` means no difference. The counts (`n_residue_diffs`, `map_n_residue_diffs`) are never capped, and neither is `unresolved_aa_positions`.
 
 ## `validation_summary.tsv`: one row per query with a range
 
-Rows follow the input order of the queries `map` accepted, then the recovered ones (`--recover-beyond-length`). `input_id` is a label and may repeat: a row is identified by `input_id`, `protein_id`, `transcript_id`, `aa_start`, `aa_end` and its order, as in `map`'s `domain_mapping_summary.tsv`; repeated identical queries give identical rows. Queries without a range (structure only) have no row here; their transcript is in `validation_transcripts.tsv`.
+Rows follow the input order of the queries `map` accepted, then the recovered ones (queries `map` refused as `domain_beyond_protein_length`, placed through the `--alignments` record: automatic with `--proteins` and `--alignments`). `input_id` is a label and may repeat: a row is identified by `input_id`, `protein_id`, `transcript_id`, `aa_start`, `aa_end` and its order, as in `map`'s `domain_mapping_summary.tsv`; repeated identical queries give identical rows. Queries without a range (structure only) have no row here; their transcript is in `validation_transcripts.tsv`.
 
 | Column | Meaning |
 |---|---|
@@ -57,7 +59,6 @@ One row per (`transcript_id`, `protein_id`) of the run, at its first query; a tr
 | `genome_vs_mrna` | `cds_indel`, `cds_substitution`, `cds_unaligned`, `utr_only`, `identical`, `unalignable`, `no_transcript`, `contig_not_in_genome` |
 | `mrna_vs_protein` | Whether the mRNA encodes the protein (`--proteins`): `ok`, `substitution`, `indel`, or `NA` |
 | `alignment_source` | `file` (the `--alignments` record), `internal` (validate's own alignment), `internal:<reason>` (the file has no usable record, and why) |
-| `aligned_on` | `exons` (the whole mRNA against the exons) or `cds` (only the CDS: runs made with `--output coding`) |
 | `cds_substituted_nt` | Coding bases where the mRNA and the genome differ |
 | `cds_indels` | Coding insertion / deletion events between the mRNA and the genome |
 | `cds_transcript_only_nt` | Coding bases in the mRNA and not in the genome (transcript insertions) |

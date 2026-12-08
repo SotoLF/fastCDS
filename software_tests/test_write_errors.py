@@ -54,6 +54,20 @@ def test_map_write_failure_exits_non_zero(binary, tmp_path, batch, name):
     assert f"Wrote {out / name}" not in p.stderr
 
 
+@needs_dev_full
+@pytest.mark.parametrize("batch", ["0", "1"])
+@pytest.mark.parametrize("kind", ["coding", "introns", "span", "isoform"])
+def test_map_metadata_write_failure_every_output(binary, tmp_path, batch, kind):
+    """run_metadata.json is written by every --output, and checked like the tables."""
+    gtf, _, _, bed = small_run(binary, tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "run_metadata.json").symlink_to("/dev/full")
+    p = run_map(binary, gtf, bed, out, "--output", kind, "--batch-size", batch)
+    assert p.returncode != 0
+    assert f"could not write {out / 'run_metadata.json'} completely" in p.stderr
+
+
 def test_map_writes_normally(binary, tmp_path):
     gtf, _, _, bed = small_run(binary, tmp_path)
     for batch in ("0", "1"):

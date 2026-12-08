@@ -25,7 +25,7 @@ struct Config {
     OutputKind output_kind = OutputKind::ALL;
     bool build_index = false;
     bool use_index = false;
-    bool also_bed12 = false;  // map mode: emit domain_blocks.bed alongside --output
+    bool also_bed12 = false;  // map mode: --bed12, domain_blocks.bed with any --output
     bool verbose = false;
     int threads = 1;
     // 0 = process all queries at once (current default; lowest overhead,
@@ -76,10 +76,10 @@ void print_usage(const char* program_name) {
 << "                     Use --gtf or --index, not both.\n"
 << "\n"
 << "  Output selection:\n"
-<< "    --output KIND    One of {coding, introns, span, isoform, bed12, all}.\n"
+<< "    --output KIND    One of {coding, introns, span, isoform, all}.\n"
 << "                     Default: all. See OUTPUT MODES below.\n"
-<< "    --bed12          Also write domain_blocks.bed alongside the chosen\n"
-<< "                     --output (no-op when --output is bed12 or all).\n"
+<< "    --bed12          Also write domain_blocks.bed (one BED12 row per domain)\n"
+<< "                     with any --output; --output all always writes it.\n"
 << "\n"
 << "  Other:\n"
 << "    --threads NUM    Process queries in parallel via OpenMP. Default: 1.\n"
@@ -119,15 +119,19 @@ void print_usage(const char* program_name) {
 << "    introns included.\n"
 << "    Files written:\n"
 << "      domain_span_with_introns.bed   one BED row per domain (chrom, min..max)\n"
+<< "      domain_span_with_introns.tsv   the same rows, 1-based, with the query's\n"
+<< "                                     ids and aa range (span metrics: summary)\n"
 << "\n"
 << "  --output isoform\n"
 << "    Full transcript structure: 5'UTR / CDS / 3'UTR / intron, in one tidy table.\n"
 << "    Files written:\n"
 << "      isoform_structure.tsv   one row per structural segment of the transcript\n"
+<< "      isoform_structure.bed   the transcript of each query as one BED12 row:\n"
+<< "                              exons as blocks, CDS as the thick part\n"
 << "    Plot-ready. CDS rows that the domain partially covers are split, sharing\n"
 << "    the same feature_id with different feature_part.\n"
 << "\n"
-<< "  --output bed12\n"
+<< "  --bed12 (a flag, combined with any --output)\n"
 << "    One BED12 row per domain, ready to drop into IGV / UCSC.\n"
 << "    Files written:\n"
 << "      domain_blocks.bed   chromStart..chromEnd is the genomic envelope\n"
@@ -137,7 +141,7 @@ void print_usage(const char* program_name) {
 << "                            feature is drawn thick. itemRgb defaults to red.\n"
 << "\n"
 << "  --output all\n"
-<< "    Writes coding + introns + span + isoform + bed12 + run_metadata.json.\n"
+<< "    Writes coding + introns + span + isoform + domain_blocks.bed.\n"
 << "    domain_cds_segments.tsv and domain_introns.tsv then repeat the CDS and\n"
 << "    intron rows of isoform_structure.tsv (same rows, same order); for large\n"
 << "    runs, --output isoform (or coding) writes them once.\n"
@@ -145,6 +149,7 @@ void print_usage(const char* program_name) {
 << "  Every mode also writes:\n"
 << "    domain_mapping_summary.tsv   one row per input query (success or partial)\n"
 << "    unmapped_domains.tsv         only present when at least one row failed\n"
+<< "    run_metadata.json            the run: version, --output, annotation\n"
 << "\n"
 << "  No-domain mode: when a BED row provides only protein_id (or aa_start =\n"
 << "  aa_end = 0, both), the row is processed as 'just give me the structure of\n"
@@ -339,10 +344,14 @@ void print_usage(const char* program_name) {
 << "                                  aa_start exceeds protein length\n"
 << "      no_overlap                  aa range does not intersect the CDS\n"
 << "\n"
-<< "SCHEMA: run_metadata.json (only with --output all)\n"
-<< "  Records tool version, output_kind, annotation source, index format\n"
-<< "  version, coordinate conventions, total/mapped/unmapped/no_domain counts,\n"
-<< "  timestamp, and the full CLI invocation.\n"
+<< "SCHEMA: run_metadata.json (every --output)\n"
+<< "  Records tool version, command (map), output_kind, bed12 (whether\n"
+<< "  domain_blocks.bed was written), the annotation loaded\n"
+<< "  (annotation_source: absolute path; annotation_kind: index or gtf;\n"
+<< "  annotation_size_bytes; index_format_version of that index, null for a\n"
+<< "  GTF), coordinate conventions, total/mapped/unmapped/no_domain counts,\n"
+<< "  timestamp, and the full CLI invocation. The size flags a replaced file;\n"
+<< "  it does not prove two files are the same.\n"
 << "\n"
 << "BED INPUT FORMAT\n"
 << "  Whitespace-separated. Lines starting with '#' are comments.\n"
@@ -457,7 +466,6 @@ bool parse_output_kind(const std::string& s, OutputKind& out) {
     if (s == "introns") { out = OutputKind::INTRONS; return true; }
     if (s == "span")    { out = OutputKind::SPAN;    return true; }
     if (s == "isoform") { out = OutputKind::ISOFORM; return true; }
-    if (s == "bed12")   { out = OutputKind::BED12;   return true; }
     if (s == "all")     { out = OutputKind::ALL;     return true; }
     return false;
 }
@@ -487,9 +495,14 @@ int parse_arguments(int argc, char* argv[], Config& config) {
             case 'b': config.bed_file = optarg; break;
             case 'O': config.out_dir = optarg; break;
             case 'o': {
+                if (std::string(optarg) == "bed12") {
+                    std::cerr << "Error: --output bed12 was removed in 2.5.0; use --bed12 "
+                                 "with any --output (e.g. --output span --bed12)\n";
+                    return 1;
+                }
                 if (!parse_output_kind(optarg, config.output_kind)) {
                     std::cerr << "Error: --output must be one of "
-                                 "{coding,introns,span,isoform,bed12,all}\n";
+                                 "{coding,introns,span,isoform,all}\n";
                     return 1;
                 }
                 break;
@@ -633,9 +646,15 @@ int main(int argc, char* argv[]) {
             if (rc != ErrorCode::SUCCESS) return 1;
         }
 
-        std::vector<std::string> cli_args;
-        for (int i = 0; i < argc; ++i) cli_args.emplace_back(argv[i]);
-        std::string source = config.use_index ? config.index_file : config.gtf_file;
+        // What was loaded: an index (map --index) or a GTF (map --gtf, or
+        // index --gtf ... --bed, which parses the GTF and maps from it).
+        output::RunInfo info;
+        for (int i = 0; i < argc; ++i) info.cli.emplace_back(argv[i]);
+        const std::string& source = config.use_index ? config.index_file : config.gtf_file;
+        info.annotation_source = output::absolute_path(source);
+        info.annotation_kind = config.use_index ? "index" : "gtf";
+        info.annotation_size_bytes = output::file_size_or_unknown(source);
+        info.index_format_version = config.use_index ? parser.loaded_index_version() : 0;
 
         if (config.batch_size == 0) {
             {
@@ -644,8 +663,7 @@ int main(int argc, char* argv[]) {
                 if (rc != ErrorCode::SUCCESS) return 1;
             }
             ErrorCode rc = output::write_all(config.out_dir, config.output_kind,
-                                             mapper.results(), source, cli_args,
-                                             config.also_bed12);
+                                             mapper.results(), info, config.also_bed12);
             if (rc != ErrorCode::SUCCESS) return 1;
         } else {
             Timer t("Domain mapping (streaming)");
@@ -659,7 +677,7 @@ int main(int argc, char* argv[]) {
                     writer.append(chunk);
                 });
             if (rc != ErrorCode::SUCCESS) return 1;
-            rc = writer.finalize(source, cli_args);
+            rc = writer.finalize(info);
             if (rc != ErrorCode::SUCCESS) return 1;
         }
 

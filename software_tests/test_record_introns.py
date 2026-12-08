@@ -126,7 +126,7 @@ def test_renumbering_placement_follows_the_record(binary, tmp_path):
     q = queries[0]
     rec = fv.Alignment("chrX", 10, 150, False, [("=", 51), ("N", 26), ("=", 64)], 115)
     genome = fv.Genome(str(fa))
-    tx = fv.align_transcript(q, genome, "chrX", mrna, has_utr, rec)
+    tx = fv.align_transcript(q, genome, "chrX", mrna, rec)
     assert tx.source == "file" and tx.record_introns == frozenset({(61, 86)})
     t2g = fv._mrna_to_genome(q, genome, "chrX", tx, mrna)
     assert [t2g[i][0] for i in (49, 50, 51, 52)] == [59, 60, 87, 88]

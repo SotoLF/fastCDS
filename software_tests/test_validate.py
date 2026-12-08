@@ -379,20 +379,33 @@ def test_gap_bases_are_aligned(binary, tmp_path):
 
 
 def test_transcripts_with_cds_only_run(binary, tmp_path):
-    """--output coding has no UTR rows: the CDS is located inside the mRNA."""
+    """--output coding has no UTR rows: the structure is regenerated from the
+    run's annotation (run_metadata.json) and the whole mRNA aligned; without
+    the metadata (a run from before 2.5.0) validate asks for --index."""
     idx, fa, rna = insertion_case(binary, tmp_path)
     out = tmp_path / "out"
     run_mapping(binary, idx, "ENSPT\t9\t14\tD_DOWN\n", out, output_kind="coding")
     tx, adj = run_tx(out, fa, rna)
-    assert tx[0]["aligned_on"] == "cds"
+    assert "aligned_on" not in tx[0]
+    assert (tx[0]["genome_vs_mrna"], tx[0]["mrna_unaligned_terminal_nt"]) == ("cds_indel", "0")
+    assert adj["D_DOWN"]["corrected_blocks"] == "43-50,100-109"
+    assert (out / "validate_work" / "structure" / "isoform_structure.tsv").exists()
+    (out / "run_metadata.json").unlink()
+    with pytest.raises(SystemExit, match="isoform_structure.tsv.*--index"):
+        run_tx(out, fa, rna)
+    tx, adj = run_tx(out, fa, rna, "--index", idx)
     assert adj["D_DOWN"]["corrected_blocks"] == "43-50,100-109"
 
 
 def test_any_map_output_with_index(binary, tmp_path):
-    """--output span has no feature table; validate re-derives it from the index."""
+    """--output span has no feature table; validate re-derives it from the
+    run's annotation (run_metadata.json) or from --index."""
     idx, fa, rna = insertion_case(binary, tmp_path)
     out = tmp_path / "out"
     run_mapping(binary, idx, "ENSPT\t9\t14\tD_DOWN\n", out, output_kind="span")
+    tx, adj = run_tx(out, fa, rna)
+    assert adj["D_DOWN"]["corrected_blocks"] == "43-50,100-109"
+    (out / "run_metadata.json").unlink()
     with pytest.raises(SystemExit):
         run_tx(out, fa, rna)
     tx, adj = run_tx(out, fa, rna, "--index", idx)
@@ -804,10 +817,10 @@ def test_minus1_frameshift_base_is_in_the_exon_once(tmp_path):
                         (32, 36, "three_prime_UTR")])
     genome = fv.Genome(str(fa))
     T = S + "A" * 10                                           # poly(A) tail
-    tx = fv.align_transcript(q, genome, "chrF", T, True)
+    tx = fv.align_transcript(q, genome, "chrF", T)
     assert tx.events == []
     aln = fv.Alignment("chrF", 1, 36, False, [("=", 36), ("S", 10)], 46)
-    tx = fv.align_transcript(q, genome, "chrF", T, True, aln)
+    tx = fv.align_transcript(q, genome, "chrF", T, aln)
     assert (tx.source, tx.events) == ("file", [])
     assert fv.adjust_domain(q, tx, T, "chrF")["coordinate_status"] == "unchanged"
 
@@ -830,7 +843,7 @@ def test_validate_table_layout(binary, tmp_path):
         assert head(f) == h, f
     assert (out / "validation_summary.bed").exists()
     assert (len(fv.SUMMARY_HEADER), len(fv.VALIDATION_TRANSCRIPT_HEADER),
-            len(fv.COPY_TRANSCRIPT_HEADER)) == (24, 33, 34)
+            len(fv.COPY_TRANSCRIPT_HEADER)) == (24, 32, 33)
     gone = ("validation_proteins.tsv", "validation_domains.tsv", "adjusted_domains.tsv",
             "adjusted_domains.bed", "adjusted_domains_copies.tsv",
             "transcript_differences.tsv", "transcript_copies.tsv")

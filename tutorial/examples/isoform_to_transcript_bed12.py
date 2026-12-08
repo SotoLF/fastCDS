@@ -11,6 +11,10 @@ in IGV/UCSC next to the domain track.
 
 One BED12 row per transcript (grouped by input_id). Genomic coordinates in the
 TSV are 1-based inclusive; BED is 0-based half-open, handled here.
+
+Since 2.5.0 `fastCDS map --output isoform` (or `all`) writes this track itself,
+`isoform_structure.bed`, one row per query (an input_id may repeat). This
+script remains for runs made before 2.5.0.
 """
 from __future__ import annotations
 

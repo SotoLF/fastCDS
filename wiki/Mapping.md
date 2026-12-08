@@ -42,7 +42,7 @@ Every `--output` mode describes the *same* mapping; they are complementary views
        src="images/output_map.png" width="620">
 </p>
 
-A protein domain (top) maps down onto the transcript's exon / intron / UTR structure: the domain-coding bases fall in the red CDS blocks, and the boxed region marks its genomic span. `--output all` then reports that one mapping four complementary ways - **coding**, **introns**, **span**, and **isoform** - shown per section below. The first three become BED tracks for a genome browser; `isoform_structure.tsv` is what `fastCDS plot` draws (see [[Plotting]]).
+A protein domain (top) maps down onto the transcript's exon / intron / UTR structure: the domain-coding bases fall in the red CDS blocks, and the boxed region marks its genomic span. `--output all` then reports that one mapping four complementary ways - **coding**, **introns**, **span**, and **isoform** - shown per section below. Each writes a table and a BED track for a genome browser; `isoform_structure.tsv` is what `fastCDS plot` draws (see [[Plotting]]).
 
 ### Coding exons (`--output coding`)
 
@@ -106,6 +106,7 @@ Answers *what is the single genomic envelope of the domain, introns included?* -
 | Output File | Contents |
 |---|---|
 | `domain_span_with_introns.bed` | one row per domain: first -> last coding base, spanning any introns in between |
+| `domain_span_with_introns.tsv` | the same rows, 1-based, with the query's ids and requested aa range |
 
 ```bash
 fastCDS map --index human.idx --bed q.bed --out-dir results --output span
@@ -116,13 +117,14 @@ The same in Python:
 ```python
 result = mapper.map_batch(queries, output="span")
 result.span_bed       # DataFrame, one row per domain
+result.span           # the TSV
 ```
 
 See [Output description](#output-description) for the BED column meanings.
 
 ### Also emitting BED12 (`--bed12`)
 
-`--bed12` is an add-on flag, not an output mode: it writes one extra file, `domain_blocks.bed`, *in addition to* whatever `--output` you chose. Use it to get an IGV-ready BED12 alongside a narrower view such as `coding`. It is a no-op under `--output all` or `--output bed12`, which already write the file.
+`--bed12` is a flag, not an output mode: it writes one extra file, `domain_blocks.bed`, *in addition to* whatever `--output` you chose. Use it to get an IGV-ready BED12 alongside a narrower view such as `coding`. `--output all` always writes the file, with or without the flag. (`--output bed12` was removed in 2.5.0: use `--output span --bed12`, or any other mode, instead.)
 
 | Output File | Contents |
 |---|---|
@@ -135,8 +137,8 @@ fastCDS map --index human.idx --bed q.bed --out-dir results --output coding --be
 The same in Python:
 
 ```python
-# The Python results carry the bed12 rows whenever they're produced:
-result = mapper.map_batch(queries, output="all")
+# bed12=True is --bed12; output="all" always includes it
+result = mapper.map_batch(queries, output="coding", bed12=True)
 result.bed12          # DataFrame, one row per domain
 ```
 
@@ -144,7 +146,7 @@ Field-by-field meaning in [Output description](#output-description).
 
 ## Get the transcript structure (`--output isoform`)
 
-`--output isoform` writes the plot-ready `isoform_structure.tsv`: one row per structural feature of the transcript - `five_prime_UTR`, `CDS`, `three_prime_UTR`, and inferred `intron` rows, one for every space between two exon lines of the GTF, whatever its length (see [Short introns, split exons and programmed frameshifts](#short-introns-split-exons-and-programmed-frameshifts)). CDS exons that the domain only partially covers are *split* into separate rows (the overlapping and non-overlapping portions), and every row carries a `plot_group` string for direct colour mapping.
+`--output isoform` writes the plot-ready `isoform_structure.tsv` (and `isoform_structure.bed`, the transcript of each query as a BED12 track; see [Companion BEDs](#companion-beds)): one row per structural feature of the transcript - `five_prime_UTR`, `CDS`, `three_prime_UTR`, and inferred `intron` rows, one for every space between two exon lines of the GTF, whatever its length (see [Short introns, split exons and programmed frameshifts](#short-introns-split-exons-and-programmed-frameshifts)). CDS exons that the domain only partially covers are *split* into separate rows (the overlapping and non-overlapping portions), and every row carries a `plot_group` string for direct colour mapping.
 
 <p align="center"><img alt="isoform output: the whole transcript structure with the domain marked" src="images/output_isoform.png" width="560"></p>
 
@@ -157,6 +159,7 @@ The same in Python:
 ```python
 result = mapper.map_batch(queries, output="isoform")
 result.isoform        # DataFrame, one row per structural feature
+result.isoform_bed    # isoform_structure.bed
 ```
 
 This is the table you feed to a renderer; see [[Plotting]] for turning it into a transcript diagram. The column layout (including `feature_id` / `feature_part` and the `plot_group` values) is in [Output description](#output-description).
@@ -173,12 +176,12 @@ This is the table you feed to a renderer; see [[Plotting]] for turning it into a
 |---|---|---|---|
 | `coding`  | Where are the CDS exons, and which code the domain? | `domain_cds_segments.tsv` | `domain_cds_segments.bed` |
 | `introns` | Where are the introns, and which lie in the domain span? | `domain_introns.tsv` | `domain_introns.bed` |
-| `span`    | What is the domain's genomic envelope (introns included)? | - | `domain_span_with_introns.bed` |
-| `isoform` | How is the whole transcript organised? | `isoform_structure.tsv` | - |
-| `bed12`   | One IGV-ready BED12 row per domain. | - | `domain_blocks.bed` |
-| `all` (default) | Everything above. | all 3 feature TSVs | all 4 BEDs |
+| `span`    | What is the domain's genomic envelope (introns included)? | `domain_span_with_introns.tsv` | `domain_span_with_introns.bed` |
+| `isoform` | How is the whole transcript organised? | `isoform_structure.tsv` | `isoform_structure.bed` |
+| `all` (default) | Everything above. | the 4 TSVs above | the 4 BEDs above + `domain_blocks.bed` |
+| `--bed12` (flag, any mode) | One IGV-ready BED12 row per domain. | - | `domain_blocks.bed` |
 
-`all` additionally writes `run_metadata.json`. The `--bed12` flag adds `domain_blocks.bed` to any of the first four modes. With `all`, `domain_cds_segments.tsv` and `domain_introns.tsv` repeat the CDS and intron rows of `isoform_structure.tsv` (same rows, same order: about half of the output); this keeps each mode's files the same whatever the mode, and for large runs `--output isoform` (or `coding`) writes them once. Regardless of mode, `domain_mapping_summary.tsv` is always written and `unmapped_domains.tsv` is written on any failure.
+Every mode also writes `run_metadata.json`. The `--bed12` flag adds `domain_blocks.bed` to any mode; `all` always writes it. With `all`, `domain_cds_segments.tsv` and `domain_introns.tsv` repeat the CDS and intron rows of `isoform_structure.tsv` (same rows, same order: about half of the output); this keeps each mode's files the same whatever the mode, and for large runs `--output isoform` (or `coding`) writes them once. Regardless of mode, `domain_mapping_summary.tsv` is always written and `unmapped_domains.tsv` is written on any failure.
 
 `--verbose` prints the thread count (builds with OpenMP) and, at the end, the proteins in the index and the queries processed, mapped and unmapped to stderr; it does not change any output file.
 
@@ -248,17 +251,22 @@ A CDS segment that a domain only partially covers is split into rows that share 
 
 Runs written before this layout have 35 columns: they also carry `domain_id`, `cds_length_mismatch`, `cds_nt_remainder`, `domain_overlap_genomic/cds_nt/aa_start/_end` (equal to the row's own coordinates on `coding_overlap` rows) and `domain_overlap_fraction_of_feature` (always 1 there: it divided by the part, not by the segment), lack `fraction_of_cds_segment_in_domain`, and name the last two columns `exon_number` and `domain_overlap_fraction_of_domain`. `plot`, the interactive HTML, `validate` and the Python API read both layouts.
 
+### `domain_span_with_introns.tsv`
+
+The rows of `domain_span_with_introns.bed`, in the same order, 1-based inclusive: `input_id`, `protein_id`, `transcript_id`, `gene_id`, `gene_name`, `chrom`, `strand`, `aa_start`, `aa_end` (the requested range), `span_genomic_start`, `span_genomic_end` (= `mapped_genomic_start` / `_end` of the summary). The span's metrics (`mapped_length_nt`, `n_coding_segments`, `n_introns_spanned`, `spanned_intron_nt`) are in the summary and not repeated.
+
 ### Companion BEDs
 
-All three are 6-column standard BED (`chrom`, `start_0based`, `end`, `name`, `score=0`, `strand`).
+The first three are 6-column standard BED (`chrom`, `start_0based`, `end`, `name`, `score=0`, `strand`); `isoform_structure.bed` is BED12.
 
 | File | Rows |
 |---|---|
 | `domain_cds_segments.bed` | CDS rows with `overlaps_domain == coding_overlap` |
 | `domain_introns.bed` | intron rows with `overlaps_domain == inside_domain_genomic_span` |
 | `domain_span_with_introns.bed` | one row per domain (genomic envelope, introns included) |
+| `isoform_structure.bed` | one BED12 row per mapped query, structure-only ones included: the transcript, with the exons as blocks (the `five_prime_UTR` / `CDS` / `three_prime_UTR` rows of `isoform_structure.tsv`, adjacent or overlapping pieces joined), the introns as gaps, `thickStart` / `thickEnd` = first / last CDS base, `itemRgb` `0,0,255`. Two queries on the same transcript give two identical rows apart from `name` |
 
-`name` is `protein_id[_domain_id]_<aa_start>-<aa_end>`. No-domain queries contribute zero rows to any companion BED.
+`name` is `protein_id[_domain_id]_<aa_start>-<aa_end>` (`protein_id[_domain_id]_no_domain` for a structure-only query in `isoform_structure.bed`). No-domain queries contribute zero rows to the other companion BEDs.
 
 ### `domain_blocks.bed`
 
@@ -295,7 +303,21 @@ When half or more of the query ids are not in the index, or they come from anoth
 
 ### `run_metadata.json`
 
-Written only with `--output all`. Records `tool` / `version` / `timestamp_utc`, `output_kind`, `annotation_source` (the GTF or index used), `index_format_version`, `coordinate_conventions`, `query_counts` (`{ total, mapped, unmapped, no_domain_mode }`), and `cli` (the full invocation).
+Written by every `--output`. Records:
+
+| Key | Value |
+|---|---|
+| `tool`, `version`, `command`, `timestamp_utc` | `fastCDS`, the version, `map`, the UTC time of the run |
+| `output_kind`, `bed12` | `--output`, and whether `domain_blocks.bed` was written (`--bed12`, or `all`) |
+| `annotation_source` | absolute path of the GTF or index loaded (symbolic links kept; the path as typed is in `cli`) |
+| `annotation_kind` | `index` or `gtf`: what was loaded (`index --gtf ... --bed` maps from the GTF it parsed) |
+| `annotation_size_bytes` | its size. It tells a moved or replaced file apart, but equal sizes do not prove two files are the same |
+| `index_format_version` | format of the index loaded (3, 4 or 5); `null` for a GTF |
+| `coordinate_conventions` | BED 0-based half-open; TSV and aa 1-based inclusive |
+| `query_counts` | `{ total, mapped, unmapped, no_domain_mode }` |
+| `cli` | the full invocation |
+
+`fastCDS validate` reads it to find the run's annotation (see [Checking a run against sequence](#checking-a-run-against-sequence-fastcds-validate)) and records its own run in `validation_metadata.json`, never in this file.
 
 ### MANE Select / Ensembl Canonical
 
@@ -378,10 +400,12 @@ fastCDS validate --results results/ --genome GRCh38.fa --proteins protein.faa.gz
 fastCDS validate --results results/ --genome GRCh38.fa --transcripts rna.fna.gz        # report and correct
 ```
 
-`--proteins` translates the bases `map` reported and compares them with the source proteins. `--transcripts` aligns each mRNA to its exons, lists every genome/mRNA difference (`validation_differences.tsv`) and corrects the domain coordinates. The results go to two tables: `validation_summary.tsv`, one row per query with a range (`map`'s coordinates, the protein check at them, `map_*`, and the corrected coordinates; `validation_summary.bed` draws them), and `validation_transcripts.tsv`, one row per placed transcript (its protein and its mRNA). Every column is always there, `NA` when the input that gives it was not passed. The run's own files are not modified; the `map` runs validate makes itself go to `validate_work/`. Options are in the [README](https://github.com/SotoLF/fastCDS#checking-a-run-against-sequence) and `fastCDS validate --help`; every table column is listed in [docs/VALIDATE_TABLES.md](https://github.com/SotoLF/fastCDS/blob/main/docs/VALIDATE_TABLES.md).
+`--proteins` translates the bases `map` reported and compares them with the source proteins. `--transcripts` aligns each mRNA to its whole annotated transcript (UTRs included; for a run without `isoform_structure.tsv` the structure is regenerated from the run's annotation, see below), lists every genome/mRNA difference (`validation_differences.tsv`) and corrects the domain coordinates. The results go to two tables: `validation_summary.tsv`, one row per query with a range (`map`'s coordinates, the protein check at them, `map_*`, and the corrected coordinates; `validation_summary.bed` draws them), and `validation_transcripts.tsv`, one row per placed transcript (its protein and its mRNA). Every column is always there, `NA` when the input that gives it was not passed. The run's own files are not modified; the `map` runs validate makes itself go to `validate_work/`. Options are in the [README](https://github.com/SotoLF/fastCDS#checking-a-run-against-sequence) and `fastCDS validate --help`; every table column is listed in [docs/VALIDATE_TABLES.md](https://github.com/SotoLF/fastCDS/blob/main/docs/VALIDATE_TABLES.md).
 
 For RefSeq, NCBI's own transcript-genome alignments can replace validate's: pass the BAMs of the annotation release (`RefSeq_transcripts_alignments/*_knownrefseq_alns.bam` and `*_modelrefseq_alns.bam`) with `--alignments`. Any spliced BAM/SAM works (`minimap2 -ax splice --eqx`). Transcripts without a usable record are aligned by validate, and `alignment_source` in `validation_transcripts.tsv` says which alignment was used.
 
-When the run's annotation is known (`--index` / `--gtf`, or `run_metadata.json`), validate also checks the other placements of each transcript: RefSeq copies on PAR, alternate loci and fix patches (`NM_x.2_1`, ...) and GENCODE `_PAR_Y` copies. The same queries are mapped onto each copy and checked like the run's own placement; the columns `n_copies`, `n_copies_matching_protein` / `n_copies_matching_cds` and `n_copies_unchecked_protein` / `n_copies_unchecked_cds` count them, and `validation_transcripts_copies.tsv` / `validation_summary_copies.tsv` show each one with the columns of the run's tables: for example, SHANK3 differs from chr22 but is identical to the fix patch `NW_015148969.2`. `--no-copies` skips this.
+**The run's annotation.** validate takes `--index` / `--gtf` when given (its type is read from the file, not its name; a compressed GTF is refused, as `map` reads plain GTFs), and otherwise the annotation `run_metadata.json` records, only if it can be checked: an absolute path that still exists, with the recorded size and kind. A moved, deleted or replaced file, or a relative path without a recorded size (runs before 2.5.0 wrote the path as typed), is not used; validate says why. The size flags a moved or replaced file, but equal sizes do not prove the same file. The annotation regenerates the structure when needed, lists copies and reads recovered queries; without it, `--transcripts` / `--alignments` need a run with `isoform_structure.tsv`, and copies are not checked.
+
+When the run's annotation is known, validate also checks the other placements of each transcript: RefSeq copies on PAR, alternate loci and fix patches (`NM_x.2_1`, ...) and GENCODE `_PAR_Y` copies. The same queries are mapped onto each copy and checked like the run's own placement; the columns `n_copies`, `n_copies_matching_protein` / `n_copies_matching_cds` and `n_copies_unchecked_protein` / `n_copies_unchecked_cds` count them, and `validation_transcripts_copies.tsv` / `validation_summary_copies.tsv` show each one with the columns of the run's tables: for example, SHANK3 differs from chr22 but is identical to the fix patch `NW_015148969.2`. `--no-copies` skips this.
 
 validate's own alignment extends identical stretches, re-anchors on the next 20 shared bases, and aligns the stretch in between with affine gap costs (`--align-scoring`, default `1,-3,-10,-1`, chosen to reproduce NCBI's RefSeq alignments; ties put gaps 3' as NCBI does), so a block of unrelated bases becomes the insertion, deletion and substitutions that explain it. When fewer than 20 shared bases are left after a difference, the rest of the exons is aligned if that scores above 0; otherwise those bases stay unplaced. An indel in a repeat is placed 3'-most (HGVS) and flagged; `equivalent_start` / `equivalent_end` give the range of placements that describe the same change.

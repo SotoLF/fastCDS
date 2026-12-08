@@ -38,7 +38,7 @@ import pandas as pd
 from ._result import MappingResult, read_results_dir
 
 
-_VALID_OUTPUTS = {"coding", "introns", "span", "isoform", "bed12", "all"}
+_VALID_OUTPUTS = {"coding", "introns", "span", "isoform", "all"}
 
 
 def _discover_binary() -> str:
@@ -236,7 +236,7 @@ class Mapper:
             aa_start: int | None = None,
             aa_end: int | None = None,
             domain_id: str | None = None,
-            *, output: str = "all",
+            *, output: str = "all", bed12: bool = False,
             keep_outputs: str | bool = False) -> MappingResult:
         """Single-query convenience wrapper around `.map_batch`."""
         return self.map_batch([{
@@ -244,11 +244,11 @@ class Mapper:
             "aa_start": aa_start,
             "aa_end": aa_end,
             "domain_id": domain_id,
-        }], output=output, keep_outputs=keep_outputs)
+        }], output=output, bed12=bed12, keep_outputs=keep_outputs)
 
     def map_batch(self,
                   queries: Iterable[dict[str, Any]] | pd.DataFrame,
-                  *, output: str = "all",
+                  *, output: str = "all", bed12: bool = False,
                   keep_outputs: str | bool = False) -> MappingResult:
         """Map a batch of queries in a single binary invocation.
 
@@ -261,8 +261,11 @@ class Mapper:
             Otherwise 1 <= aa_start <= aa_end (whole numbers); an invalid range, an
             id with whitespace or a domain_id with a tab / line break raises
             ValueError before the binary runs. A DataFrame is unpacked row-wise.
-        output : {"coding","introns","span","isoform","bed12","all"}
+        output : {"coding","introns","span","isoform","all"}
             Forwarded to ``--output``. Default: ``all``.
+        bed12 : bool
+            ``--bed12``: also write ``domain_blocks.bed`` (``result.bed12``)
+            with any ``output``; ``all`` always writes it. Default: False.
         keep_outputs : bool | str
             False (default) — write the binary's outputs to a tempdir,
                 read them back, then clean up.
@@ -271,6 +274,9 @@ class Mapper:
             str             — use the given path as the output directory
                 (created if missing) and leave the files in place.
         """
+        if output == "bed12":
+            raise ValueError('output="bed12" was removed in 2.5.0; use bed12=True '
+                             'with any output (e.g. output="span", bed12=True)')
         if output not in _VALID_OUTPUTS:
             raise ValueError(
                 f"output must be one of {sorted(_VALID_OUTPUTS)}, got {output!r}")
@@ -302,7 +308,7 @@ class Mapper:
             os.makedirs(out_dir, exist_ok=True)
         ok = False
         try:
-            self._run(bed_path=bed_path, out_dir=out_dir, output=output)
+            self._run(bed_path=bed_path, out_dir=out_dir, output=output, bed12=bed12)
             result = read_results_dir(out_dir)
             if keep_outputs is False:
                 # the directory is about to disappear: a stale path would mislead
@@ -320,7 +326,8 @@ class Mapper:
     # ------------------------------------------------------------------ #
     # Internals
     # ------------------------------------------------------------------ #
-    def _run(self, *, bed_path: str, out_dir: str, output: str) -> None:
+    def _run(self, *, bed_path: str, out_dir: str, output: str,
+             bed12: bool = False) -> None:
         cmd = [
             self.binary,
             "map",
@@ -329,6 +336,8 @@ class Mapper:
             "--out-dir", out_dir,
             "--output", output,
         ]
+        if bed12:
+            cmd += ["--bed12"]
         if self.threads > 1:
             cmd += ["--threads", str(self.threads)]
         if self.batch_size > 0:
@@ -355,7 +364,7 @@ def map_query(protein_id: str,
               aa_end: int | None = None,
               domain_id: str | None = None,
               *, index, binary=None,
-              output: str = "all",
+              output: str = "all", bed12: bool = False,
               keep_outputs: str | bool = False) -> MappingResult:
     """One-shot mapping without creating a Mapper instance yourself.
 
@@ -363,4 +372,4 @@ def map_query(protein_id: str,
     """
     return Mapper(index=index, binary=binary).map(
         protein_id, aa_start=aa_start, aa_end=aa_end, domain_id=domain_id,
-        output=output, keep_outputs=keep_outputs)
+        output=output, bed12=bed12, keep_outputs=keep_outputs)

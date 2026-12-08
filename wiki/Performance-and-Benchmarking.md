@@ -17,7 +17,7 @@ Median of 3 reps, single core:
 | 10,000 | 5.5 s | 974 MB | 3.3 s | 974 MB |
 | 100,000 | 37 s | 2,126 MB | 17.6 s | 2,125 MB |
 
-Effective throughput at 100k is roughly 2,800 q/s producing all outputs and 5,700 q/s for a single isoform TSV; the difference is that the full-output path writes four TSVs and three BEDs versus one TSV. The constant ~1.5 s floor at small N is index loading, per-query cost is roughly linear and dominated by output formatting, and memory grows because output strings accumulate before being written.
+Effective throughput at 100k is roughly 2,800 q/s producing all outputs and 5,700 q/s for a single isoform TSV; the difference is that the full-output path writes five TSVs and five BEDs (the summary included) versus the isoform TSV and BED. These figures predate 2.5.0; the isoform BED and the span TSV added in 2.5.0 cost about 3–5% at 100k queries. The constant ~1.5 s floor at small N is index loading, per-query cost is roughly linear and dominated by output formatting, and memory grows because output strings accumulate before being written.
 
 ### Parallelism and memory: `--threads` x `--batch-size`
 

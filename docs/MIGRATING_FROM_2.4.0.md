@@ -39,6 +39,12 @@ What changes in fastCDS 2.5.0 for a pipeline written against fastCDS 2.4.0 (GitH
 - A row with a tab is split on tabs, so a `domain_id` may contain spaces; rows without tabs are split on whitespace as before.
 - `input_id` is a label and need not be unique; a query is identified by `input_id` + `protein_id` + `aa_start` / `aa_end` (see the wiki, *Mapping*).
 
+**Output selection:** `--output bed12` is removed: `domain_blocks.bed` is the `--bed12` flag, which adds it to any `--output` (`--output span --bed12` writes the summary, the span BED and the BED12). `--output all` still writes it. `--output bed12` now exits `1` with that hint.
+
+**New files:** `--output span` also writes `domain_span_with_introns.tsv` (the span BED rows, 1-based, with the query's ids and aa range) and `--output isoform` also writes `isoform_structure.bed` (each query's transcript as a BED12 row); `--output all` writes both. Existing files are unchanged.
+
+**`run_metadata.json`** is written by every `--output` (2.4.0: `all` only) and records more of the run: `command` (`map`), `bed12`, `annotation_kind` (`index` / `gtf`), `annotation_size_bytes`, and `annotation_source` as an absolute path (2.4.0: the path as typed, unescaped, so a path with `"` or `\` gave invalid JSON). `index_format_version` is now the format of the index loaded (3, 4 or 5; `null` for a GTF); 2.4.0 wrote its own format whatever the index.
+
 **Exit status:** `map` and `index` now exit `1` when an output cannot be written whole (disk full, I/O error), naming the file; 2.4.0 exited `0` and printed `Wrote` for a truncated file.
 
 ## `validate`
@@ -58,12 +64,18 @@ A truncated or malformed `map` table (last line cut, missing fields, a bad numbe
 
 **Protein statuses** (`genome_vs_protein`, `map_vs_protein`, `corrected_vs_protein`, and the new `mrna_vs_protein`): `frameshift` is gone. Two sequences of the same length that differ are `substitution`, however many residues differ and wherever they are (2.4.0 called more than 10 differences, or 3 or more covering over half their stretch, `frameshift`); `n_residue_diffs` and `diff_positions` list every difference as before, and the note `premature_stop` is added whenever the genome reads a stop among them. A different length is still `indel`. In `validation_summary.bed` (2.4.0 `adjusted_domains.bed`), orange is left for `indel` and `not_compared`: a domain 2.4.0 coloured orange as `frameshift` takes the colour of its `coordinate_status` (red adjusted, grey unchanged, blue recovered).
 
-New option: `--recover-beyond-length` (with `--alignments` and `--proteins`) places queries `map` refused as `domain_beyond_protein_length`.
+**Always the whole transcript:** the mRNA is aligned to the exons, UTRs included, whatever `--output` the run used; the column `aligned_on` is removed (it was `cds` for `--output coding` runs, where 2.4.0 aligned the CDS only, with `mrna_unaligned_terminal_nt` = `NA`). A run without `isoform_structure.tsv` has its structure regenerated from the run's annotation (`validate_work/structure`). The annotation is `--index` / `--gtf` (type read from the file, not the name) or, failing that, the one `run_metadata.json` records, used only when it is at an absolute path with the recorded size and kind; 2.4.0 used any recorded path that existed, relative ones resolved from the current directory. With `--transcripts` / `--alignments`, a `coding`, `introns` or `span` run made by 2.4.0 (no `run_metadata.json`) now needs `--index`; 2.4.0 aligned the CDS only (`coding`) or stopped (`introns`, `span`). `--proteins` alone is unchanged.
+
+New file: `validation_metadata.json` records what the validate run used (the `map` run, the annotation and its origin, the structure, inputs, options, whether recovery ran, files written).
+
+New: with `--proteins` and `--alignments`, validate also places the queries `map` refused as `domain_beyond_protein_length` (`coordinate_status` = `recovered`), through each transcript's `--alignments` record; there is no option (a `--recover-beyond-length` flag of the 2.5.0 development branch was removed: recovery is automatic). Without either input nothing is recovered, as in 2.4.0.
 
 ## Python API
 
 - `MappingResult.by_input_id` returns exactly the BED rows of that label's queries (2.4.0 matched names as a regular expression / substring).
 - `MappingResult.write` writes booleans as `true` / `false`, so a written result reads back with the same types.
 - `read_results_dir` types `fraction_domain_in_largest_cds_segment` (float) and `is_single_cds_segment` (boolean), and their 2.4.0 names.
+- `MappingResult.span` (`domain_span_with_introns.tsv`) and `MappingResult.isoform_bed` (`isoform_structure.bed`); `by_input_id` also slices them.
+- `output="bed12"` is refused (`ValueError`); pass `bed12=True` with any `output` (`Mapper.map`, `map_batch`, `map_query`).
 - `Mapper.map` / `map_batch` raise `ValueError` for an invalid range, an id with whitespace, or a `domain_id` with a tab or line break; the temporary output directory is always removed.
 - Plots (`plot`, `plot_all`, the HTML viewers and the CLI) draw one query at a time: a label shared by several queries gets one key per query (`<input_id>__<protein>_<start>-<end>`).
