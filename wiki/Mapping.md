@@ -317,7 +317,7 @@ Written by every `--output`. Records:
 | `query_counts` | `{ total, mapped, unmapped, no_domain_mode }` |
 | `cli` | the full invocation |
 
-`fastCDS validate` reads it to find the run's annotation (see [Checking a run against sequence](#checking-a-run-against-sequence-fastcds-validate)).
+`fastCDS validate` reads it to find the run's annotation (see [Checking a run against sequence](#checking-a-run-against-sequence-fastcds-validate)) and records its own run in `validation_metadata.json`, never in this file.
 
 ### MANE Select / Ensembl Canonical
 

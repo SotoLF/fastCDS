@@ -213,3 +213,35 @@ def test_validate_does_not_touch_the_run_metadata(binary, tmp_path):
     # the regenerated structure has its own metadata, inside validate_work/
     inner = json.loads((res / "validate_work" / "structure" / "run_metadata.json").read_text())
     assert inner["output_kind"] == "isoform"
+
+
+def test_validation_metadata(binary, tmp_path):
+    """validation_metadata.json records the run read, the annotation used and
+    where the structure came from, the inputs, options and files written."""
+    c = case(binary, tmp_path)
+    res = map_run(binary, c, tmp_path / "m", "coding")
+    validate(c, res, tmp_path / "v")
+    meta = json.loads((tmp_path / "v" / fv.METADATA_FILE).read_text())
+    assert (meta["tool"], meta["command"]) == ("fastCDS", "validate")
+    assert meta["results"] == str(res)
+    assert meta["map_run"]["output_kind"] == "coding"
+    assert meta["annotation"] == {"source": str(c["idx"]), "kind": "index",
+                                  "size_bytes": os.path.getsize(c["idx"]),
+                                  "origin": "run_metadata"}
+    assert meta["structure_source"] == "validate_work/structure"
+    assert meta["inputs"]["genome"]["path"] == str(c["fa"])
+    assert meta["inputs"]["alignments"] is None
+    assert meta["options"]["short_gap_nt"] == fv.SHORT_GAP_NT
+    assert meta["copies_checked"] is True
+    assert meta["files"] == ["validation_summary.tsv", "validation_summary.bed",
+                             "validation_transcripts.tsv", "validation_differences.tsv",
+                             "validation_summary_copies.tsv",
+                             "validation_transcripts_copies.tsv"]
+    # an isoform run with its annotation gone: structure from the run, no annotation
+    iso = map_run(binary, c, tmp_path / "iso", "isoform")
+    os.remove(c["idx"])
+    validate(c, iso, tmp_path / "w", transcripts=False)
+    meta = json.loads((tmp_path / "w" / fv.METADATA_FILE).read_text())
+    assert (meta["annotation"], meta["structure_source"], meta["copies_checked"]) == (
+        None, "run:isoform_structure.tsv", False)
+    assert "does not exist" in meta["annotation_notes"][0]

@@ -38,6 +38,10 @@ the run, or in --out-dir):
   validation_summary_copies.tsv, validation_transcripts_copies.tsv
                               the same for every copy of a run transcript on
                               another contig (patch, alt locus, PAR)
+  validation_metadata.json    what the run used: the map run, the annotation
+                              and where it came from, the structure, inputs,
+                              options and files (map's run_metadata.json is
+                              never written)
 
 Every column is always present, NA when the input that gives it was not
 passed. The map runs validate makes itself go to validate_work/.
@@ -88,6 +92,9 @@ TRANSCRIPTS_FILE = "validation_transcripts.tsv"
 DIFFERENCES_FILE = "validation_differences.tsv"
 SUMMARY_COPIES_FILE = "validation_summary_copies.tsv"
 TRANSCRIPTS_COPIES_FILE = "validation_transcripts_copies.tsv"
+# What the validate run used (never run_metadata.json: that is map's, and
+# --out-dir defaults to the map run).
+METADATA_FILE = "validation_metadata.json"
 # map runs validate makes itself (structure, copies, recovered queries).
 WORK_DIR = "validate_work"
 
@@ -556,6 +563,87 @@ def read_run(results: str, prefer_utr: bool = True) -> tuple[list[Query], bool]:
             raise _table_error(seg_path, reader.line_num, f"bad value ({exc})") from None
         close_block()
     return queries, has_utr
+
+
+def software_version() -> str:
+    """The version, as fastCDS.__version__ (this module also runs on its own):
+    the VERSION file of a source checkout, else the installed package."""
+    top = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+    if os.path.isfile(os.path.join(top, "VERSION")) and \
+            os.path.isfile(os.path.join(top, "CMakeLists.txt")):
+        with open(os.path.join(top, "VERSION")) as fh:
+            return fh.read().strip()
+    try:
+        from importlib.metadata import version
+        return version("fastCDS")
+    except Exception:
+        return "unknown"
+
+
+def _file_info(path: str | None) -> dict | None:
+    if not path:
+        return None
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        size = None
+    return {"path": os.path.abspath(path), "size_bytes": size}
+
+
+MAP_RUN_KEYS = ("version", "output_kind", "bed12", "annotation_source", "annotation_kind",
+                "annotation_size_bytes", "index_format_version")
+
+
+def write_validation_metadata(path: str, *, results: str, run_meta: dict | None,
+                              ann: "Annotation | None", notes: list[str],
+                              structure_source: str, args, copies_checked: bool,
+                              n_queries: int, n_recovered: int, out_dir: str,
+                              cli: list[str]) -> None:
+    """validation_metadata.json: what this validate run read and wrote."""
+    import time
+    files = [f for f in (SUMMARY_FILE, SUMMARY_BED, TRANSCRIPTS_FILE, DIFFERENCES_FILE,
+                         SUMMARY_COPIES_FILE, TRANSCRIPTS_COPIES_FILE)
+             if os.path.exists(os.path.join(out_dir, f))]
+    meta = {
+        "tool": "fastCDS",
+        "version": software_version(),
+        "command": "validate",
+        "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "results": os.path.abspath(results),
+        "map_run": ({k: run_meta.get(k) for k in MAP_RUN_KEYS}
+                    if run_meta is not None else None),
+        "annotation": (None if ann is None else {
+            "source": ann.path, "kind": ann.kind, "size_bytes": ann.size_bytes,
+            "origin": ann.origin}),
+        "annotation_notes": notes,
+        "structure_source": structure_source,
+        "inputs": {
+            "genome": _file_info(args.genome),
+            "proteins": _file_info(args.proteins),
+            "transcripts": _file_info(args.transcripts),
+            "alignments": [_file_info(a) for a in args.alignments or []] or None,
+            "id_map": _file_info(args.id_map),
+            "transcript_id_map": _file_info(args.transcript_id_map),
+            "chrom_alias": _file_info(args.chrom_alias),
+        },
+        "options": {
+            "no_copies": bool(args.no_copies),
+            "recover_beyond_length": bool(args.recover_beyond_length),
+            "max_positions": args.max_positions,
+            "align_scoring": [float(x) for x in args.align_scoring.split(",")],
+            "short_gap_nt": SHORT_GAP_NT,
+        },
+        "copies_checked": copies_checked,
+        "query_counts": {"mapped": n_queries, "recovered": n_recovered},
+        "files": files,
+        "cli": cli,
+    }
+    try:
+        with open(path, "w") as fh:
+            json.dump(meta, fh, indent=2)
+            fh.write("\n")
+    except OSError as exc:
+        raise SystemExit(f"could not write {path} completely ({exc})") from None
 
 
 def find_binary() -> str | None:
@@ -3598,7 +3686,7 @@ def main(argv: list[str] | None = None) -> int:
     os.makedirs(out_dir, exist_ok=True)
     if args.index and args.gtf:
         p.error("pass --index or --gtf, not both")
-    ann, _, notes = resolve_annotation(args.index or args.gtf, args.results)
+    ann, run_meta, notes = resolve_annotation(args.index or args.gtf, args.results)
     annotation = ann.path if ann else None
     for note in notes:
         if ann is not None:
@@ -3612,6 +3700,7 @@ def main(argv: list[str] | None = None) -> int:
     run_dir = args.results
     want_tx = bool(args.transcripts or args.alignments)
     seg = segment_file(run_dir, want_tx)
+    structure_source = f"run:{os.path.basename(seg)}" if seg else None
     if seg is None or (want_tx and not seg.endswith(SEGMENT_FILES[0])):
         if annotation is None:
             need = SEGMENT_FILES[0] if want_tx else " or ".join(SEGMENT_FILES)
@@ -3620,6 +3709,7 @@ def main(argv: list[str] | None = None) -> int:
                              f"known{why}; pass --index (or --gtf) so the structure can be "
                              "regenerated")
         run_dir = regenerate_structure(args.results, annotation, out_dir)
+        structure_source = f"{WORK_DIR}/structure"
     queries, has_utr = read_run(run_dir, want_tx)
     if want_tx and not has_utr:
         raise SystemExit(f"{run_dir}: no isoform_structure.tsv to align the transcripts to")
@@ -3769,6 +3859,12 @@ def main(argv: list[str] | None = None) -> int:
             print("[validate] copies: no transcript of the run is annotated on "
                   "another contig", file=sys.stderr)
 
+    write_validation_metadata(
+        os.path.join(out_dir, METADATA_FILE), results=args.results, run_meta=run_meta,
+        ann=ann, notes=notes, structure_source=structure_source, args=args,
+        copies_checked=copies is not None, n_queries=len(queries),
+        n_recovered=len(recovered), out_dir=out_dir,
+        cli=list(sys.argv[1:] if argv is None else argv))
     print(f"[validate] tables written to {out_dir}", file=sys.stderr)
     return 0
 
