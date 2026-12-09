@@ -79,17 +79,24 @@ Per assembly:
 
 Not every protein segment exists in the genome assembly. When a transcript has extra bases that are missing from both the main chromosome and every genome patch, even NCBI cannot place those bases anywhere in the assembly. Those unresolvable tiles are removed before scoring so that accuracy is measured only on tiles that actually exist in the genome (on the main chromosome or on a patch).
 
-```mermaid
-flowchart TD
-    T["All human RefSeq coding transcripts: GRCh38 = 69,633 | GRCh37 = 67,161"]
-    T --> C["No sequence differences: GRCh38 = 69,457 | GRCh37 = 64,908"]
-    T --> D["With sequence or translation differences: GRCh38 = 176 | GRCh37 = 2,253"]
-    C --> CW["Whole-protein check: GRCh38 = 69,456 / 69,457 exact | GRCh37 = 64,907 / 64,908 exact"]
-    D --> DT["Cut into 20-aa tiles: GRCh38 = 20,649 | GRCh37 = 188,629"]
-    DT --> U["Excluded - sequence absent from main chromosome and all patches: GRCh38 = 83 | GRCh37 = 2,779"]
-    DT --> R["Test set - resolvable tiles: GRCh38 = 20,566 | GRCh37 = 185,850"]
-    R --> RP["Complete on main chromosome: GRCh38 = 19,232 | GRCh37 = 184,076"]
-    R --> RPa["Complete only on a patch or alternate region: GRCh38 = 1,334 | GRCh37 = 1,774"]
+```text
+GRCh38: 69,633 human RefSeq coding transcripts (0 excluded)
+├── 69,457 matching the genome (99.75%) ──► 1 whole-protein check each (69,456 / 69,457 exact)
+└── 176 with differences (0.25%) [A1=88, A2=18, B=56, C=3, D=11] ──► 20,649 tiles (20 aa, step 10 aa)
+    ├── 83 unresolvable tiles (0.40%) [missing from main chromosome and every patch: 20 partial, 63 completely absent]
+    │   └── excluded from test (even NCBI has no complete coordinates in GRCh38.p14)
+    └── 20,566 resolvable tiles (99.60%) ◄── test set (all 176 transcripts have ≥1 resolvable tile)
+        ├── 19,232 complete on the main chromosome
+        └──  1,334 complete only on a genome patch or alternate region (283 partial + 1,051 absent on main chromosome)
+
+GRCh37: 67,161 human RefSeq coding transcripts (0 excluded)
+├── 64,908 matching the genome (96.65%) ──► 1 whole-protein check each (64,907 / 64,908 exact)
+└── 2,253 with differences (3.35%) [A1=1,669, A2=158, B=369, C=46, D=11] ──► 188,629 tiles (20 aa, step 10 aa)
+    ├── 2,779 unresolvable tiles (1.47%) [missing from main chromosome and every patch: 780 partial, 1,999 completely absent]
+    │   └── excluded from test (includes 3 transcripts with 0 resolvable tiles anywhere in GRCh37.p13)
+    └── 185,850 resolvable tiles (98.53%) ◄── test set (2,250 of 2,253 transcripts have ≥1 resolvable tile)
+        ├── 184,076 complete on the main chromosome
+        └──   1,774 complete only on a genome patch or alternate region (427 partial + 1,347 absent on main chromosome)
 ```
 
 ### Accuracy by category and mode (resolvable tiles)
