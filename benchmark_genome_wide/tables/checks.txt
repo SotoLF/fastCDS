@@ -1,6 +1,6 @@
-grch38: 20265 tiles, 165 discordant transcripts
+grch38: 20649 tiles, 176 discordant transcripts
 grch38: tiles counted correct without a complete reference: 0
 grch38: discordant transcripts without a type: 0
-grch37: 188245 tiles, 2242 discordant transcripts
+grch37: 188629 tiles, 2253 discordant transcripts
 grch37: tiles counted correct without a complete reference: 0
 grch37: discordant transcripts without a type: 0

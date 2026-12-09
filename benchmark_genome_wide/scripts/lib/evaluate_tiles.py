@@ -129,7 +129,10 @@ def classify(E, state, row, contig, G):
     return "correct", "-"
 
 
-def tx_type(cds_offset, events):
+def tx_type(cds_offset, events, classes=""):
+    cls_set = set(classes.split(",")) if classes and classes != "-" else set()
+    if cls_set & {"ribosomal_slippage", "transl_except", "translation_exception"}:
+        return "D"
     k = {e["kind"] for e in events}
     if any((e["kind"] == "clip" and e["mrna_start"] == "1") or
            (e["kind"] == "ins" and int(e["mrna_start"]) <= cds_offset + 1 <= int(e["mrna_end"]))
@@ -181,7 +184,7 @@ def main():
     events = defaultdict(list)
     for e in R(a.truth / "events.tsv"):
         events[e["transcript_id"]].append(e)
-    ttype = {t: tx_type(int(r["cds_offset"]), events[t]) for t, r in txinfo.items()}
+    ttype = {t: tx_type(int(r["cds_offset"]), events[t], r["classes"]) for t, r in txinfo.items()}
     res_truth = defaultdict(dict)
     for r in R(a.truth / "residues.tsv.gz"):
         res_truth[r["transcript_id"]][int(r["residue"])] = (int(r["g1"]), int(r["g2"]), int(r["g3"]))
@@ -417,7 +420,7 @@ def main():
         tx_rows.append(row)
     if "bamplacements" in have:
         summ_any_by_type = {ty: [sum(r["any_placement_all_correct"] for r in tx_rows if r["type"] == ty),
-                                 sum(1 for r in tx_rows if r["type"] == ty)] for ty in ("A1", "A2", "B", "C")}
+                                 sum(1 for r in tx_rows if r["type"] == ty)] for ty in ("A1", "A2", "B", "C", "D")}
     else:
         summ_any_by_type = None
     write(out / "transcript_results.tsv", tx_rows)
@@ -453,7 +456,7 @@ def main():
         summ.setdefault("transcripts_all_evaluable_tiles_correct_by_type", {})[m] = {
             ty: [sum(r[f"{m}_all_evaluable_correct"] for r in tx_rows if r["type"] == ty),
                  sum(r[f"{m}_all_evaluable_map_placed_correct"] for r in tx_rows if r["type"] == ty),
-                 sum(1 for r in tx_rows if r["type"] == ty)] for ty in ("A1", "A2", "B", "C")}
+                 sum(1 for r in tx_rows if r["type"] == ty)] for ty in ("A1", "A2", "B", "C", "D")}
         summ.setdefault("transcripts_all_evaluable_map_placed_tiles_correct", {})[m] = sum(
             r[f"{m}_all_evaluable_map_placed_correct"] for r in tx_rows)
         summ["overlaps"][m] = dict(ov[m])

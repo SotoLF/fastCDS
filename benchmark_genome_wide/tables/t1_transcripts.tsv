@@ -1,17 +1,17 @@
 assembly	status	discordance_type	transcripts	pct_of_total
 grch38	concordant	-	69457	99.75
-grch38	discordant	-	165	0.24
+grch38	discordant	-	176	0.25
 grch38	discordant	A1 (substitutions only)	88	0.126
 grch38	discordant	A2 (bases only in the genome)	18	0.026
 grch38	discordant	B (bases only in the mRNA)	56	0.080
 grch38	discordant	C (CDS start outside the chromosome)	3	0.004
-grch38	excluded:translation_mismatch	-	11	0.02
+grch38	discordant	D (translation exception (ribosomal slippage / transl_except))	11	0.016
 grch38	total	-	69633	100.00
 grch37	concordant	-	64908	96.65
-grch37	discordant	-	2242	3.34
+grch37	discordant	-	2253	3.35
 grch37	discordant	A1 (substitutions only)	1669	2.485
 grch37	discordant	A2 (bases only in the genome)	158	0.235
 grch37	discordant	B (bases only in the mRNA)	369	0.549
 grch37	discordant	C (CDS start outside the chromosome)	46	0.068
-grch37	excluded:translation_mismatch	-	11	0.02
+grch37	discordant	D (translation exception (ribosomal slippage / transl_except))	11	0.016
 grch37	total	-	67161	100.00

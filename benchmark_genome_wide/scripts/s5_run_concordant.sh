@@ -2,7 +2,7 @@
 # Step 5: concordant transcripts, one whole-protein query each: fastCDS map and
 # validate (internal, bam, bamplacements), then scored against the concordant_whole rows
 # of the truth (exact / seq_equivalent / alt_placement / wrong / missing).
-# Batches of 10,000 proteins; same options as step 3.
+# Single batch by default (set CONC_TX_PER_BATCH>0 to split); same options as step 3.
 #
 #   scripts/s5_run_concordant.sh grch38|grch37
 # Queries: <asm>/inputs/queries_concordant.tsv.gz; truth: <asm>/truth (TRUTH_DIR=...).

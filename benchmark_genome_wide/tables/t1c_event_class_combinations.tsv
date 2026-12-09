@@ -3,10 +3,12 @@ grch38	substitution	88
 grch38	indel_simple,substitution	20
 grch38	indel_repeat	19
 grch38	complex,substitution	18
+grch38	ribosomal_slippage	10
 grch38	complex	6
 grch38	indel_repeat,substitution	5
 grch38	unaligned_end	3
 grch38	complex,substitution,unaligned_end	2
+grch38	transl_except	1
 grch38	complex,indel_repeat	1
 grch38	complex,indel_repeat,indel_simple,substitution	1
 grch38	complex,indel_repeat,substitution	1
@@ -21,6 +23,9 @@ grch37	complex,substitution	31
 grch37	indel_simple,substitution	22
 grch37	substitution,unaligned_end	13
 grch37	complex,indel_repeat,substitution	10
+grch37	ribosomal_slippage	7
 grch37	complex,indel_simple,substitution	4
+grch37	ribosomal_slippage,substitution	3
 grch37	complex,indel_repeat	2
 grch37	complex,indel_repeat,indel_simple,substitution	1
+grch37	transl_except	1

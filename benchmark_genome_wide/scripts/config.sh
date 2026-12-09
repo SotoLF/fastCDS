@@ -18,20 +18,20 @@ SAMTOOLS=${SAMTOOLS:-samtools}         # s1 only (samtools view of NCBI's BAM)
 KEEP=${KEEP:-0}
 
 # Parameters of the published runs
-# The fastCDS code they ran (commit 426694e, tree 622fa849): git ids of what
+# The fastCDS code they ran (index format v6): git ids of what
 # builds the binary and of validate. Only this code is compared, not the whole
 # repository, so any later commit that leaves it unchanged (docs, this
 # benchmark) runs the same fastCDS.
-PUBLISHED_CODE="src:f3e9374a07721ad2274f042e552c9750a80365c6
-include:b8163202400ea15d9db32e452f6b2789616f80b1
-CMakeLists.txt:21eae0572200a0905c3a833f0a8789d2f6be6387
-python/fastCDS/validate.py:5216afbf92ecf8a716a243911ceadb8d9e4b2600"
+PUBLISHED_CODE="src:6a577021a69636528d9b7ed16580f2f60234da63
+include:270830ee317ed15348817c3222c80a3aee44d25c
+CMakeLists.txt:e914709fda0309e7c7f5ed089011c9463e0ec938
+python/fastCDS/validate.py:a151e4bdda76a7c8abd8be2f5fea74a1908a3d9c"
 WINDOW=20; STEP=10; TILING=w${WINDOW}_s${STEP}          # tiles of 20 aa every 10 aa
-TILE_TX_PER_BATCH=100        # discordant transcripts per batch (all tiles of a transcript in one batch)
-CONC_TX_PER_BATCH=10000      # concordant proteins per batch
-THREADS=8                    # fastCDS map --threads
-MAP_BATCH_SIZE=5000          # fastCDS map --batch-size
-MEM_LIMIT_GB=8               # ulimit -v of every fastCDS step
+TILE_TX_PER_BATCH=${TILE_TX_PER_BATCH:-0}   # 0 = single batch (all discordant transcripts); >0 = transcripts per batch
+CONC_TX_PER_BATCH=${CONC_TX_PER_BATCH:-0}   # 0 = single batch (all concordant proteins); >0 = proteins per batch
+THREADS=${THREADS:-8}                       # fastCDS map --threads
+MAP_BATCH_SIZE=${MAP_BATCH_SIZE:-5000}      # fastCDS map --batch-size
+MEM_LIMIT_GB=${MEM_LIMIT_GB:-0}             # 0 = no ulimit -v; >0 = virtual memory cap in GB per step
 ASSEMBLIES="grch38 grch37"
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -87,23 +87,32 @@ check_fastcds() {
   export FASTCDS_BIN=$BIN
 }
 
-# timed LOG CMD...: run CMD under /usr/bin/time -v and the memory cap; output in LOG
+# timed LOG CMD...: run CMD under /usr/bin/time -v (when available) and the memory cap; output in LOG
 timed() {
   local log=$1; shift
-  ( ulimit -v $(( MEM_LIMIT_GB * 1024 * 1024 )); exec /usr/bin/time -v "$@" ) > "$log" 2>&1
+  if [ -x /usr/bin/time ]; then
+    ( [ "$MEM_LIMIT_GB" -gt 0 ] && ulimit -v $(( MEM_LIMIT_GB * 1024 * 1024 )); exec /usr/bin/time -v "$@" ) > "$log" 2>&1
+  else
+    ( [ "$MEM_LIMIT_GB" -gt 0 ] && ulimit -v $(( MEM_LIMIT_GB * 1024 * 1024 )); exec "$@" ) > "$log" 2>&1
+  fi
 }
 
-# step_time LOG: "elapsed_s<TAB>max_rss_mb" from a /usr/bin/time -v log
+# step_time LOG: "elapsed_s<TAB>max_rss_mb" from a /usr/bin/time -v log (or 0\t0 if absent)
 step_time() {
   local el rss
-  el=$(grep 'Elapsed' "$1" | awk '{print $NF}' | LC_ALL=C awk -F: '{ if (NF==3) print $1*3600+$2*60+$3; else print $1*60+$2 }')
-  rss=$(grep 'Maximum resident' "$1" | awk '{print int($NF/1024)}')
-  printf "%s\t%s" "$el" "$rss"
+  el=$(grep 'Elapsed' "$1" 2>/dev/null | awk '{print $NF}' | LC_ALL=C awk -F: '{ if (NF==3) print $1*3600+$2*60+$3; else print $1*60+$2 }')
+  rss=$(grep 'Maximum resident' "$1" 2>/dev/null | awk '{print int($NF/1024)}')
+  printf "%s\t%s" "${el:-0}" "${rss:-0}"
 }
 
-# split_batches PER DIR < QUERIES: one file per PER consecutive proteins (column 1), header kept
+# split_batches PER DIR < QUERIES: one file per PER consecutive proteins (column 1),
+# header kept; PER=0 puts all queries in a single batch (b0000.tsv).
 split_batches() {
   mkdir -p "$2"
+  if [ "$1" -le 0 ] 2>/dev/null; then
+    cat > "$2/b0000.tsv"
+    return
+  fi
   awk -v per="$1" -v dir="$2" '
     /^#/ {hdr=$0; next}
     $1 != last {n++; last=$1; k=int((n-1)/per)}

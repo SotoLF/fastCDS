@@ -1,7 +1,7 @@
 assembly	mode	scope	tiles	tiles_with_placements	placement_correct	placement_incorrect	placement_partial	placement_no_result	placement_not_evaluable	primary_correct	primary_or_placement_correct	placement_only_correct	placement_only_by_primary_class
-grch38	bamplacements	total	20265	13443	13721	0	0	0	234	18848	20182	1334	not_evaluable:1334
-grch38	bamplacements	accepted	19058	12300	12482	0	0	0	234	17992	19020	1028	not_evaluable:1028
+grch38	bamplacements	total	20649	13443	13721	0	0	0	234	19232	20566	1334	not_evaluable:1334
+grch38	bamplacements	accepted	19442	12300	12482	0	0	0	234	18376	19404	1028	not_evaluable:1028
 grch38	bamplacements	refused	1207	1143	1239	0	0	0	0	856	1162	306	not_evaluable:306
-grch37	bamplacements	total	188245	55639	69235	0	2	0	2161	183692	185466	1774	not_evaluable:1774
-grch37	bamplacements	accepted	184704	54148	67887	0	2	0	2008	181698	182819	1121	not_evaluable:1121
+grch37	bamplacements	total	188629	55639	69235	0	2	0	2161	184076	185850	1774	not_evaluable:1774
+grch37	bamplacements	accepted	185088	54148	67887	0	2	0	2008	182082	183203	1121	not_evaluable:1121
 grch37	bamplacements	refused	3541	1491	1348	0	0	0	153	1994	2647	653	not_evaluable:653

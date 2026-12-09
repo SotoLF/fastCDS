@@ -151,10 +151,39 @@ def main():
                 if k > 0 and ok(fr + 3 * (k - 1)):
                     o = fr + 3 * (k - 1)
                     break
+        cds_mpos = None
+        extra_classes = []
+        slip_indices = []
+        te_res = set()
+        if o is None:
+            cds_sorted = sorted(g["cds"], key=lambda x: x[0], reverse=minus)
+            cds_gpos = [gp for s, e in cds_sorted for gp in (range(e, s - 1, -1) if minus else range(s, e + 1))]
+            if len(cds_gpos) == need:
+                g2n = {nmap[n]: n for n in range(1, L + 1) if nmap[n]}
+                mpos = [g2n.get(gp, 0) for gp in cds_gpos]
+                if all(mpos):
+                    mrna_cds = "".join(T[n - 1] for n in mpos)
+                    tr = translate(mrna_cds)
+                    te_pos = g.get("transl_except_pos", set())
+                    bad = [i for i, (x, y) in enumerate(zip(tr, P))
+                           if x != y and not (i == 0) and not (y == "U" and x == "*") and y != "X"
+                           and not all(gp in te_pos for gp in cds_gpos[3 * i:3 * i + 3])]
+                    if not bad:
+                        cds_mpos = mpos
+                        o = mpos[0] - 1
+                        slip_indices = [j for j in range(len(mpos) - 1) if mpos[j + 1] - mpos[j] != 1]
+                        if slip_indices:
+                            extra_classes.append("ribosomal_slippage")
+                        te_res = {i + 1 for i, (x, y) in enumerate(zip(tr, P))
+                                  if x != y and all(gp in te_pos for gp in cds_gpos[3 * i:3 * i + 3])}
+                        if te_res:
+                            extra_classes.append("transl_except")
+                        if not extra_classes:
+                            extra_classes.append("translation_exception")
         if o is None:
             done("excluded:translation_mismatch"); continue
         row["cds_offset"], row["protein_len"] = o, len(P)
-        cds_lo, cds_hi = o + 1, o + need
+        cds_lo, cds_hi = (min(cds_mpos), max(cds_mpos)) if cds_mpos is not None else (o + 1, o + need)
 
         ev = []
         for kind, q1, q2, g1, g2 in raw:
@@ -205,15 +234,18 @@ def main():
                 ev_rows.append([tid, contig, g["strand"], f"C{ci + 1}", cls, e[0], e[1], e[2], e[3], e[4],
                                 (e[2] - e[1] + 1) if e[0] != "del" else (e[4] - e[3] + 1)])
         row["n_cds_events"] = len(ev)
-        row["classes"] = ",".join(sorted({c[2] for c in cl_info})) or "-"
+        row["classes"] = ",".join(sorted({c[2] for c in cl_info} | set(extra_classes))) or "-"
         row["aln_ops"] = "".join(sorted(set(re.sub(r"\d", "", cig)) - {"N", "="})) or "-"
 
         def expected(a1, a2, m=nmap):
-            gp = [m[n] for n in range(o + 3 * (a1 - 1) + 1, o + 3 * a2 + 1) if m[n]]
+            if cds_mpos is not None:
+                gp = [m[cds_mpos[idx]] for idx in range(3 * (a1 - 1), 3 * a2) if m[cds_mpos[idx]]]
+            else:
+                gp = [m[n] for n in range(o + 3 * (a1 - 1) + 1, o + 3 * a2 + 1) if m[n]]
             return blocks(gp)
 
         prio = {"unaligned_end": 6, "complex": 5, "indel_repeat": 4, "indel_simple": 3, "substitution": 2}
-        if not cl_info:
+        if not cl_info and not extra_classes:
             row["status"] = "concordant"
             qid = f"{tid}|1-{len(P)}"
             qc.append((g["protein"], 1, len(P), qid))
@@ -222,19 +254,38 @@ def main():
         else:
             row["status"] = "discordant"
             for r in range(1, len(P) + 1):
-                b = o + 3 * (r - 1)
-                res_fh.write(f"{tid}\t{r}\t{nmap[b + 1]}\t{nmap[b + 2]}\t{nmap[b + 3]}\n")
+                if cds_mpos is not None:
+                    b = 3 * (r - 1)
+                    res_fh.write(f"{tid}\t{r}\t{nmap[cds_mpos[b]]}\t{nmap[cds_mpos[b + 1]]}\t{nmap[cds_mpos[b + 2]]}\n")
+                else:
+                    b = o + 3 * (r - 1)
+                    res_fh.write(f"{tid}\t{r}\t{nmap[b + 1]}\t{nmap[b + 2]}\t{nmap[b + 3]}\n")
             for (w, s) in tilings:
                 qd, ex = per_tiling[(w, s)]
                 for a1, a2 in tiles(len(P), w, s):
-                    lo, hi = o + 3 * (a1 - 1) + 1, o + 3 * a2
-                    hit = [c for c in cl_info if c[0] <= hi and c[1] >= lo]
-                    if hit:
-                        cat = max((c[2] for c in hit), key=prio.get)
-                    elif sum(c[3] for c in cl_info if c[1] < lo) != 0:
-                        cat = "downstream_shift"
+                    if cds_mpos is not None:
+                        sub_m = cds_mpos[3 * (a1 - 1):3 * a2]
+                        lo, hi = min(sub_m), max(sub_m)
+                        hit = [c for c in cl_info if c[0] <= hi and c[1] >= lo]
+                        if any(3 * (a1 - 1) <= j < 3 * a2 - 1 for j in slip_indices):
+                            cat = "ribosomal_slippage"
+                        elif any(r in te_res for r in range(a1, a2 + 1)):
+                            cat = "transl_except"
+                        elif hit:
+                            cat = max((c[2] for c in hit), key=prio.get)
+                        elif any(j < 3 * (a1 - 1) for j in slip_indices) or sum(c[3] for c in cl_info if c[1] < lo) != 0:
+                            cat = "downstream_shift"
+                        else:
+                            cat = "clean"
                     else:
-                        cat = "clean"
+                        lo, hi = o + 3 * (a1 - 1) + 1, o + 3 * a2
+                        hit = [c for c in cl_info if c[0] <= hi and c[1] >= lo]
+                        if hit:
+                            cat = max((c[2] for c in hit), key=prio.get)
+                        elif sum(c[3] for c in cl_info if c[1] < lo) != 0:
+                            cat = "downstream_shift"
+                        else:
+                            cat = "clean"
                     qid = f"{tid}|{a1}-{a2}"
                     qd.append((g["protein"], a1, a2, qid))
                     ex.append([qid, tid, g["protein"], contig, g["strand"], a1, a2, cat, expected(a1, a2)])
@@ -248,8 +299,12 @@ def main():
                 n_placement_rec += 1
                 st = "-" if c_flag & 16 else "+"
                 for r in range(1, len(P) + 1):
-                    b = o + 3 * (r - 1)
-                    cop_fh.write(f"{tid}\t{c_contig}\t{st}\t{r}\t{m[b + 1]}\t{m[b + 2]}\t{m[b + 3]}\n")
+                    if cds_mpos is not None:
+                        b = 3 * (r - 1)
+                        cop_fh.write(f"{tid}\t{c_contig}\t{st}\t{r}\t{m[cds_mpos[b]]}\t{m[cds_mpos[b + 1]]}\t{m[cds_mpos[b + 2]]}\n")
+                    else:
+                        b = o + 3 * (r - 1)
+                        cop_fh.write(f"{tid}\t{c_contig}\t{st}\t{r}\t{m[b + 1]}\t{m[b + 2]}\t{m[b + 3]}\n")
         tx_rows.append(row)
     res_fh.close()
     cop_fh.close()

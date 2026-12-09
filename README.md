@@ -202,7 +202,7 @@ For more examples and flags, see [Validating coordinates](https://github.com/Sot
 
 - **100 % agreement with ensembldb** on 5,000 stratified queries (single- and multi-exon, both strands, split codons, selenoproteins, incomplete CDS): no off-by-one errors and no structural mismatches.
 - **About 980× faster than ensembldb and 4,560× faster than the Ensembl REST API** end to end for 10,000 queries on one thread (REST: 1,000 queries).
-- **Genome-wide RefSeq accuracy on GRCh38 and GRCh37**: evaluates `map` and `validate` against NCBI's transcript alignments (`knownrefseq_alns.bam`), including discordant transcripts. Data, scripts, and tables: [`benchmark_genome_wide/`](benchmark_genome_wide/).
+- **Genome-wide RefSeq accuracy on GRCh38 and GRCh37**: across all human coding transcripts with sequence or translation differences (including programmed frameshifts and stop-codon readthrough), accuracy on resolvable tiles rises from **76.7% / 88.0%** (`map`) to **86.6% / 96.9%** (`validate` internal), **93.5% / 99.1%** (`validate` with BAM, main chromosome only), and **100.0% / 100.0%** (`validate` with BAM + genome patches). Data, scripts, diagram, and full tables: [`benchmark_genome_wide/`](benchmark_genome_wide/).
 - Speed and memory scaling: [Performance and benchmarking](https://github.com/SotoLF/fastCDS/wiki/Performance-and-Benchmarking) and [`reproduce_benchmarking_figures/benchmarks/README.md`](reproduce_benchmarking_figures/benchmarks/README.md).
 
 ## Notebooks

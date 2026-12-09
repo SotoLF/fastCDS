@@ -1,9 +1,0 @@
-[validate] regenerated transcript structure in $WORK_DIR/conc_grch37/b0002_bam/validate_work/structure
-[validate] 10000 mapped queries, 297 contigs
-[validate] alignments: 10508 records; 10000 of 10000 transcripts have one
-[validate] proteins: ok 10000
-[validate] domains:  ok 10000
-[validate] transcripts: identical 9778, utr_only 222
-[validate] alignment source: file 10000
-[validate] domain coordinates: unchanged 10000
-[validate] tables written to $WORK_DIR/conc_grch37/b0002_bam

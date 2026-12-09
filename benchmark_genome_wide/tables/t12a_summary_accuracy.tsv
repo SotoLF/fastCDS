@@ -1,21 +1,21 @@
 assembly	column	mode	scope	evaluable	correct	partial	incorrect	no_result	pct_correct	pct_coverage	pct_correct_of_returned
-grch38	Map	map	total	18848	15392	12	2588	856	81.66	95.46	85.55
-grch38	Map	map	accepted	17992	15392	12	2588	0	85.55	100.00	85.55
-grch38	Internal	internal	total	18848	17429	41	182	1196	92.47	93.65	98.74
-grch38	Internal	internal	accepted	17992	17429	41	182	340	96.87	98.11	98.74
-grch38	BAM	bam	total	18848	18848	0	0	0	100.00	100.00	100.00
-grch38	BAM	bam	accepted	17992	17992	0	0	0	100.00	100.00	100.00
-grch38	Placements	bamplacements	total	18848	18848	0	0	0	100.00	100.00	100.00
-grch38	Placements	bamplacements	accepted	17992	17992	0	0	0	100.00	100.00	100.00
-grch38	Placements (primary or placement)	bamplacements	total, evaluable on the primary or on a placement	20182	20182	-	-	-	100.00	-	-
+grch38	Map	map	total	19232	15776	12	2588	856	82.03	95.55	85.85
+grch38	Map	map	accepted	18376	15776	12	2588	0	85.85	100.00	85.85
+grch38	Internal	internal	total	19232	17813	41	182	1196	92.62	93.78	98.76
+grch38	Internal	internal	accepted	18376	17813	41	182	340	96.94	98.15	98.76
+grch38	BAM	bam	total	19232	19232	0	0	0	100.00	100.00	100.00
+grch38	BAM	bam	accepted	18376	18376	0	0	0	100.00	100.00	100.00
+grch38	Placements	bamplacements	total	19232	19232	0	0	0	100.00	100.00	100.00
+grch38	Placements	bamplacements	accepted	18376	18376	0	0	0	100.00	100.00	100.00
+grch38	Placements (primary or placement)	bamplacements	total, evaluable on the primary or on a placement	20566	20566	-	-	-	100.00	-	-
 grch38	Placements: placement only	bamplacements	tiles not correct on the primary, correct on a placement	1334	1334	-	-	-	-	-	-
-grch37	Map	map	total	183692	163105	238	18355	1994	88.79	98.91	89.77
-grch37	Map	map	accepted	181698	163105	238	18355	0	89.77	100.00	89.77
-grch37	Internal	internal	total	183692	179765	77	62	3788	97.86	97.94	99.92
-grch37	Internal	internal	accepted	181698	179765	77	62	1794	98.94	99.01	99.92
-grch37	BAM	bam	total	183692	183692	0	0	0	100.00	100.00	100.00
-grch37	BAM	bam	accepted	181698	181698	0	0	0	100.00	100.00	100.00
-grch37	Placements	bamplacements	total	183692	183692	0	0	0	100.00	100.00	100.00
-grch37	Placements	bamplacements	accepted	181698	181698	0	0	0	100.00	100.00	100.00
-grch37	Placements (primary or placement)	bamplacements	total, evaluable on the primary or on a placement	185466	185466	-	-	-	100.00	-	-
+grch37	Map	map	total	184076	163489	238	18355	1994	88.82	98.92	89.79
+grch37	Map	map	accepted	182082	163489	238	18355	0	89.79	100.00	89.79
+grch37	Internal	internal	total	184076	180149	77	62	3788	97.87	97.94	99.92
+grch37	Internal	internal	accepted	182082	180149	77	62	1794	98.94	99.01	99.92
+grch37	BAM	bam	total	184076	184076	0	0	0	100.00	100.00	100.00
+grch37	BAM	bam	accepted	182082	182082	0	0	0	100.00	100.00	100.00
+grch37	Placements	bamplacements	total	184076	184076	0	0	0	100.00	100.00	100.00
+grch37	Placements	bamplacements	accepted	182082	182082	0	0	0	100.00	100.00	100.00
+grch37	Placements (primary or placement)	bamplacements	total, evaluable on the primary or on a placement	185850	185850	-	-	-	100.00	-	-
 grch37	Placements: placement only	bamplacements	tiles not correct on the primary, correct on a placement	1774	1774	-	-	-	-	-	-

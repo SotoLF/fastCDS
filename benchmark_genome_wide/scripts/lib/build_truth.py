@@ -36,6 +36,7 @@ from pathlib import Path
 TILE_AA = 10
 CLUSTER_NT = 10           # events closer than this (transcript nt) form one cluster
 ATTR = re.compile(r'(\S+) "([^"]*)"')
+TRANSL_EXC_POS = re.compile(r"pos:(\d+)\.\.(\d+)")
 CIGAR = re.compile(r"(\d+)([MIDNSHP=X])")
 SUFFIX = re.compile(r"\.\d+_\d+$")      # NM_x.y_1 : placements on patches/alt loci/PAR
 
@@ -110,13 +111,19 @@ def read_gtf(path):
             if SUFFIX.search(tid):
                 continue
             r = tx.setdefault(tid, dict(protein=a.get("protein_id", ""), contig=c[0],
-                                        strand=c[6], cds=[], flags=set()))
+                                        strand=c[6], cds=[], flags=set(), transl_except_pos=set()))
             r["cds"].append((int(c[3]), int(c[4])))
             if r["contig"] != c[0]:
                 r["flags"].add("cds_on_two_contigs")
             for key in ("transl_except", "ribosomal_slippage", "partial"):
                 if key in c[8]:
                     r["flags"].add(key)
+            if "ribosomal slippage" in c[8]:
+                r["flags"].add("ribosomal_slippage")
+            if "transl_except" in a:
+                for p1, p2 in TRANSL_EXC_POS.findall(a["transl_except"]):
+                    for gp in range(int(p1), int(p2) + 1):
+                        r["transl_except_pos"].add(gp)
     return tx
 
 
@@ -165,7 +172,7 @@ def project(pos, flag, cigar):
 
 
 def blocks(gpos):
-    s = sorted(gpos)
+    s = sorted(set(gpos))
     out = []
     for g in s:
         if out and g == out[-1][1] + 1:

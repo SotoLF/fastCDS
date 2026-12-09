@@ -62,7 +62,56 @@ To test edge cases rather than only easy transcripts, 5,000 queries were sampled
 
 ### Genome-wide RefSeq validation (`fastCDS validate`)
 
-`benchmark_genome_wide/` evaluates `map` and `validate` across all human RefSeq transcripts on GRCh38 and GRCh37 against NCBI's transcript alignments (`knownrefseq_alns.bam`), including transcripts with mRNA/genome indels and substitutions. See [`benchmark_genome_wide/`](https://github.com/SotoLF/fastCDS/tree/main/benchmark_genome_wide) for scripts and full tables.
+To test how well `fastCDS` handles real differences between transcripts and the reference genome, we evaluated all human RefSeq coding transcripts on **GRCh38** (69,633 transcripts) and **GRCh37** (67,161 transcripts) against NCBI's official transcript-to-genome alignments.
+
+Most transcripts match the genome with no differences (**69,457** on GRCh38 and **64,908** on GRCh37); on these, all modes match NCBI on **99.999%** of whole proteins (69,456/69,457 on GRCh38; 64,907/64,908 on GRCh37; the single exception is `NM_001424184.1`, whose stop codon is completed by a poly-A tail).
+
+The remaining transcripts (**176** on GRCh38; **2,253** on GRCh37) have sequence differences or special translation rules. Each protein is split into overlapping 20-amino-acid tiles. Tiles whose sequence is missing from both the main chromosome and every genome patch cannot be placed by anyone (including NCBI) and are excluded before scoring:
+
+```mermaid
+flowchart TD
+    T["All human RefSeq coding transcripts: GRCh38 = 69,633 | GRCh37 = 67,161"]
+    T --> C["No sequence differences: GRCh38 = 69,457 | GRCh37 = 64,908"]
+    T --> D["With sequence or translation differences: GRCh38 = 176 | GRCh37 = 2,253"]
+    C --> CW["Whole-protein check: GRCh38 = 69,456 / 69,457 exact | GRCh37 = 64,907 / 64,908 exact"]
+    D --> DT["Cut into 20-aa tiles: GRCh38 = 20,649 | GRCh37 = 188,629"]
+    DT --> U["Excluded - sequence absent from main chromosome and all patches: GRCh38 = 83 | GRCh37 = 2,779"]
+    DT --> R["Test set - resolvable tiles: GRCh38 = 20,566 | GRCh37 = 185,850"]
+    R --> RP["Complete on main chromosome: GRCh38 = 19,232 | GRCh37 = 184,076"]
+    R --> RPa["Complete only on a patch or alternate region: GRCh38 = 1,334 | GRCh37 = 1,774"]
+```
+
+Four modes are compared on the resolvable test set:
+- **Map**: maps directly from the gene annotation file.
+- **Internal**: checks and corrects coordinates with fastCDS's built-in alignment (no BAM file, main chromosome only).
+- **BAM (no placements)**: uses NCBI's alignment on the main chromosome only (no patches or alternate regions).
+- **BAM + placements**: uses NCBI's alignment on the main chromosome and also checks genome patches and alternate regions.
+
+#### GRCh38 (20,566 resolvable tiles; 83 unresolvable tiles excluded)
+
+| Category | Resolvable tiles (excluded) | Map | Internal | BAM (no placements) | BAM + placements |
+|---|---:|---:|---:|---:|---:|
+| **A1** (substitutions only) | 5,722 *(0)* | 5,722 (100.00%) | 5,722 (100.00%) | 5,722 (100.00%) | 5,722 (100.00%) |
+| **A2** (extra bases in genome) | 1,361 *(0)* | 1,228 (90.23%) | 1,361 (100.00%) | 1,361 (100.00%) | 1,361 (100.00%) |
+| **B** (extra bases in transcript) | 13,033 *(83)* | 8,442 (64.77%) | 10,346 (79.38%) | 11,708 (89.83%) | 13,033 (100.00%) |
+| **C** (coding start outside chromosome) | 66 *(0)* | 0 (0.00%) | 0 (0.00%) | 57 (86.36%) | 66 (100.00%) |
+| **D** (special translation rules: frameshifts / readthrough) | 384 *(0)* | 384 (100.00%) | 384 (100.00%) | 384 (100.00%) | 384 (100.00%) |
+| **All resolvable tiles** | **20,566** *(83)* | **15,776 (76.71%)** | **17,813 (86.61%)** | **19,232 (93.51%)** | **20,566 (100.00%)** |
+| **Transcripts (all resolvable tiles exact)** | **176** *(0)* | **113 (64.20%)** | **123 (69.89%)** | **124 (70.45%)** | **176 (100.00%)** |
+
+#### GRCh37 (185,850 resolvable tiles; 2,779 unresolvable tiles and 3 fully unresolvable transcripts excluded)
+
+| Category | Resolvable tiles (excluded) | Map | Internal | BAM (no placements) | BAM + placements |
+|---|---:|---:|---:|---:|---:|
+| **A1** (substitutions only) | 134,491 *(0)* | 134,491 (100.00%) | 134,491 (100.00%) | 134,491 (100.00%) | 134,491 (100.00%) |
+| **A2** (extra bases in genome) | 11,015 *(0)* | 9,971 (90.52%) | 11,004 (99.90%) | 11,015 (100.00%) | 11,015 (100.00%) |
+| **B** (extra bases in transcript) | 37,672 *(2,583)* | 18,643 (49.49%) | 34,270 (90.97%) | 36,423 (96.68%) | 37,672 (100.00%) |
+| **C** (coding start outside chromosome) | 2,288 *(196)* | 0 (0.00%) | 0 (0.00%) | 1,763 (77.05%) | 2,288 (100.00%) |
+| **D** (special translation rules: frameshifts / readthrough) | 384 *(0)* | 384 (100.00%) | 384 (100.00%) | 384 (100.00%) | 384 (100.00%) |
+| **All resolvable tiles** | **185,850** *(2,779)* | **163,489 (87.97%)** | **180,149 (96.93%)** | **184,076 (99.05%)** | **185,850 (100.00%)** |
+| **Transcripts (all resolvable tiles exact)** | **2,250** *(3)* | **1,815 (80.67%)** | **2,030 (90.22%)** | **2,111 (93.82%)** | **2,250 (100.00%)** |
+
+Both BAM modes read the same NCBI alignment used to build the reference, so their numbers show exact projection fidelity (main chromosome only without placements, and main chromosome plus patches with placements). See [`benchmark_genome_wide/`](https://github.com/SotoLF/fastCDS/tree/main/benchmark_genome_wide) for scripts and full tables.
 
 ---
 

@@ -18,9 +18,15 @@ need "$GTF" "$GENOME" "$GENOME.fai" "$BAM" "$RNA" "$PROT"
 command -v "$SAMTOOLS" > /dev/null || die "samtools not found (SAMTOOLS=$SAMTOOLS)"
 RAW=$WORK_DIR/truth_$ASM; T=$OUT_DIR/$ASM/truth; I=$OUT_DIR/$ASM/inputs
 mkdir -p "$RAW" "$T" "$I"
-/usr/bin/time -v "$PYTHON" -I "$ROOT/scripts/lib/build_truth_tiles.py" \
-    --gtf "$GTF" --bam "$BAM" --rna "$RNA" --protein "$PROT" --genome "$GENOME" \
-    --samtools "$SAMTOOLS" --tilings "$WINDOW:$STEP" --out-dir "$RAW" > "$T/build_truth.log" 2>&1
+if [ -x /usr/bin/time ]; then
+  /usr/bin/time -v "$PYTHON" -I "$ROOT/scripts/lib/build_truth_tiles.py" \
+      --gtf "$GTF" --bam "$BAM" --rna "$RNA" --protein "$PROT" --genome "$GENOME" \
+      --samtools "$SAMTOOLS" --tilings "$WINDOW:$STEP" --out-dir "$RAW" > "$T/build_truth.log" 2>&1
+else
+  "$PYTHON" -I "$ROOT/scripts/lib/build_truth_tiles.py" \
+      --gtf "$GTF" --bam "$BAM" --rna "$RNA" --protein "$PROT" --genome "$GENOME" \
+      --samtools "$SAMTOOLS" --tilings "$WINDOW:$STEP" --out-dir "$RAW" > "$T/build_truth.log" 2>&1
+fi
 for f in transcripts events; do gzip -9nc "$RAW/$f.tsv" > "$T/$f.tsv.gz"; done
 cp "$RAW/residues.tsv.gz" "$RAW/placement_residues.tsv.gz" "$T/"
 gzip -9nc "$RAW/$TILING/expected.tsv" > "$T/expected_$TILING.tsv.gz"

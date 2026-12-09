@@ -42,7 +42,8 @@ csv.field_size_limit(10 ** 9)
 MODES = ["map", "internal", "bam", "bamplacements"]
 LABEL = {"map": "Map", "internal": "Internal", "bam": "BAM", "bamplacements": "Placements"}
 TYPES = {"A1": "substitutions only", "A2": "bases only in the genome",
-         "B": "bases only in the mRNA", "C": "CDS start outside the chromosome"}
+         "B": "bases only in the mRNA", "C": "CDS start outside the chromosome",
+         "D": "translation exception (ribosomal slippage / transl_except)"}
 SCOPE = {"-": "accepted"}           # map_refused == "-" -> accepted, anything else -> refused
 CAUSE = {"clip5": "5' clipping only", "clip3": "3' clipping only", "ins": "internal insertion only",
          "unexplained": "no explaining event"}
@@ -176,7 +177,8 @@ H = {
         "plus_tiles_on_different_loci", "any_locus_total", "not_fully_resolved"],
     "t14b_tx_rescued_by_placements.tsv": [
         "assembly", "primary_reference_group", "transcripts", "fully_resolved_any_locus", "of_which_all_on_one_placement",
-        "of_which_split_over_loci", "not_fully_resolved", "resolved_A1", "resolved_A2", "resolved_B", "resolved_C"],
+        "of_which_split_over_loci", "not_fully_resolved", "resolved_A1", "resolved_A2", "resolved_B", "resolved_C",
+        "resolved_D"],
     "t14c_tx_by_not_evaluable_tiles.tsv": [
         "assembly", "empty_tiles_map_status", "transcripts", "empty_tiles", "empty_tiles_correct_on_placement",
         "fully_resolved_any_locus", "of_which_split_over_loci", "fully_resolved_same_locus", "not_fully_resolved"],
@@ -191,6 +193,10 @@ H = {
         "assembly", "type", "tiles", "placement_only_accepted", "placement_only_refused", "placement_only_total",
         "placement_only_primary_complete", "placement_only_primary_partial", "placement_only_primary_empty",
         "primary_or_placement_accepted", "primary_or_placement_refused", "primary_or_placement_total", "pct_primary_or_placement"],
+    "t15e_resolvable_by_mode.tsv": [
+        "assembly", "type", "resolvable_tiles", "unresolvable_excluded",
+        "map_correct", "map_pct", "internal_correct", "internal_pct",
+        "bam_correct", "bam_pct", "bamplacements_correct", "bamplacements_pct"],
     "t16_concordant_whole_proteins.tsv": ["assembly", "category", "mode", "proteins", "exact", "seq_equivalent",
                                           "alt_placement", "wrong", "missing", "wrong_contig", "pct_exact"],
 }
@@ -645,6 +651,16 @@ def assembly(asm, root):
                                      sum(scope_of(r) == "refused" for r in co), len(co), cs["complete"], cs["partial"],
                                      cs["empty"], sum(scope_of(r) == "accepted" for r in an),
                                      sum(scope_of(r) == "refused" for r in an), len(an), pct(len(an), n)])
+        res_q = [r for r in qs if r["truth_state"] == "complete" or r["placement_evaluable"] == "1"]
+        unres_n = n - len(res_q)
+        m_ok = sum(1 for r in res_q if r["map_class"] == "correct")
+        i_ok = sum(1 for r in res_q if r["internal_class"] == "correct")
+        b_ok = sum(1 for r in res_q if r["bam_class"] == "correct")
+        bp_ok = sum(1 for r in res_q if r["any_placement_correct"] == "1")
+        add("t15e_resolvable_by_mode.tsv", [
+            asm, ty, len(res_q), unres_n,
+            m_ok, pct(m_ok, len(res_q)), i_ok, pct(i_ok, len(res_q)),
+            b_ok, pct(b_ok, len(res_q)), bp_ok, pct(bp_ok, len(res_q))])
 
     # ---- T16: concordant transcripts, whole proteins
     for r in rows_of(rc / "summary_by_category.tsv"):
@@ -685,6 +701,7 @@ TITLES = [
     ("t15b_type_map_acceptance.tsv", "T15b. By type: tiles accepted and refused by map"),
     ("t15c_type_correct_by_mode.tsv", "T15c. By type: correct tiles (complete reference) per mode, accepted / refused / total"),
     ("t15d_type_placements.tsv", "T15d. By type: tiles correct only on a placement, and correct on the primary or a placement"),
+    ("t15e_resolvable_by_mode.tsv", "T15e. Resolvable tiles (complete on primary chromosome or on a patch/alt locus; unresolvable tiles excluded)"),
     ("t16_concordant_whole_proteins.tsv", "T16. Concordant transcripts: whole-protein queries"),
 ]
 

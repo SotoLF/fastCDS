@@ -1,39 +1,39 @@
 {
  "tiling": "w20_s10",
  "batches": "$WORK_DIR/tiles_grch37",
- "tiles": 188245,
- "transcripts": 2242,
- "residues": 1894697,
+ "tiles": 188629,
+ "transcripts": 2253,
+ "residues": 1898603,
  "truth_blocks_mismatch_vs_expected_tsv": 0,
  "truth_state": {
-  "complete": 183692,
+  "complete": 184076,
   "partial": 1207,
   "empty": 3346
  },
  "tile_classes": {
   "map": {
-   "correct": 163105,
+   "correct": 163489,
    "partial": 238,
    "incorrect": 18355,
    "no_result": 1994,
    "not_evaluable": 4553
   },
   "internal": {
-   "correct": 179765,
+   "correct": 180149,
    "partial": 77,
    "incorrect": 62,
    "no_result": 3788,
    "not_evaluable": 4553
   },
   "bam": {
-   "correct": 183692,
+   "correct": 184076,
    "partial": 0,
    "incorrect": 0,
    "no_result": 0,
    "not_evaluable": 4553
   },
   "bamplacements": {
-   "correct": 183692,
+   "correct": 184076,
    "partial": 0,
    "incorrect": 0,
    "no_result": 0,
@@ -42,7 +42,7 @@
  },
  "tile_reasons": {
   "map": {
-   "correct:-": 163105,
+   "correct:-": 163489,
    "not_evaluable:truth_partially_placed": 1207,
    "incorrect:positions": 18339,
    "partial:missing_positions": 238,
@@ -51,7 +51,7 @@
    "incorrect:positions:seq_equivalent": 16
   },
   "internal": {
-   "correct:-": 179765,
+   "correct:-": 180149,
    "not_evaluable:truth_partially_placed": 1207,
    "not_evaluable:truth_unplaced": 3346,
    "no_result:map:domain_beyond_protein_length": 1994,
@@ -61,30 +61,30 @@
    "no_result:no_blocks": 1794
   },
   "bam": {
-   "correct:-": 183692,
+   "correct:-": 184076,
    "not_evaluable:truth_partially_placed": 1207,
    "not_evaluable:truth_unplaced": 3346
   },
   "bamplacements": {
-   "correct:-": 183692,
+   "correct:-": 184076,
    "not_evaluable:truth_partially_placed": 1207,
    "not_evaluable:truth_unplaced": 3346
   }
  },
  "tile_pct_correct_of_evaluable": {
-  "map": 88.793,
-  "internal": 97.862,
+  "map": 88.816,
+  "internal": 97.867,
   "bam": 100.0,
   "bamplacements": 100.0
  },
  "tile_pct_correct_ci95_by_transcript": {
   "map": [
-   87.28,
-   90.24
+   87.17,
+   90.36
   ],
   "internal": [
-   97.16,
-   98.47
+   97.25,
+   98.43
   ],
   "bam": [
    100.0,
@@ -97,48 +97,48 @@
  },
  "residue_classes": {
   "map": {
-   "correct": 1646525,
+   "correct": 1650401,
    "incorrect": 186948,
    "inconsistent": 0,
    "no_result": 20018,
-   "not_evaluable": 41206
+   "not_evaluable": 41236
   },
   "internal": {
-   "correct": 1813659,
+   "correct": 1817535,
    "incorrect": 375,
    "inconsistent": 0,
    "no_result": 38710,
-   "not_evaluable": 41953
+   "not_evaluable": 41983
   },
   "bam": {
-   "correct": 1852823,
+   "correct": 1856699,
    "incorrect": 0,
    "inconsistent": 0,
    "no_result": 0,
-   "not_evaluable": 41874
+   "not_evaluable": 41904
   },
   "bamplacements": {
-   "correct": 1852823,
+   "correct": 1856699,
    "incorrect": 0,
    "inconsistent": 0,
    "no_result": 0,
-   "not_evaluable": 41874
+   "not_evaluable": 41904
   }
  },
  "residue_pct_correct_of_evaluable": {
-  "map": 88.834,
-  "internal": 97.89,
+  "map": 88.857,
+  "internal": 97.895,
   "bam": 100.0,
   "bamplacements": 100.0
  },
  "residue_pct_correct_ci95_by_transcript": {
   "map": [
-   87.33,
-   90.35
+   87.24,
+   90.22
   ],
   "internal": [
-   97.28,
-   98.46
+   97.26,
+   98.49
   ],
   "bam": [
    100.0,
@@ -150,42 +150,42 @@
   ]
  },
  "transcripts_all_evaluable_tiles_correct": {
-  "map": 1811,
-  "internal": 2069,
-  "bam": 2238,
-  "bamplacements": 2238
+  "map": 1822,
+  "internal": 2080,
+  "bam": 2249,
+  "bamplacements": 2249
  },
  "overlaps": {
   "map": {
-   "pairs": 186003,
-   "compared": 181866,
-   "shared_residues_compared": 1818660,
-   "consistent_pairs": 181866,
-   "not_decomposable": 596,
+   "pairs": 186376,
+   "compared": 182230,
+   "shared_residues_compared": 1822300,
+   "consistent_pairs": 182230,
+   "not_decomposable": 605,
    "one_or_both_no_result": 3541
   },
   "internal": {
-   "pairs": 186003,
-   "compared": 177673,
-   "shared_residues_compared": 1776730,
-   "consistent_pairs": 177673,
-   "not_decomposable": 1528,
+   "pairs": 186376,
+   "compared": 178037,
+   "shared_residues_compared": 1780370,
+   "consistent_pairs": 178037,
+   "not_decomposable": 1537,
    "one_or_both_no_result": 6802
   },
   "bam": {
-   "pairs": 186003,
-   "compared": 181100,
-   "shared_residues_compared": 1811000,
-   "consistent_pairs": 181100,
-   "not_decomposable": 1436,
+   "pairs": 186376,
+   "compared": 181464,
+   "shared_residues_compared": 1814640,
+   "consistent_pairs": 181464,
+   "not_decomposable": 1445,
    "one_or_both_no_result": 3467
   },
   "bamplacements": {
-   "pairs": 186003,
-   "compared": 181100,
-   "shared_residues_compared": 1811000,
-   "consistent_pairs": 181100,
-   "not_decomposable": 1436,
+   "pairs": 186376,
+   "compared": 181464,
+   "shared_residues_compared": 1814640,
+   "consistent_pairs": 181464,
+   "not_decomposable": 1445,
    "one_or_both_no_result": 3467
   }
  },
@@ -193,7 +193,7 @@
   "map": {
    "-|-|no_result": 1994,
    "-|-|not_evaluable": 1547,
-   "map|NA|correct": 163105,
+   "map|NA|correct": 163489,
    "map|NA|incorrect": 18355,
    "map|NA|not_evaluable": 3006,
    "map|NA|partial": 238
@@ -213,9 +213,9 @@
    "adjusted|substitution|partial": 29,
    "no_coordinates|not_compared|no_result": 1794,
    "no_coordinates|not_compared|not_evaluable": 1409,
-   "unchanged|ok|correct": 159024,
+   "unchanged|ok|correct": 159406,
    "unchanged|ok|not_evaluable": 19,
-   "unchanged|substitution|correct": 3803,
+   "unchanged|substitution|correct": 3805,
    "unchanged|substitution|incorrect": 2,
    "unchanged|substitution|not_evaluable": 4
   },
@@ -231,9 +231,9 @@
    "recovered|ok|not_evaluable": 76,
    "recovered|substitution|correct": 165,
    "recovered|substitution|not_evaluable": 38,
-   "unchanged|ok|correct": 159275,
+   "unchanged|ok|correct": 159657,
    "unchanged|ok|not_evaluable": 20,
-   "unchanged|substitution|correct": 3830
+   "unchanged|substitution|correct": 3832
   },
   "bamplacements": {
    "adjusted|not_compared|not_evaluable": 4,
@@ -247,32 +247,32 @@
    "recovered|ok|not_evaluable": 76,
    "recovered|substitution|correct": 165,
    "recovered|substitution|not_evaluable": 38,
-   "unchanged|ok|correct": 159275,
+   "unchanged|ok|correct": 159657,
    "unchanged|ok|not_evaluable": 20,
-   "unchanged|substitution|correct": 3830
+   "unchanged|substitution|correct": 3832
   }
  },
  "tile_pct_correct_of_evaluable_and_map_placed": {
-  "map": 89.767,
-  "internal": 98.936,
+  "map": 89.789,
+  "internal": 98.938,
   "bam": 100.0,
   "bamplacements": 100.0
  },
  "residue_not_evaluable_reasons": {
   "map": {
    "truth_not_fully_placed": 37522,
-   "undecomposable_tiles_only": 3684
+   "undecomposable_tiles_only": 3714
   },
   "internal": {
-   "undecomposable_tiles_only": 4431,
+   "undecomposable_tiles_only": 4461,
    "truth_not_fully_placed": 37522
   },
   "bam": {
-   "undecomposable_tiles_only": 4352,
+   "undecomposable_tiles_only": 4382,
    "truth_not_fully_placed": 37522
   },
   "bamplacements": {
-   "undecomposable_tiles_only": 4352,
+   "undecomposable_tiles_only": 4382,
    "truth_not_fully_placed": 37522
   }
  },
@@ -297,6 +297,11 @@
     0,
     0,
     46
+   ],
+   "D": [
+    11,
+    11,
+    11
    ]
   },
   "internal": {
@@ -319,6 +324,11 @@
     0,
     0,
     46
+   ],
+   "D": [
+    11,
+    11,
+    11
    ]
   },
   "bam": {
@@ -341,6 +351,11 @@
     42,
     31,
     46
+   ],
+   "D": [
+    11,
+    11,
+    11
    ]
   },
   "bamplacements": {
@@ -363,14 +378,19 @@
     42,
     31,
     46
+   ],
+   "D": [
+    11,
+    11,
+    11
    ]
   }
  },
  "transcripts_all_evaluable_map_placed_tiles_correct": {
-  "map": 1836,
-  "internal": 2126,
-  "bam": 2227,
-  "bamplacements": 2227
+  "map": 1847,
+  "internal": 2137,
+  "bam": 2238,
+  "bamplacements": 2238
  },
  "recovered_tiles": {
   "internal": {
@@ -404,7 +424,7 @@
  "truth_state_x_fastcds_completeness": {
   "internal": {
    "complete|-|-": 1994,
-   "complete|complete|-": 179803,
+   "complete|complete|-": 180187,
    "complete|partial|internal_unaligned": 101,
    "complete|unmapped|internal_unaligned": 458,
    "complete|unmapped|unknown": 1336,
@@ -424,14 +444,14 @@
    "partial|unmapped|unknown": 67
   },
   "bam": {
-   "complete|complete|-": 183692,
+   "complete|complete|-": 184076,
    "empty|unmapped|bam_unaligned": 3346,
    "partial|partial|bam_unaligned": 1188,
    "partial|partial|gtf_incomplete": 15,
    "partial|partial|gtf_incomplete+bam_unaligned": 4
   },
   "bamplacements": {
-   "complete|complete|-": 183692,
+   "complete|complete|-": 184076,
    "empty|unmapped|bam_unaligned": 3346,
    "partial|partial|bam_unaligned": 1188,
    "partial|partial|gtf_incomplete": 15,
@@ -440,7 +460,7 @@
  },
  "class_x_fastcds_completeness": {
   "internal": {
-   "correct|complete": 179765,
+   "correct|complete": 180149,
    "incorrect|complete": 38,
    "incorrect|partial": 24,
    "no_result|-": 1994,
@@ -452,12 +472,12 @@
    "partial|partial": 77
   },
   "bam": {
-   "correct|complete": 183692,
+   "correct|complete": 184076,
    "not_evaluable|partial": 1207,
    "not_evaluable|unmapped": 3346
   },
   "bamplacements": {
-   "correct|complete": 183692,
+   "correct|complete": 184076,
    "not_evaluable|partial": 1207,
    "not_evaluable|unmapped": 3346
   }
@@ -478,6 +498,10 @@
   "C": [
    43,
    46
+  ],
+  "D": [
+   11,
+   11
   ]
  },
  "placements": {
@@ -487,13 +511,13 @@
    "not_evaluable": 2161,
    "partial": 2
   },
-  "tiles_primary_correct": 183692,
-  "tiles_any_placement_correct": 185466,
+  "tiles_primary_correct": 184076,
+  "tiles_any_placement_correct": 185850,
   "tiles_rescued_by_placement_only": 1774,
   "rescued_by_primary_class": {
    "not_evaluable": 1774
   },
   "transcripts_with_rescued_tiles": 139,
-  "primary_bam_vs_bamplacements_class_identical": 188245
+  "primary_bam_vs_bamplacements_class_identical": 188629
  }
 }

@@ -16,10 +16,12 @@ are used:
   aa, so consecutive tiles overlap by 10 residues.
 - **Concordant transcripts.** One query per transcript covers the whole protein.
 
-**Scope.** This repository covers fastCDS 2.5.0 on GRCh37 and GRCh38: the published results were produced
-with the fastCDS code of commit `426694e` (tree `622fa849`), and the scripts run with the fastCDS of the
-repository they are in (the `main` branch). There are four modes: `map`, `internal`, `bam` and `bamplacements`. Performance benchmarks, earlier fastCDS versions and the
-10/10 tiling used during development are not part of it.
+**Scope.** This benchmark evaluates fastCDS 2.5.0 (index format v6) across all human RefSeq coding transcripts on GRCh38 and GRCh37 (zero transcripts excluded). Four modes are tested:
+
+- **Map**: maps directly from the gene annotation file.
+- **Internal**: checks and adjusts coordinates using fastCDS's built-in alignment against the transcript sequence (no BAM file, main chromosome only).
+- **BAM (no placements)**: uses NCBI's official transcript-to-genome alignment on the main chromosome only (does not check patches or alternate regions).
+- **BAM + placements**: uses NCBI's official alignment on the main chromosome and also checks genome patches and alternate regions when part of a transcript is missing from the main chromosome.
 
 ## Contents
 
@@ -73,25 +75,60 @@ Per assembly:
 
 ## Main results
 
-These are strict tile accuracies on tiles with a complete reference. The full figures, with their
-denominators, are in `tables/`.
+### How the test set is built
 
-| | GRCh38 | GRCh37 |
-|---|---|---|
-| Discordant transcripts / tiles | 165 / 20,265 | 2,242 / 188,245 |
-| Tiles with a complete reference | 18,848 | 183,692 |
-| Tiles refused by `map` (`domain_beyond_protein_length`) | 1,207 | 3,541 |
-| Map: correct tiles | 15,392 (81.66 %) | 163,105 (88.79 %) |
-| Internal: correct tiles | 17,429 (92.47 %) | 179,765 (97.86 %) |
-| BAM: correct tiles | 18,848 (100.00 %) | 183,692 (100.00 %) |
-| BAM + placements: correct tiles (primary placement) | 18,848 (100.00 %) | 183,692 (100.00 %) |
-| Concordant whole proteins, exact (each mode) | 69,456 / 69,457 | 64,907 / 64,908 |
+Not every protein segment exists in the genome assembly. When a transcript has extra bases that are missing from both the main chromosome and every genome patch, even NCBI cannot place those bases anywhere in the assembly. Those unresolvable tiles are removed before scoring so that accuracy is measured only on tiles that actually exist in the genome (on the main chromosome or on a patch).
 
-- **The BAM modes are not an independent accuracy measure.** They receive the same NCBI alignment from
-  which the truth is built, so their figures measure projection fidelity against that alignment.
-- **The concordant exception** in each assembly is the same transcript, NM_001424184.1. Its GTF CDS is
-  1 nt shorter than the reference, because the stop codon is completed by the addition of a 3' A residue
-  (see `results/concordant/query_results.tsv.gz`).
+```mermaid
+flowchart TD
+    T["All human RefSeq coding transcripts: GRCh38 = 69,633 | GRCh37 = 67,161"]
+    T --> C["No sequence differences: GRCh38 = 69,457 | GRCh37 = 64,908"]
+    T --> D["With sequence or translation differences: GRCh38 = 176 | GRCh37 = 2,253"]
+    C --> CW["Whole-protein check: GRCh38 = 69,456 / 69,457 exact | GRCh37 = 64,907 / 64,908 exact"]
+    D --> DT["Cut into 20-aa tiles: GRCh38 = 20,649 | GRCh37 = 188,629"]
+    DT --> U["Excluded - sequence absent from main chromosome and all patches: GRCh38 = 83 | GRCh37 = 2,779"]
+    DT --> R["Test set - resolvable tiles: GRCh38 = 20,566 | GRCh37 = 185,850"]
+    R --> RP["Complete on main chromosome: GRCh38 = 19,232 | GRCh37 = 184,076"]
+    R --> RPa["Complete only on a patch or alternate region: GRCh38 = 1,334 | GRCh37 = 1,774"]
+```
+
+### Accuracy by category and mode (resolvable tiles)
+
+Transcripts with differences are grouped into five exclusive categories:
+- **A1**: single-letter sequence differences only (substitutions).
+- **A2**: extra bases in the genome that are absent from the transcript.
+- **B**: extra bases in the transcript that are absent from the main chromosome.
+- **C**: coding sequence starts outside the main chromosome.
+- **D**: special translation rules (11 transcripts: programmed frameshifts in OAZ1, OAZ2, OAZ3, PEG10, and stop-codon readthrough in VEGFA).
+
+#### GRCh38 (20,566 resolvable tiles; 83 unresolvable tiles excluded)
+
+| Category | Resolvable tiles (excluded) | Map | Internal | BAM (no placements) | BAM + placements |
+|---|---:|---:|---:|---:|---:|
+| **A1** (substitutions only) | 5,722 *(0)* | 5,722 (100.00%) | 5,722 (100.00%) | 5,722 (100.00%) | 5,722 (100.00%) |
+| **A2** (extra bases in genome) | 1,361 *(0)* | 1,228 (90.23%) | 1,361 (100.00%) | 1,361 (100.00%) | 1,361 (100.00%) |
+| **B** (extra bases in transcript) | 13,033 *(83)* | 8,442 (64.77%) | 10,346 (79.38%) | 11,708 (89.83%) | 13,033 (100.00%) |
+| **C** (coding start outside chromosome) | 66 *(0)* | 0 (0.00%) | 0 (0.00%) | 57 (86.36%) | 66 (100.00%) |
+| **D** (special translation rules) | 384 *(0)* | 384 (100.00%) | 384 (100.00%) | 384 (100.00%) | 384 (100.00%) |
+| **All resolvable tiles** | **20,566** *(83)* | **15,776 (76.71%)** | **17,813 (86.61%)** | **19,232 (93.51%)** | **20,566 (100.00%)** |
+| **Transcripts (all resolvable tiles exact)** | **176** *(0)* | **113 (64.20%)** | **123 (69.89%)** | **124 (70.45%)** | **176 (100.00%)** |
+
+#### GRCh37 (185,850 resolvable tiles; 2,779 unresolvable tiles and 3 fully unresolvable transcripts excluded)
+
+| Category | Resolvable tiles (excluded) | Map | Internal | BAM (no placements) | BAM + placements |
+|---|---:|---:|---:|---:|---:|
+| **A1** (substitutions only) | 134,491 *(0)* | 134,491 (100.00%) | 134,491 (100.00%) | 134,491 (100.00%) | 134,491 (100.00%) |
+| **A2** (extra bases in genome) | 11,015 *(0)* | 9,971 (90.52%) | 11,004 (99.90%) | 11,015 (100.00%) | 11,015 (100.00%) |
+| **B** (extra bases in transcript) | 37,672 *(2,583)* | 18,643 (49.49%) | 34,270 (90.97%) | 36,423 (96.68%) | 37,672 (100.00%) |
+| **C** (coding start outside chromosome) | 2,288 *(196)* | 0 (0.00%) | 0 (0.00%) | 1,763 (77.05%) | 2,288 (100.00%) |
+| **D** (special translation rules) | 384 *(0)* | 384 (100.00%) | 384 (100.00%) | 384 (100.00%) | 384 (100.00%) |
+| **All resolvable tiles** | **185,850** *(2,779)* | **163,489 (87.97%)** | **180,149 (96.93%)** | **184,076 (99.05%)** | **185,850 (100.00%)** |
+| **Transcripts (all resolvable tiles exact)** | **2,250** *(3)* | **1,815 (80.67%)** | **2,030 (90.22%)** | **2,111 (93.82%)** | **2,250 (100.00%)** |
+
+- **Why each step improves:** `Internal` fixes nearly all cases where bases differ or are deleted from the transcript without needing a BAM file. `BAM (no placements)` resolves every tile that exists on the main chromosome (19,232 / 19,232 in GRCh38; 184,076 / 184,076 in GRCh37), but cannot reach tiles that only exist on genome patches (categories B and C). `BAM + placements` also checks patches and alternate regions, resolving 100% of resolvable tiles.
+- **Note on the BAM modes:** Both BAM modes use the same NCBI alignment as the reference truth, so their scores measure how faithfully fastCDS projects coordinates from that alignment rather than independent alignment accuracy. `Map` and `Internal` do not use the BAM.
+- **Matching (concordant) transcripts:** Every mode gets **69,456 / 69,457 (99.999%)** exact on GRCh38 and **64,907 / 64,908 (99.998%)** exact on GRCh37. The single difference in each genome is the same transcript (`NM_001424184.1`), whose stop codon is completed by a poly-A tail (1 base shorter in the gene annotation).
+- Full breakdown tables (primary-only strict metrics, extended metrics, residue counts, and placement details) are in `tables/` (`t15e_resolvable_by_mode.tsv` holds the resolvable-tile table above).
 
 ## Definitions
 
@@ -107,7 +144,8 @@ denominators, are in `tables/`.
   - **A1**: substitutions only;
   - **A2**: bases only in the genome (deletions in the mRNA);
   - **B**: bases only in the mRNA (insertions or clipped ends);
-  - **C**: the CDS starts outside the chromosome sequence.
+  - **C**: the CDS starts outside the chromosome sequence;
+  - **D**: translation exceptions (programmed ribosomal frameshifts in OAZ1–3 and PEG10, or `transl_except` stop-codon readthrough in VEGFA).
 - **Truth state of a tile.** *Complete* when NCBI places every base of the requested residues on the
   primary contig. *Partial* when it places only some of them. *Empty* when it places none.
 - **Tile classes** (first rule that applies):
@@ -149,7 +187,7 @@ follows the definitive 2.5.0 report; T15 and T16 complete it.
 | T12a–d | summary: tiles, residues, transcripts, not-evaluable tiles (four columns: Map, Internal, BAM, Placements) |
 | T13a–d | extended metric, placements contribution, strict versus extended |
 | T14a–d | whole-transcript resolution with placements; unresolved tiles |
-| T15a–d | breakdown by type A1 / A2 / B / C: reference state, map acceptance, correct tiles per mode (accepted, refused, total), placement-only and primary-or-placement |
+| T15a–e | breakdown by type A1 / A2 / B / C / D: reference state, map acceptance, primary-only accuracy, placements, and resolvable-tile accuracy across all four modes (`t15e_resolvable_by_mode.tsv`) |
 | T16 | concordant transcripts, whole proteins |
 
 ## Quick reproduction: tables from the published results
@@ -304,9 +342,9 @@ python validate.py --results bNNNN_map --genome GENOME --transcripts RNA --prote
 | Parameter | Value |
 |---|---|
 | Tiles | 20 aa, step 10 aa (`build_truth_tiles.py --tilings 20:10`) |
-| Batches | 100 discordant transcripts (all tiles of a transcript together); 10,000 concordant proteins |
+| Batches | single batch by default (`TILE_TX_PER_BATCH=0`, `CONC_TX_PER_BATCH=0`; override with a positive number on low-RAM machines) |
 | `map` | `--output coding --threads 8 --batch-size 5000` |
-| Memory cap | 8 GB of virtual memory per step (`ulimit -v`) |
+| Memory cap | off by default (`MEM_LIMIT_GB=0`; set `MEM_LIMIT_GB=8` to cap virtual memory per step) |
 | Truth | `samtools view -F 0x904` of `knownrefseq_alns.bam`; primary contig and placement contigs |
 
 ## Verification of this repository

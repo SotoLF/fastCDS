@@ -6,7 +6,7 @@
 #   bamplacements  validate --alignments NCBI BAM (alternative placements checked)
 # validate gets --proteins and --alignments in bam / bamplacements, so it also recovers
 # the tiles map refuses as domain_beyond_protein_length (fastCDS 2.5.0 behaviour).
-# Batches of 100 transcripts; 8 threads; 8 GB memory cap per step.
+# Single batch by default (set TILE_TX_PER_BATCH>0 to split); THREADS threads.
 #
 #   scripts/s3_run_tiles.sh grch38|grch37
 # Queries: <asm>/inputs/queries_discordant_w20_s10.tsv.gz (QUERIES=... to use another file).

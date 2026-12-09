@@ -1,9 +1,9 @@
 assembly	column	mode	residues_evaluable	residues_correct	pct
-grch38	Map	map	190140	155275	81.66
-grch38	Internal	internal	189770	175673	92.57
-grch38	BAM	bam	189973	189973	100.00
-grch38	Placements	bamplacements	189973	189973	100.00
-grch37	Map	map	1853491	1646525	88.83
-grch37	Internal	internal	1852744	1813659	97.89
-grch37	BAM	bam	1852823	1852823	100.00
-grch37	Placements	bamplacements	1852823	1852823	100.00
+grch38	Map	map	194016	159151	82.03
+grch38	Internal	internal	193646	179549	92.72
+grch38	BAM	bam	193849	193849	100.00
+grch38	Placements	bamplacements	193849	193849	100.00
+grch37	Map	map	1857367	1650401	88.86
+grch37	Internal	internal	1856620	1817535	97.89
+grch37	BAM	bam	1856699	1856699	100.00
+grch37	Placements	bamplacements	1856699	1856699	100.00

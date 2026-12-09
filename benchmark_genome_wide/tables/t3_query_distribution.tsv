@@ -1,3 +1,3 @@
 assembly	transcripts	tiles	accepted_by_map	refused_by_map	refusal_reasons	truth_complete	truth_partial	truth_empty	accepted_complete	accepted_partial	accepted_empty	refused_complete	refused_partial	refused_empty
-grch38	165	20265	19058	1207	domain_beyond_protein_length:1207	18848	303	1114	17992	262	804	856	41	310
-grch37	2242	188245	184704	3541	domain_beyond_protein_length:3541	183692	1207	3346	181698	1092	1914	1994	115	1432
+grch38	176	20649	19442	1207	domain_beyond_protein_length:1207	19232	303	1114	18376	262	804	856	41	310
+grch37	2253	188629	185088	3541	domain_beyond_protein_length:3541	184076	1207	3346	182082	1092	1914	1994	115	1432
