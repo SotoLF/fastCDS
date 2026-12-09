@@ -43,6 +43,12 @@ add_executable(fastCDS src/main.cpp ${SOURCES})
 
 # Link libraries
 target_link_libraries(fastCDS Threads::Threads)
+# std::filesystem (run_metadata.json, src/output_writer.cpp) lives in a separate
+# library, libstdc++fs, before GCC 9 (e.g. GCC 8 of RHEL / Rocky 8); later GCC
+# has it in libstdc++ itself.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9)
+    target_link_libraries(fastCDS stdc++fs)
+endif()
 # `fastCDS --version` and run_metadata.json print this (include/version.hpp).
 target_compile_definitions(fastCDS PRIVATE FASTCDS_VERSION="${FASTCDS_VERSION}")
 
