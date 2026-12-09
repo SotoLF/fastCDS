@@ -859,8 +859,9 @@ def recovery_state(proteins, alignments, results: str,
             if map_refused(r) and r.get("map_incomplete_reason", r.get("status"))
             == RECOVERABLE_REASON)
     if n:
+        hint = " (pass --alignments or --allow-internal-recovery)" if (proteins and transcripts and not alignments) else ""
         print(f"[validate] recovery: off (no {need}); {n} queries map refused "
-              f"({RECOVERABLE_REASON}) are not placed", file=sys.stderr)
+              f"({RECOVERABLE_REASON}) are not placed{hint}", file=sys.stderr)
     return {"active": False, "inactive_because": f"no {need}",
             "refused_beyond_length": n, "recovered": 0, "not_recovered_no_structure": 0}
 
@@ -3858,11 +3859,12 @@ def main(argv: list[str] | None = None) -> int:
                "fasta_protein_id / fasta_transcript_id: the ids looked up "
                "in the FASTA files. coordinate_status (validation_summary): unchanged "
                "(corrected_blocks = map's coordinates), adjusted (moved through the "
-               "alignment), recovered (with --proteins and --alignments: a query map refused with "
-               "domain_beyond_protein_length, placed through its --alignments record; "
+               "alignment), recovered (with --proteins and --alignments, or with "
+               "--proteins, --transcripts and --allow-internal-recovery: a query map "
+               "refused with domain_beyond_protein_length, placed through the alignment; "
                "original_blocks NA; with a verified "
                "numbering, residues past the annotated CDS are read in the mRNA through "
-               "the record), no_coordinates (no requested base placed: the alignment "
+               "the alignment), no_coordinates (no requested base placed: the alignment "
                "places none, the transcript could not be aligned or checked, or, with "
                "--proteins, the annotated CDS numbers the residues differently from the "
                "protein, which the mRNA encodes elsewhere, and the domain cannot be "
@@ -3882,11 +3884,12 @@ def main(argv: list[str] | None = None) -> int:
                "residue is read at its place in the mRNA from that position and takes "
                "the coordinates the record gives those bases; bases the record leaves "
                "unplaced count as absent (bam_unaligned). The usual statuses and "
-               "validate_completeness apply; original_blocks keeps map's coordinates. Only "
-               "with alignment_source file: with several compatible positions, or "
-               "validate's own alignment (no --alignments, or internal:<reason> when "
-               "the file has no usable record), the domain is not renumbered, since "
-               "that alignment can misplace low-identity ends, repeats and gaps. "
+               "validate_completeness apply; original_blocks keeps map's coordinates. By "
+               "default only with alignment_source file: with several compatible positions, "
+               "or validate's own alignment (no --alignments, or internal:<reason> when "
+               "the file has no usable record), the domain is not renumbered unless "
+               "--allow-internal-recovery is passed, since internal alignment can misplace "
+               "low-identity ends, repeats and gaps. "
                "mrna_vs_genome_aa_changes: residues the genome encodes differently "
                "from the mRNA at the corrected coordinates (mRNA residue, position, "
                "genome residue; at most --max-positions); an X there comes from an "
@@ -3929,8 +3932,9 @@ def main(argv: list[str] | None = None) -> int:
                "transcript is not in --transcripts / --alignments), "
                "contig_not_in_genome (its contig is not in --genome), unknown; for the "
                "recovered queries also no_reference (the protein is not in --proteins), "
-               "requires_alignments (no usable --alignments record: validate's own "
-               "alignment is not used to recover) and beyond_protein (residues past the "
+               "requires_alignments (no usable --alignments record; validate's own "
+               "alignment is not used to recover unless --allow-internal-recovery is "
+               "passed) and beyond_protein (residues past the "
                "end of the protein: all, unmapped; or the tail of the range, unresolved, "
                "the rest placed); several are joined with '+'. "
                "alignment_source: file (an --alignments record), internal, or "

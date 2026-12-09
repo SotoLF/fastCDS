@@ -4,7 +4,7 @@ What changes in fastCDS 2.5.0 for a pipeline written against fastCDS 2.4.0 (GitH
 
 ## Index
 
-- **Format v5.** Indexes now also store RefSeq's `partial "true"` and which `start_codon` / `stop_codon` lines each transcript has, so `cds_incomplete` can report RefSeq models (see below). **fastCDS 2.4.0 refuses a v5 index** with a "Rebuild" message. The new code still reads v4 indexes (2.4.0's) and v3 ones (earlier releases and the first Zenodo deposit), with fewer `cds_incomplete` values: on a v4 RefSeq index it is `NA` except where the first-CDS frame shows a missing 5' end, and a v3 index has no `cds_*_NF` tags either. The 2.5.0 Zenodo indexes (`fastCDS fetch`) are v5. Rebuild with `fastCDS index` to get the full result (about the same time as before, +1 byte).
+- **Format v6.** fastCDS 2.5.0 writes v6 indexes: compact deduplicated storage (chromosome string table, deduplicated transcript records, compact exon/CDS pools), RefSeq's `partial "true"` and `start_codon` / `stop_codon` presence (introduced in v5 so `cds_incomplete` can report RefSeq models), and biological exception flags (selenocysteine, ribosomal slippage, RNA editing, and `transl_except`). **fastCDS 2.4.0 refuses a v6 index** with a "Rebuild" message. fastCDS 2.5.0 still reads v5, v4 (2.4.0's), and v3 indexes: v5 indexes have full `cds_incomplete` metadata but lack the compact v6 layout and biological exception flags; on a v4 RefSeq index `cds_incomplete` is `NA` except where the first-CDS frame shows a missing 5' end; a v3 index also lacks `cds_*_NF` tags. The current Zenodo indexes (`fastCDS fetch`) are v5 until regenerated — they load cleanly, and rebuilding locally with `fastCDS index` creates a v6 index.
 - **MANE / canonical tags** are read per annotation vocabulary: RefSeq's `tag "MANE Select"` counts, and `is_ensembl_canonical` is `NA` (not `false`) in an annotation that never uses `Ensembl_canonical` (RefSeq). Indexes built by 2.4.0 still load with 2.4.0's rule; rebuild to get these flags.
 
 ## `map`
@@ -43,7 +43,7 @@ What changes in fastCDS 2.5.0 for a pipeline written against fastCDS 2.4.0 (GitH
 
 **New files:** `--output span` also writes `domain_span_with_introns.tsv` (the span BED rows, 1-based, with the query's ids and aa range) and `--output isoform` also writes `isoform_structure.bed` (each query's transcript as a BED12 row); `--output all` writes both. Existing files are unchanged.
 
-**`run_metadata.json`** is written by every `--output` (2.4.0: `all` only) and records more of the run: `command` (`map`), `bed12`, `annotation_kind` (`index` / `gtf`), `annotation_size_bytes`, and `annotation_source` as an absolute path (2.4.0: the path as typed, unescaped, so a path with `"` or `\` gave invalid JSON). `index_format_version` is now the format of the index loaded (3, 4 or 5; `null` for a GTF); 2.4.0 wrote its own format whatever the index.
+**`run_metadata.json`** is written by every `--output` (2.4.0: `all` only) and records more of the run: `command` (`map`), `bed12`, `annotation_kind` (`index` / `gtf`), `annotation_size_bytes`, and `annotation_source` as an absolute path (2.4.0: the path as typed, unescaped, so a path with `"` or `\` gave invalid JSON). `index_format_version` is now the format of the index loaded (3, 4, 5 or 6; `null` for a GTF); 2.4.0 wrote its own format whatever the index.
 
 **Exit status:** `map` and `index` now exit `1` when an output cannot be written whole (disk full, I/O error), naming the file; 2.4.0 exited `0` and printed `Wrote` for a truncated file.
 
@@ -70,7 +70,7 @@ A truncated or malformed `map` table (last line cut, missing fields, a bad numbe
 
 New file: `validation_metadata.json` records what the validate run used (the `map` run, the annotation and its origin, the structure, inputs, options, whether recovery ran, files written).
 
-New: with `--proteins` and `--alignments`, validate also places the queries `map` refused as `domain_beyond_protein_length` (`coordinate_status` = `recovered`), through each transcript's `--alignments` record; there is no option (a `--recover-beyond-length` flag of the 2.5.0 development branch was removed: recovery is automatic). Without either input nothing is recovered, as in 2.4.0.
+New: with `--proteins` and `--alignments`, validate also places the queries `map` refused as `domain_beyond_protein_length` (`coordinate_status` = `recovered`), through each transcript's `--alignments` record automatically (a `--recover-beyond-length` flag of the 2.5.0 development branch was removed). When `--alignments` is not given, pass `--allow-internal-recovery` with `--proteins` and `--transcripts` to allow recovery through validate's own alignment. Without either, nothing is recovered, as in 2.4.0.
 
 ## Python API
 
