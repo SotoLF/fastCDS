@@ -59,19 +59,28 @@ See [Installation](https://github.com/SotoLF/fastCDS/wiki/Installation) for requ
 ## Quickstart
 
 ```mermaid
-flowchart LR
-    GTF[GTF] --> INDEX([fastCDS index]) --> IDX[index]
+flowchart TB
+    GTF[GTF annotation] --> INDEX([fastCDS index])
+    ZEN[Zenodo] --> FETCH([fastCDS fetch])
+    INDEX --> IDX[index<br/>human.idx]
+    FETCH --> IDX
     BED[queries<br/>id + aa range] --> MAP([fastCDS map])
     IDX --> MAP
-    MAP --> TAB[TSV tables]
+    MAP --> TSV[isoform_structure.tsv]
     MAP --> BEDS[BED tracks]
-    MAP --> PLOT([fastCDS plot]) --> FIG[figure or<br/>HTML viewer]
-    MAP --> VAL([fastCDS validate]) --> CHK[checked and<br/>corrected coordinates]
+    MAP --> TAB[TSV tables]
+    MAP --> VAL([fastCDS validate])
+    TSV --> PLOT([fastCDS plot])
+    PLOT --> STATIC[static figure<br/>PDF / PNG / SVG]
+    PLOT --> INTER[interactive<br/>HTML viewer]
+    BEDS --> IGV[genome browser<br/>IGV / UCSC]
+    TAB --> AN[your analysis<br/>pandas / stats]
+    VAL --> CHK[checked and corrected<br/>coordinates]
 
     classDef cmd fill:#2f6db0,color:#ffffff,stroke:#1c4a7d,stroke-width:1px;
     classDef file fill:#eef2ff,color:#111111,stroke:#9aa7d0,stroke-width:1px;
-    class INDEX,MAP,PLOT,VAL cmd;
-    class GTF,IDX,BED,TAB,BEDS,FIG,CHK file;
+    class INDEX,FETCH,MAP,PLOT,VAL cmd;
+    class GTF,ZEN,IDX,BED,TSV,BEDS,TAB,STATIC,INTER,IGV,AN,CHK file;
 ```
 
 ```bash
