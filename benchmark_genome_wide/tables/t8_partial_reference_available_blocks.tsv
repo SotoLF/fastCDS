@@ -1,0 +1,25 @@
+assembly	mode	scope_map	tiles_partial_reference	with_blocks	exact_available_blocks	pct_exact_of_tiles	pct_exact_of_with_blocks	subset_of_available	outside_available	no_blocks	exact_and_absent_nt_equals_unplaced_nt	exact_by_validate_completeness
+grch38	map	total	303	262	0	0.00	0.00	0	262	41	-	-
+grch38	map	accepted	262	262	0	0.00	0.00	0	262	0	-	-
+grch38	map	refused	41	0	0	0.00	NA	0	0	41	-	-
+grch38	internal	total	303	197	80	26.40	40.61	23	94	106	80	partial:80
+grch38	internal	accepted	262	197	80	30.53	40.61	23	94	65	80	partial:80
+grch38	internal	refused	41	0	0	0.00	NA	0	0	41	0	
+grch38	bam	total	303	303	299	98.68	98.68	4	0	0	299	partial:299
+grch38	bam	accepted	262	262	258	98.47	98.47	4	0	0	258	partial:258
+grch38	bam	refused	41	41	41	100.00	100.00	0	0	0	41	partial:41
+grch38	bamplacements	total	303	303	299	98.68	98.68	4	0	0	299	partial:299
+grch38	bamplacements	accepted	262	262	258	98.47	98.47	4	0	0	258	partial:258
+grch38	bamplacements	refused	41	41	41	100.00	100.00	0	0	0	41	partial:41
+grch37	map	total	1207	1092	6	0.50	0.55	30	1056	115	-	-
+grch37	map	accepted	1092	1092	6	0.55	0.55	30	1056	0	-	-
+grch37	map	refused	115	0	0	0.00	NA	0	0	115	-	-
+grch37	internal	total	1207	948	708	58.66	74.68	74	166	259	708	partial:708
+grch37	internal	accepted	1092	948	708	64.84	74.68	74	166	144	708	partial:708
+grch37	internal	refused	115	0	0	0.00	NA	0	0	115	0	
+grch37	bam	total	1207	1207	1188	98.43	98.43	19	0	0	1188	partial:1188
+grch37	bam	accepted	1092	1092	1073	98.26	98.26	19	0	0	1073	partial:1073
+grch37	bam	refused	115	115	115	100.00	100.00	0	0	0	115	partial:115
+grch37	bamplacements	total	1207	1207	1188	98.43	98.43	19	0	0	1188	partial:1188
+grch37	bamplacements	accepted	1092	1092	1073	98.26	98.26	19	0	0	1073	partial:1073
+grch37	bamplacements	refused	115	115	115	100.00	100.00	0	0	0	115	partial:115

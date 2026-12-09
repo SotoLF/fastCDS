@@ -1,0 +1,9 @@
+assembly	empty_tiles_map_status	transcripts	empty_tiles	empty_tiles_correct_on_placement	fully_resolved_any_locus	of_which_split_over_loci	fully_resolved_same_locus	not_fully_resolved
+grch38	all_accepted	27	554	536	26	0	26	1
+grch38	all_refused	2	45	0	0	0	0	2
+grch38	both	15	515	515	15	0	15	0
+grch38	total	44	1114	1051	41	0	41	3
+grch37	all_accepted	102	965	480	57	0	57	45
+grch37	all_refused	9	244	211	6	0	6	3
+grch37	both	35	2137	656	11	1	10	24
+grch37	total	146	3346	1347	74	1	73	72

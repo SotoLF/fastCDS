@@ -1,0 +1,17 @@
+assembly	mode	truth_state	tiles	fastcds_returned_blocks	fastcds_no_blocks
+grch38	map	empty	1114	804	310
+grch38	map	partial	303	262	41
+grch38	internal	empty	1114	600	514
+grch38	internal	partial	303	197	106
+grch38	bam	empty	1114	0	1114
+grch38	bam	partial	303	303	0
+grch38	bamplacements	empty	1114	0	1114
+grch38	bamplacements	partial	303	303	0
+grch37	map	empty	3346	1914	1432
+grch37	map	partial	1207	1092	115
+grch37	internal	empty	3346	649	2697
+grch37	internal	partial	1207	948	259
+grch37	bam	empty	3346	0	3346
+grch37	bam	partial	1207	1207	0
+grch37	bamplacements	empty	3346	0	3346
+grch37	bamplacements	partial	1207	1207	0

@@ -1,0 +1,13 @@
+assembly	mode	truth_state	refused_tiles	correct	partial	incorrect	no_result	not_evaluable	fc_complete	fc_partial	fc_unmapped	fc_absent	status_recovered	status_no_coordinates	with_placement_rows	placement_correct	primary_not_correct_placement_correct
+grch38	bam	complete	856	856	0	0	0	0	856	0	0	0	856	0	-	-	-
+grch38	bam	partial	41	0	0	0	0	41	0	41	0	0	41	0	-	-	-
+grch38	bam	empty	310	0	0	0	0	310	0	0	310	0	0	310	-	-	-
+grch38	bamplacements	complete	856	856	0	0	0	0	856	0	0	0	856	0	837	837	0
+grch38	bamplacements	partial	41	0	0	0	0	41	0	41	0	0	41	0	41	41	41
+grch38	bamplacements	empty	310	0	0	0	0	310	0	0	310	0	0	310	265	265	265
+grch37	bam	complete	1994	1994	0	0	0	0	1994	0	0	0	1994	0	-	-	-
+grch37	bam	partial	115	0	0	0	0	115	0	115	0	0	115	0	-	-	-
+grch37	bam	empty	1432	0	0	0	0	1432	0	0	1432	0	0	1432	-	-	-
+grch37	bamplacements	complete	1994	1994	0	0	0	0	1994	0	0	0	1994	0	818	695	0
+grch37	bamplacements	partial	115	0	0	0	0	115	0	115	0	0	115	0	41	40	40
+grch37	bamplacements	empty	1432	0	0	0	0	1432	0	0	1432	0	0	1432	632	613	613

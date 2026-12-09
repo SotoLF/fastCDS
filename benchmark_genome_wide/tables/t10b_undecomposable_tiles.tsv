@@ -1,0 +1,22 @@
+assembly	mode	truth_state	reason	tiles
+grch38	map	complete	fewer nt than 3n	68
+grch38	map	empty	fewer nt than 3n	31
+grch38	map	partial	fewer nt than 3n	10
+grch38	internal	complete	absent_in_genome_nt>0	63
+grch38	internal	empty	absent_in_genome_nt>0	213
+grch38	internal	partial	absent_in_genome_nt>0	146
+grch38	bam	partial	absent_in_genome_nt>0	302
+grch38	bam	partial	fewer nt than 3n	1
+grch38	bamplacements	partial	absent_in_genome_nt>0	302
+grch38	bamplacements	partial	fewer nt than 3n	1
+grch37	map	complete	fewer nt than 3n	452
+grch37	map	empty	fewer nt than 3n	88
+grch37	map	partial	fewer nt than 3n	60
+grch37	internal	complete	absent_in_genome_nt>0	101
+grch37	internal	empty	absent_in_genome_nt>0	291
+grch37	internal	partial	absent_in_genome_nt>0	884
+grch37	internal	partial	fewer nt than 3n	13
+grch37	bam	partial	absent_in_genome_nt>0	1192
+grch37	bam	partial	fewer nt than 3n	15
+grch37	bamplacements	partial	absent_in_genome_nt>0	1192
+grch37	bamplacements	partial	fewer nt than 3n	15

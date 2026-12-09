@@ -1,0 +1,10 @@
+[validate] regenerated transcript structure in $WORK_DIR/conc_grch38/b0006_bamplacements/validate_work/structure
+[validate] 9457 mapped queries, 705 contigs
+[validate] alignments: 10972 records; 9457 of 9457 transcripts have one
+[validate] proteins: ok 9457
+[validate] domains:  ok 9457
+[validate] transcripts: identical 9454, utr_only 3
+[validate] alignment source: file 9457
+[validate] domain coordinates: unchanged 9457
+[validate] placements: 730 transcripts of the run are also annotated on other contigs (1515 other placements)
+[validate] tables written to $WORK_DIR/conc_grch38/b0006_bamplacements

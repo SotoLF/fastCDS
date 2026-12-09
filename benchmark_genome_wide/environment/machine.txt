@@ -1,0 +1,17 @@
+date: 2026-12-07T23:11:14-05:00
+Linux <host> 5.15.0-139-generic #149~20.04.1-Ubuntu SMP Wed Apr 16 08:29:56 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux
+CPU(s):                               16
+CPU MHz:                              2365.151
+CPU MHz máx.:                         3600,0000
+CPU MHz mín.:                         2200,0000
+CPU(s) del nodo NUMA 0:               0-15
+              total       usado       libre  compartido búfer/caché  disponible
+Memoria:          62           8          35           0          18          53
+c++ (Ubuntu 9.4.0-1ubuntu1~20.04.2) 9.4.0
+cmake version 3.16.3
+Python 3.9.12
+fastCDS: fastCDS 2.5.0 (index format v5)
+SRC: $FASTCDS_SRC HEAD 426694e556326b2af388d2fdccccee4da351a5eb tree 622fa849ce28bd1796885d079ad1e29d8194ce25
+loadavg: 0.60 0.68 0.60 12/2095 118885
+/dev/nvme0n1p2   430G   370G   38G  91% /
+/dev/nvme0n1p2   430G   370G   38G  91% /

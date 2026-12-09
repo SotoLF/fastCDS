@@ -1,0 +1,5 @@
+category	method	n	exact	seq_equivalent	alt_placement	wrong	missing	wrong_contig
+concordant_whole	map	69457	69456	0	0	1	0	0
+concordant_whole	internal	69457	69456	0	0	1	0	0
+concordant_whole	bam	69457	69456	0	0	1	0	0
+concordant_whole	bamplacements	69457	69456	0	0	1	0	0

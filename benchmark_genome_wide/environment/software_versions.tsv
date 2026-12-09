@@ -1,0 +1,12 @@
+component	version	details
+fastCDS	2.5.0 (index format v5)	https://github.com/SotoLF/fastCDS, git tree 622fa849ce28bd1796885d079ad1e29d8194ce25 (commit 426694e556326b2af388d2fdccccee4da351a5eb on main); same results as tree 25e86f96d45aaccf2fbb51f5e58f3c9bcdc18693 (commit 8d42b1c), apart from the placement names
+fastCDS binary	build/fastCDS	sha256 4a0feb3f0157c5acd2f38c7927f56949d2e4311d437c2657988ef727910101d0; clean Release build of the tree
+fastCDS validate	python/fastCDS/validate.py	sha256 e6ce1badec4e6fa19d0d1936cfa015418b70ffc08c4adf983da30a8de33721c1; Python standard library only; run as VALIDATE_PYTHON validate.py with FASTCDS_BIN=build/fastCDS
+C++ compiler	g++ 9.4.0 (Ubuntu 9.4.0-1ubuntu1~20.04.2)	cmake -DCMAKE_BUILD_TYPE=Release (-O3 -DNDEBUG)
+CMake	3.16.3	
+Python (validate)	3.9.12	Anaconda; standard library only
+Python (truth, evaluation, tables)	3.8	truth and concordant evaluation: /usr/bin/python3 3.8.10; tile evaluation: python3 3.8; tables verified with 3.8.10; standard library only, run with -I; any Python >= 3.8
+samtools	1.25	s1 only: samtools view -F 0x904 of knownrefseq_alns.bam; samtools faidx of the genome
+GNU time	1.7	/usr/bin/time -v (elapsed time and maximum RSS of every fastCDS step)
+operating system	Ubuntu 20.04.6 LTS, Linux 5.15.0-139-generic x86_64	16 CPUs, 62 GB RAM (machine.txt)
+indexes	grch37_v5.idx, grch38_v5.idx	sha256 of the indexes used (index_SHA256SUMS); built 2026-12-07 with a binary of development tree 8ddd6537; clean Release builds of trees 25e86f96 and 622fa849 (g++ 9.4.0, same machine) rebuilt them byte-identical; byte identity is not expected across compilers or builds

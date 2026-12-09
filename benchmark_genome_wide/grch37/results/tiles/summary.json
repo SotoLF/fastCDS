@@ -1,0 +1,499 @@
+{
+ "tiling": "w20_s10",
+ "batches": "$WORK_DIR/tiles_grch37",
+ "tiles": 188245,
+ "transcripts": 2242,
+ "residues": 1894697,
+ "truth_blocks_mismatch_vs_expected_tsv": 0,
+ "truth_state": {
+  "complete": 183692,
+  "partial": 1207,
+  "empty": 3346
+ },
+ "tile_classes": {
+  "map": {
+   "correct": 163105,
+   "partial": 238,
+   "incorrect": 18355,
+   "no_result": 1994,
+   "not_evaluable": 4553
+  },
+  "internal": {
+   "correct": 179765,
+   "partial": 77,
+   "incorrect": 62,
+   "no_result": 3788,
+   "not_evaluable": 4553
+  },
+  "bam": {
+   "correct": 183692,
+   "partial": 0,
+   "incorrect": 0,
+   "no_result": 0,
+   "not_evaluable": 4553
+  },
+  "bamplacements": {
+   "correct": 183692,
+   "partial": 0,
+   "incorrect": 0,
+   "no_result": 0,
+   "not_evaluable": 4553
+  }
+ },
+ "tile_reasons": {
+  "map": {
+   "correct:-": 163105,
+   "not_evaluable:truth_partially_placed": 1207,
+   "incorrect:positions": 18339,
+   "partial:missing_positions": 238,
+   "not_evaluable:truth_unplaced": 3346,
+   "no_result:map:domain_beyond_protein_length": 1994,
+   "incorrect:positions:seq_equivalent": 16
+  },
+  "internal": {
+   "correct:-": 179765,
+   "not_evaluable:truth_partially_placed": 1207,
+   "not_evaluable:truth_unplaced": 3346,
+   "no_result:map:domain_beyond_protein_length": 1994,
+   "partial:missing_positions": 77,
+   "incorrect:positions:seq_equivalent": 16,
+   "incorrect:positions": 46,
+   "no_result:no_blocks": 1794
+  },
+  "bam": {
+   "correct:-": 183692,
+   "not_evaluable:truth_partially_placed": 1207,
+   "not_evaluable:truth_unplaced": 3346
+  },
+  "bamplacements": {
+   "correct:-": 183692,
+   "not_evaluable:truth_partially_placed": 1207,
+   "not_evaluable:truth_unplaced": 3346
+  }
+ },
+ "tile_pct_correct_of_evaluable": {
+  "map": 88.793,
+  "internal": 97.862,
+  "bam": 100.0,
+  "bamplacements": 100.0
+ },
+ "tile_pct_correct_ci95_by_transcript": {
+  "map": [
+   87.28,
+   90.24
+  ],
+  "internal": [
+   97.16,
+   98.47
+  ],
+  "bam": [
+   100.0,
+   100.0
+  ],
+  "bamplacements": [
+   100.0,
+   100.0
+  ]
+ },
+ "residue_classes": {
+  "map": {
+   "correct": 1646525,
+   "incorrect": 186948,
+   "inconsistent": 0,
+   "no_result": 20018,
+   "not_evaluable": 41206
+  },
+  "internal": {
+   "correct": 1813659,
+   "incorrect": 375,
+   "inconsistent": 0,
+   "no_result": 38710,
+   "not_evaluable": 41953
+  },
+  "bam": {
+   "correct": 1852823,
+   "incorrect": 0,
+   "inconsistent": 0,
+   "no_result": 0,
+   "not_evaluable": 41874
+  },
+  "bamplacements": {
+   "correct": 1852823,
+   "incorrect": 0,
+   "inconsistent": 0,
+   "no_result": 0,
+   "not_evaluable": 41874
+  }
+ },
+ "residue_pct_correct_of_evaluable": {
+  "map": 88.834,
+  "internal": 97.89,
+  "bam": 100.0,
+  "bamplacements": 100.0
+ },
+ "residue_pct_correct_ci95_by_transcript": {
+  "map": [
+   87.33,
+   90.35
+  ],
+  "internal": [
+   97.28,
+   98.46
+  ],
+  "bam": [
+   100.0,
+   100.0
+  ],
+  "bamplacements": [
+   100.0,
+   100.0
+  ]
+ },
+ "transcripts_all_evaluable_tiles_correct": {
+  "map": 1811,
+  "internal": 2069,
+  "bam": 2238,
+  "bamplacements": 2238
+ },
+ "overlaps": {
+  "map": {
+   "pairs": 186003,
+   "compared": 181866,
+   "shared_residues_compared": 1818660,
+   "consistent_pairs": 181866,
+   "not_decomposable": 596,
+   "one_or_both_no_result": 3541
+  },
+  "internal": {
+   "pairs": 186003,
+   "compared": 177673,
+   "shared_residues_compared": 1776730,
+   "consistent_pairs": 177673,
+   "not_decomposable": 1528,
+   "one_or_both_no_result": 6802
+  },
+  "bam": {
+   "pairs": 186003,
+   "compared": 181100,
+   "shared_residues_compared": 1811000,
+   "consistent_pairs": 181100,
+   "not_decomposable": 1436,
+   "one_or_both_no_result": 3467
+  },
+  "bamplacements": {
+   "pairs": 186003,
+   "compared": 181100,
+   "shared_residues_compared": 1811000,
+   "consistent_pairs": 181100,
+   "not_decomposable": 1436,
+   "one_or_both_no_result": 3467
+  }
+ },
+ "status_x_class": {
+  "map": {
+   "-|-|no_result": 1994,
+   "-|-|not_evaluable": 1547,
+   "map|NA|correct": 163105,
+   "map|NA|incorrect": 18355,
+   "map|NA|not_evaluable": 3006,
+   "map|NA|partial": 238
+  },
+  "internal": {
+   "-|-|no_result": 1994,
+   "-|-|not_evaluable": 1547,
+   "adjusted|not_compared|not_evaluable": 15,
+   "adjusted|not_compared|partial": 4,
+   "adjusted|ok|correct": 16393,
+   "adjusted|ok|incorrect": 25,
+   "adjusted|ok|not_evaluable": 1033,
+   "adjusted|ok|partial": 44,
+   "adjusted|substitution|correct": 545,
+   "adjusted|substitution|incorrect": 35,
+   "adjusted|substitution|not_evaluable": 526,
+   "adjusted|substitution|partial": 29,
+   "no_coordinates|not_compared|no_result": 1794,
+   "no_coordinates|not_compared|not_evaluable": 1409,
+   "unchanged|ok|correct": 159024,
+   "unchanged|ok|not_evaluable": 19,
+   "unchanged|substitution|correct": 3803,
+   "unchanged|substitution|incorrect": 2,
+   "unchanged|substitution|not_evaluable": 4
+  },
+  "bam": {
+   "adjusted|not_compared|not_evaluable": 4,
+   "adjusted|ok|correct": 17877,
+   "adjusted|ok|not_evaluable": 885,
+   "adjusted|substitution|correct": 716,
+   "adjusted|substitution|not_evaluable": 183,
+   "no_coordinates|not_compared|not_evaluable": 3346,
+   "recovered|not_compared|not_evaluable": 1,
+   "recovered|ok|correct": 1829,
+   "recovered|ok|not_evaluable": 76,
+   "recovered|substitution|correct": 165,
+   "recovered|substitution|not_evaluable": 38,
+   "unchanged|ok|correct": 159275,
+   "unchanged|ok|not_evaluable": 20,
+   "unchanged|substitution|correct": 3830
+  },
+  "bamplacements": {
+   "adjusted|not_compared|not_evaluable": 4,
+   "adjusted|ok|correct": 17877,
+   "adjusted|ok|not_evaluable": 885,
+   "adjusted|substitution|correct": 716,
+   "adjusted|substitution|not_evaluable": 183,
+   "no_coordinates|not_compared|not_evaluable": 3346,
+   "recovered|not_compared|not_evaluable": 1,
+   "recovered|ok|correct": 1829,
+   "recovered|ok|not_evaluable": 76,
+   "recovered|substitution|correct": 165,
+   "recovered|substitution|not_evaluable": 38,
+   "unchanged|ok|correct": 159275,
+   "unchanged|ok|not_evaluable": 20,
+   "unchanged|substitution|correct": 3830
+  }
+ },
+ "tile_pct_correct_of_evaluable_and_map_placed": {
+  "map": 89.767,
+  "internal": 98.936,
+  "bam": 100.0,
+  "bamplacements": 100.0
+ },
+ "residue_not_evaluable_reasons": {
+  "map": {
+   "truth_not_fully_placed": 37522,
+   "undecomposable_tiles_only": 3684
+  },
+  "internal": {
+   "undecomposable_tiles_only": 4431,
+   "truth_not_fully_placed": 37522
+  },
+  "bam": {
+   "undecomposable_tiles_only": 4352,
+   "truth_not_fully_placed": 37522
+  },
+  "bamplacements": {
+   "undecomposable_tiles_only": 4352,
+   "truth_not_fully_placed": 37522
+  }
+ },
+ "transcripts_all_evaluable_tiles_correct_by_type": {
+  "map": {
+   "A1": [
+    1669,
+    1669,
+    1669
+   ],
+   "A2": [
+    121,
+    121,
+    158
+   ],
+   "B": [
+    21,
+    46,
+    369
+   ],
+   "C": [
+    0,
+    0,
+    46
+   ]
+  },
+  "internal": {
+   "A1": [
+    1669,
+    1669,
+    1669
+   ],
+   "A2": [
+    152,
+    152,
+    158
+   ],
+   "B": [
+    248,
+    305,
+    369
+   ],
+   "C": [
+    0,
+    0,
+    46
+   ]
+  },
+  "bam": {
+   "A1": [
+    1669,
+    1669,
+    1669
+   ],
+   "A2": [
+    158,
+    158,
+    158
+   ],
+   "B": [
+    369,
+    369,
+    369
+   ],
+   "C": [
+    42,
+    31,
+    46
+   ]
+  },
+  "bamplacements": {
+   "A1": [
+    1669,
+    1669,
+    1669
+   ],
+   "A2": [
+    158,
+    158,
+    158
+   ],
+   "B": [
+    369,
+    369,
+    369
+   ],
+   "C": [
+    42,
+    31,
+    46
+   ]
+  }
+ },
+ "transcripts_all_evaluable_map_placed_tiles_correct": {
+  "map": 1836,
+  "internal": 2126,
+  "bam": 2227,
+  "bamplacements": 2227
+ },
+ "recovered_tiles": {
+  "internal": {
+   "n": 0,
+   "classes": {},
+   "status": {}
+  },
+  "bam": {
+   "n": 3541,
+   "classes": {
+    "not_evaluable": 1547,
+    "correct": 1994
+   },
+   "status": {
+    "no_coordinates": 1432,
+    "recovered": 2109
+   }
+  },
+  "bamplacements": {
+   "n": 3541,
+   "classes": {
+    "not_evaluable": 1547,
+    "correct": 1994
+   },
+   "status": {
+    "no_coordinates": 1432,
+    "recovered": 2109
+   }
+  }
+ },
+ "truth_state_x_fastcds_completeness": {
+  "internal": {
+   "complete|-|-": 1994,
+   "complete|complete|-": 179803,
+   "complete|partial|internal_unaligned": 101,
+   "complete|unmapped|internal_unaligned": 458,
+   "complete|unmapped|unknown": 1336,
+   "empty|-|-": 1432,
+   "empty|complete|-": 358,
+   "empty|partial|internal_unaligned": 291,
+   "empty|unmapped|gtf_incomplete+internal_unaligned": 1,
+   "empty|unmapped|internal_unaligned": 834,
+   "empty|unmapped|unknown": 430,
+   "partial|-|-": 115,
+   "partial|complete|-": 51,
+   "partial|partial|gtf_incomplete": 13,
+   "partial|partial|gtf_incomplete+internal_unaligned": 4,
+   "partial|partial|internal_unaligned": 880,
+   "partial|unmapped|gtf_incomplete+internal_unaligned": 1,
+   "partial|unmapped|internal_unaligned": 76,
+   "partial|unmapped|unknown": 67
+  },
+  "bam": {
+   "complete|complete|-": 183692,
+   "empty|unmapped|bam_unaligned": 3346,
+   "partial|partial|bam_unaligned": 1188,
+   "partial|partial|gtf_incomplete": 15,
+   "partial|partial|gtf_incomplete+bam_unaligned": 4
+  },
+  "bamplacements": {
+   "complete|complete|-": 183692,
+   "empty|unmapped|bam_unaligned": 3346,
+   "partial|partial|bam_unaligned": 1188,
+   "partial|partial|gtf_incomplete": 15,
+   "partial|partial|gtf_incomplete+bam_unaligned": 4
+  }
+ },
+ "class_x_fastcds_completeness": {
+  "internal": {
+   "correct|complete": 179765,
+   "incorrect|complete": 38,
+   "incorrect|partial": 24,
+   "no_result|-": 1994,
+   "no_result|unmapped": 1794,
+   "not_evaluable|-": 1547,
+   "not_evaluable|complete": 409,
+   "not_evaluable|partial": 1188,
+   "not_evaluable|unmapped": 1409,
+   "partial|partial": 77
+  },
+  "bam": {
+   "correct|complete": 183692,
+   "not_evaluable|partial": 1207,
+   "not_evaluable|unmapped": 3346
+  },
+  "bamplacements": {
+   "correct|complete": 183692,
+   "not_evaluable|partial": 1207,
+   "not_evaluable|unmapped": 3346
+  }
+ },
+ "transcripts_any_placement_all_correct_by_type": {
+  "A1": [
+   1669,
+   1669
+  ],
+  "A2": [
+   158,
+   158
+  ],
+  "B": [
+   369,
+   369
+  ],
+  "C": [
+   43,
+   46
+  ]
+ },
+ "placements": {
+  "tiles_with_placements": 55639,
+  "placement_classes": {
+   "correct": 69235,
+   "not_evaluable": 2161,
+   "partial": 2
+  },
+  "tiles_primary_correct": 183692,
+  "tiles_any_placement_correct": 185466,
+  "tiles_rescued_by_placement_only": 1774,
+  "rescued_by_primary_class": {
+   "not_evaluable": 1774
+  },
+  "transcripts_with_rescued_tiles": 139,
+  "primary_bam_vs_bamplacements_class_identical": 188245
+ }
+}

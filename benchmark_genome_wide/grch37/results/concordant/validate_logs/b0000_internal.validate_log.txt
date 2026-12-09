@@ -1,0 +1,7 @@
+[validate] regenerated transcript structure in $WORK_DIR/conc_grch37/b0000_internal/validate_work/structure
+[validate] 10000 mapped queries, 297 contigs
+[validate] proteins: ok 10000
+[validate] domains:  ok 10000
+[validate] transcripts: identical 9831, utr_only 168, cds_indel 1
+[validate] domain coordinates: unchanged 10000
+[validate] tables written to $WORK_DIR/conc_grch37/b0000_internal

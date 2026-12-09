@@ -1,0 +1,10 @@
+[validate] regenerated transcript structure in $WORK_DIR/conc_grch38/b0004_bam/validate_work/structure
+[validate] 10000 mapped queries, 705 contigs
+[validate] alignments: 11274 records; 10000 of 10000 transcripts have one
+[validate] proteins: ok 10000
+[validate] domains:  ok 10000
+[validate] transcripts: identical 10000
+[validate] alignment source: file 10000
+[validate] domain coordinates: unchanged 10000
+[validate] warning: every RefSeq transcript is identical to the genome. Real RefSeq mRNAs differ in a few hundred cases; is the FASTA genome-derived (*_rna_from_genomic.fna)?
+[validate] tables written to $WORK_DIR/conc_grch38/b0004_bam

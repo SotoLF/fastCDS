@@ -1,0 +1,10 @@
+assembly	cause_in_ncbi_alignment	map_scope	tiles	map_returned_blocks	internal_returned_blocks	bam_returned_blocks	bamplacements_returned_blocks
+grch38	3' clipping only	refused	45	0	0	0	0
+grch38	5' clipping only	accepted	5	5	0	0	0
+grch38	internal insertion only	accepted	799	799	600	0	0
+grch38	internal insertion only	refused	265	0	0	0	0
+grch37	3' clipping only	refused	80	0	0	0	0
+grch37	5' clipping only	accepted	429	429	0	0	0
+grch37	5' clipping only	refused	192	0	0	0	0
+grch37	internal insertion only	accepted	1485	1485	649	0	0
+grch37	internal insertion only	refused	1160	0	0	0	0

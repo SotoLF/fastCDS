@@ -1,0 +1,20 @@
+assembly	truth_state	cause_in_ncbi_alignment	accepted_by_map	refused_by_map	tiles	pct_of_state
+grch38	empty	3' clipping only	0	45	45	4.04
+grch38	empty	5' clipping only	5	0	5	0.45
+grch38	empty	internal insertion only	799	265	1064	95.51
+grch38	empty	total	804	310	1114	100.00
+grch38	partial	3' clipping only	1	0	1	0.33
+grch38	partial	5' clipping only	4	0	4	1.32
+grch38	partial	combination: clip3 + ins	3	0	3	0.99
+grch38	partial	internal insertion only	254	41	295	97.36
+grch38	partial	total	262	41	303	100.00
+grch37	empty	3' clipping only	0	80	80	2.39
+grch37	empty	5' clipping only	429	192	621	18.56
+grch37	empty	internal insertion only	1485	1160	2645	79.05
+grch37	empty	total	1914	1432	3346	100.00
+grch37	partial	3' clipping only	5	1	6	0.50
+grch37	partial	5' clipping only	60	17	77	6.38
+grch37	partial	combination: clip3 + ins	4	0	4	0.33
+grch37	partial	combination: clip5 + ins	2	4	6	0.50
+grch37	partial	internal insertion only	1021	93	1114	92.29
+grch37	partial	total	1092	115	1207	100.00

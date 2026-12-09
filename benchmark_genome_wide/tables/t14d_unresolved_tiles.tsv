@@ -1,0 +1,7 @@
+assembly	primary	placements	tiles	transcripts
+grch38	primary_empty_ref	no_placement_row	63	3
+grch38	primary_partial_ref	no_placement_row	20	7
+grch37	primary_empty_ref	no_placement_row	1950	67
+grch37	primary_partial_ref	no_placement_row	739	260
+grch37	primary_empty_ref	placement_not_evaluable	49	5
+grch37	primary_partial_ref	placement_not_evaluable	41	17

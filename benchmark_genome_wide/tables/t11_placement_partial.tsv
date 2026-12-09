@@ -1,0 +1,3 @@
+assembly	mode	query_id	placement_contig	primary_truth_state	primary_class	map_scope
+grch37	bamplacements	NM_001303486.3|781-800	NW_004504302.1	complete	correct	accepted
+grch37	bamplacements	NM_001324381.3|781-800	NW_004504302.1	complete	correct	accepted

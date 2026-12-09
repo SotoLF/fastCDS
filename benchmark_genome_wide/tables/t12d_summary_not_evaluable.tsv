@@ -1,0 +1,17 @@
+assembly	column	mode	truth_state	tiles	returned_blocks	exact_available_blocks
+grch38	Map	map	partial	303	262	0
+grch38	Map	map	empty	1114	804	-
+grch38	Internal	internal	partial	303	197	80
+grch38	Internal	internal	empty	1114	600	-
+grch38	BAM	bam	partial	303	303	299
+grch38	BAM	bam	empty	1114	0	-
+grch38	Placements	bamplacements	partial	303	303	299
+grch38	Placements	bamplacements	empty	1114	0	-
+grch37	Map	map	partial	1207	1092	6
+grch37	Map	map	empty	3346	1914	-
+grch37	Internal	internal	partial	1207	948	708
+grch37	Internal	internal	empty	3346	649	-
+grch37	BAM	bam	partial	1207	1207	1188
+grch37	BAM	bam	empty	3346	0	-
+grch37	Placements	bamplacements	partial	1207	1207	1188
+grch37	Placements	bamplacements	empty	3346	0	-

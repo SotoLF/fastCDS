@@ -1,0 +1,17 @@
+assembly	mode	scope	evaluable	correct	partial	incorrect	incorrect_seq_equivalent	no_result	pct_correct	pct_coverage	pct_correct_of_returned	pct_residues_correct
+grch38	map	total	18848	15392	12	2588	0	856	81.66	95.46	85.55	81.66
+grch38	map	accepted	17992	15392	12	2588	0	0	85.55	100.00	85.55	-
+grch38	internal	total	18848	17429	41	182	80	1196	92.47	93.65	98.74	92.57
+grch38	internal	accepted	17992	17429	41	182	80	340	96.87	98.11	98.74	-
+grch38	bam	total	18848	18848	0	0	0	0	100.00	100.00	100.00	100.00
+grch38	bam	accepted	17992	17992	0	0	0	0	100.00	100.00	100.00	-
+grch38	bamplacements	total	18848	18848	0	0	0	0	100.00	100.00	100.00	100.00
+grch38	bamplacements	accepted	17992	17992	0	0	0	0	100.00	100.00	100.00	-
+grch37	map	total	183692	163105	238	18355	16	1994	88.79	98.91	89.77	88.83
+grch37	map	accepted	181698	163105	238	18355	16	0	89.77	100.00	89.77	-
+grch37	internal	total	183692	179765	77	62	16	3788	97.86	97.94	99.92	97.89
+grch37	internal	accepted	181698	179765	77	62	16	1794	98.94	99.01	99.92	-
+grch37	bam	total	183692	183692	0	0	0	0	100.00	100.00	100.00	100.00
+grch37	bam	accepted	181698	181698	0	0	0	0	100.00	100.00	100.00	-
+grch37	bamplacements	total	183692	183692	0	0	0	0	100.00	100.00	100.00	100.00
+grch37	bamplacements	accepted	181698	181698	0	0	0	0	100.00	100.00	100.00	-

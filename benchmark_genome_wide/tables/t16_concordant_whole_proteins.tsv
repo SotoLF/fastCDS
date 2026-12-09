@@ -1,0 +1,9 @@
+assembly	category	mode	proteins	exact	seq_equivalent	alt_placement	wrong	missing	wrong_contig	pct_exact
+grch38	concordant_whole	map	69457	69456	0	0	1	0	0	99.9986
+grch38	concordant_whole	internal	69457	69456	0	0	1	0	0	99.9986
+grch38	concordant_whole	bam	69457	69456	0	0	1	0	0	99.9986
+grch38	concordant_whole	bamplacements	69457	69456	0	0	1	0	0	99.9986
+grch37	concordant_whole	map	64908	64907	0	0	1	0	0	99.9985
+grch37	concordant_whole	internal	64908	64907	0	0	1	0	0	99.9985
+grch37	concordant_whole	bam	64908	64907	0	0	1	0	0	99.9985
+grch37	concordant_whole	bamplacements	64908	64907	0	0	1	0	0	99.9985
