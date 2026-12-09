@@ -93,6 +93,8 @@ flowchart TB
     classDef file fill:#eef2ff,color:#111111,stroke:#9aa7d0,stroke-width:1px;
     class INDEX,FETCH,MAP,PLOT,VAL cmd;
     class GTF,ZEN,IDX,BED,TSV,BEDS,TAB,FIG,IGV,AN,SEQ,CHK file;
+    style S1 fill:none,stroke:#cbd5e1,stroke-dasharray:4 4,color:#475569;
+    style S2 fill:none,stroke:#cbd5e1,stroke-dasharray:4 4,color:#475569;
 ```
 
 ```bash
@@ -151,6 +153,14 @@ fc.plot(result, input_id="TP53_DBD", out="tp53_dbd.html", engine="plotly")  # in
 Reference: [Building an index](https://github.com/SotoLF/fastCDS/wiki/Index), [Mapping](https://github.com/SotoLF/fastCDS/wiki/Mapping), [Plotting](https://github.com/SotoLF/fastCDS/wiki/Plotting), [Python API](https://github.com/SotoLF/fastCDS/wiki/Python-API).
 
 ## Checking a run: `fastCDS validate`
+
+<p align="center">
+  <img alt="fastCDS validate coordinate adjustment"
+       src="https://raw.githubusercontent.com/SotoLF/fastCDS/main/wiki/images/validate_alignment.gif"
+       width="840">
+  <br>
+  <em>How <code>fastCDS validate</code> uses mRNA–genome alignment to detect an insertion and shift domain coordinates onto the true coding bases.</em>
+</p>
 
 `fastCDS map` uses only the GTF. That is exact for Ensembl and GENCODE proteins, which are translated directly from the reference genome. RefSeq and UniProt proteins come from mRNA sequences that can differ from the reference genome (substitutions, insertions, or deletions).
 
