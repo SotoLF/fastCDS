@@ -150,7 +150,7 @@ fc.plot(result, input_id="TP53_DBD", out="tp53_dbd.pdf")                    # st
 fc.plot(result, input_id="TP53_DBD", out="tp53_dbd.html", engine="plotly")  # interactive viewer
 ```
 
-Reference: [Building an index](https://github.com/SotoLF/fastCDS/wiki/Index), [Mapping](https://github.com/SotoLF/fastCDS/wiki/Mapping), [Plotting](https://github.com/SotoLF/fastCDS/wiki/Plotting), [Python API](https://github.com/SotoLF/fastCDS/wiki/Python-API).
+Reference: [Building an index](https://github.com/SotoLF/fastCDS/wiki/Index), [Mapping](https://github.com/SotoLF/fastCDS/wiki/Mapping), [Validating](https://github.com/SotoLF/fastCDS/wiki/Validate), [Plotting](https://github.com/SotoLF/fastCDS/wiki/Plotting), [Python API](https://github.com/SotoLF/fastCDS/wiki/Python-API).
 
 ## Checking a run: `fastCDS validate`
 
@@ -196,7 +196,7 @@ fastCDS validate --results results/ --genome GRCh38.fa --proteins protein.faa.gz
 - Use real mRNA sequences (such as RefSeq `rna.fna`), not genome-derived cDNA (`*_rna_from_genomic.fna` or Ensembl `cdna.all`).
 - Pass `--chrom-alias` if chromosome names differ (`chr1` vs `NC_000001.11`), `--id-map` for UniProt IDs, `--no-placements` to skip alternate contigs, and `--threads N` on large runs.
 
-For full column definitions, alternate placements, genetic codes, and alignment details, see [docs/VALIDATE_TABLES.md](docs/VALIDATE_TABLES.md) or run `fastCDS validate --help`.
+For more examples and flags, see [Validating coordinates](https://github.com/SotoLF/fastCDS/wiki/Validate); for full column definitions, see [docs/VALIDATE_TABLES.md](docs/VALIDATE_TABLES.md) or run `fastCDS validate --help`.
 
 ## Validation and benchmarks
 

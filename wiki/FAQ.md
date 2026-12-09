@@ -1,65 +1,45 @@
 # FAQ
 
-## "index already exists" - what do I do?
+### Why does `fastCDS fetch` say "using cached index"?
+`fastCDS fetch` stores downloaded indexes under `~/.cache/fastCDS/` and reuses them on later runs. Pass `--force` to download a fresh copy.
 
-This is informational, not an error. `fastCDS fetch` caches indexes under `~/.cache/fastCDS/`; on the second invocation it just prints `using cached index: /path/to/yeast.idx  (--force to rebuild)` and prints the path. Pass `--force` if you actually want to rebuild from the upstream GTF.
+### Can I index `.gtf.gz` or `.gff3` files directly?
+Yes. `fastCDS index` and `fastCDS map --gtf` read plain and `.gz`-compressed GTF and GFF3 files directly (no need to decompress first).
 
-## My TSV row has `cds_length_mismatch = true` - bug?
+### Why does my row have `cds_length_mismatch = true`?
+The transcript's CDS length is not a multiple of 3 and it is not marked as 3'-incomplete in the GTF. Common biological causes are selenoproteins (UGA read as Sec), programmed stop-codon readthrough, or an unannotated incomplete CDS. `cds_nt_remainder` (`1` or `2`) shows the leftover bases; the coordinates are still written.
 
-Usually not. It flags cases where the sum of CDS lengths isn't a clean multiple of 3, which happens legitimately for:
+### Why did a query fail with `no_CDS_for_protein`?
+You queried a transcript ID that has no CDS in the annotation (for example, a lncRNA or non-coding transcript). It is written to `unmapped_domains.tsv`.
 
-- **Selenoproteins (Sec)** - UGA stop codon read through as selenocysteine.
-- **Programmed readthrough / stop-codon recoding.**
-- **Incomplete CDS** - transcripts annotated as `cds_start_NF`, `cds_end_NF`, or `mRNA_end_NF`.
+### When do I need `fastCDS validate`?
+If you map Ensembl or GENCODE proteins against the matching GTF, `fastCDS map` is already exact. If your coordinates come from RefSeq or UniProt proteins, the mRNA can differ from the reference genome — run [Validating coordinates](Validate) with `--proteins` and `--transcripts` (or `--alignments`) to detect differences and adjust coordinates.
 
-`cds_nt_remainder` (1 or 2) tells you which side. The mapping is still emitted; you just lose codon-precision at the affected end.
+### How do I build queries from Pfam, InterProScan, or UniProt?
+Use `fastCDS.prepare.from_pfam()`, `from_interproscan()`, or `from_uniprot_features()` in Python (see [Python API](Python-API#preparing-queries-from-domain-databases)), or the CLI scripts in [`parsing/`](https://github.com/SotoLF/fastCDS/tree/main/parsing).
 
-## A query has `reason = no_CDS_for_protein` - what's going on?
+### How are codons split across exon boundaries handled?
+fastCDS tracks cumulative CDS nucleotide positions across exons, so 1+2 and 2+1 split codons map to the exact bases on both bordering exons.
 
-You probably passed a transcript ID for a *non-coding* transcript (lncRNA, processed transcript, ...). There's no CDS to map onto, so the row goes to `unmapped_domains.tsv`. The summary row has `map_completeness = unmapped`, `map_incomplete_reason = no_CDS_for_protein` and the transcript in `transcript_id`.
+### Where are MANE Select and Ensembl canonical flags?
+Every TSV includes `is_mane_select` and `is_ensembl_canonical` (`true`, `false`, or `NA` when the annotation does not use that tag). RefSeq uses `MANE Select` (no `Ensembl_canonical` tag).
 
-## How do I build a query BED from a domain database (Pfam, InterProScan, UniProt)?
+### My plot shows no UTRs
+Check two things:
+1. Make sure you passed `isoform_structure.tsv` (not `domain_cds_segments.tsv`, which only contains CDS rows).
+2. Make sure `--no-utr` is not set (or check **Show UTRs** in the interactive viewer).
 
-Use the `fastCDS.prepare` helpers - `from_pfam()`, `from_interproscan()`, `from_uniprot_features()` - which turn those tools' standard outputs into a DataFrame that `Mapper.map_batch()` consumes directly (the `parsing/` CLI wrappers do the same from the command line). See the [[Python API]] page for the exact signatures.
+### My gene has very long introns and tiny exons in the plot
+Pass `--compact-genomic` for static plots, or switch to **Compact** mode in the interactive viewer.
 
-## How does fastCDS handle codons split across an exon boundary?
+### Why is the Plotly HTML file much larger than the default HTML file?
+Plotly embeds or loads a full charting library. Use the default `js` engine (`--out fig.html`) for a ~40 KB offline standalone file.
 
-Codons that straddle two CDS exons (1+2 or 2+1 patterns) are handled correctly - the mapper tracks `cds_nt_start` / `cds_nt_end` across the exon boundary so aa coordinates round-trip cleanly. CDS exons are split only when *the domain* partially covers them, never on the codon boundary.
+### Does fastCDS run on Windows?
+There is no native Windows wheel. Run fastCDS inside [WSL](https://learn.microsoft.com/windows/wsl/install) (Windows Subsystem for Linux), where pip and conda installs work just like on Linux.
 
-## MANE Select and Ensembl canonical - where are they?
+### How do I cite fastCDS?
+Until the manuscript is published, please cite the repository: <https://github.com/SotoLF/fastCDS> (see [`CITATION.cff`](https://github.com/SotoLF/fastCDS/blob/main/CITATION.cff)).
 
-`is_mane_select` and `is_ensembl_canonical` columns are present on every TSV: `true` / `false`, parsed from the `tag` attributes (GENCODE `MANE_Select` and `Ensembl_canonical`; RefSeq `MANE Select`), or `NA` when the annotation does not use that tag at all. RefSeq has no Ensembl_canonical, so that column is `NA` there; RefSeq GRCh37 also has no MANE tag. Rebuild indices made with fastCDS 2.4.0 or earlier to pick up the RefSeq MANE tag.
-
-## The plot looks empty / I see no UTRs
-
-Two common causes:
-
-- You loaded `domain_cds_segments.tsv` instead of `isoform_structure.tsv`. The CDS table doesn't include UTR rows by design - only the full isoform table does.
-- You passed `--no-utr` to the plotter, or unchecked **Show UTRs** in the interactive viewer.
-
-## The viewer shows long stretches of empty intron - fix?
-
-Use compact mode. CLI: `--compact-genomic` (matplotlib) or the **Compact (introns = 80 bp)** radio in the interactive viewer. Long human genes (TP53 spans ~19 kb) become legible at exon resolution.
-
-## My `--engine plotly` HTML file is huge
-
-That's expected - plotly bundles its full JS engine in every standalone HTML (~3 MB). If size matters, drop `--engine plotly` and use the default `js` engine (`--out x.html`) - that viewer is ~35 KB and has no JS dependency.
-
-## Can I run fastCDS on Windows?
-
-The Python wrapper works on Windows. The C++ binary should build cleanly under MSVC 2019+ or MinGW, but is mainly tested on Linux. WSL is the path of least friction.
-
-## How do I cite fastCDS?
-
-A formal citation will land when the accompanying manuscript is posted. Until then, please cite the repository URL.
-
-## Where do I report a bug?
-
-Open an issue on the GitHub repo. A minimal reproducer (the GTF lines or BED row that triggers it, plus the exact CLI you ran) makes triage 10x faster.
-
-## I want to contribute - where do I start?
-
-- **Bug fixes** - open a PR with a regression test under `software_tests/` (pytest; pick the module that fits - `test_correctness.py` for mapping output, `test_compat.py` for GTF dialects, etc.).
-- **New plot styles** - both matplotlib (`plot.py`) and the JS viewer (`_interactive_html.py`) are templated; copy an existing draw function and add a CLI flag.
-- **New input adapters** - `parsing/prepare_from_*.py` is the conventional spot for "turn external format X into fastCDS BED".
-- **New genome onboarding presets** - extend `_resolve_url` in `python/fastCDS/fetch.py`.
+### Where do I report a bug or contribute?
+Open an issue or pull request on [GitHub](https://github.com/SotoLF/fastCDS/issues). Include the exact command and a small example GTF/BED snippet if reporting a bug.

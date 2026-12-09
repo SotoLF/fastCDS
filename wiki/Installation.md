@@ -1,6 +1,6 @@
-# How to install
+# Installation
 
-fastCDS ships as a single package containing both a **C++ binary** (the `index` and `map` commands) and a **Python wrapper** (the `fetch` / `plot` commands, the `Mapper` API, and the DataFrame helpers). pip and bioconda both give you the whole thing.
+fastCDS installs as one package containing both the C++ core (`index`, `map`) and the Python tools (`fetch`, `plot`, `validate`, and the Python API). All five CLI commands work right after install.
 
 ## pip
 
@@ -8,41 +8,38 @@ fastCDS ships as a single package containing both a **C++ binary** (the `index` 
 pip install fastCDS
 ```
 
-The wheel bundles the compiled binary (as `fastCDS/_bin/fastCDS-core`), so all four commands work immediately - nothing else to install:
+Pre-built wheels cover **Linux** and **macOS** (Intel and Apple Silicon), Python 3.9+. On **Windows**, run fastCDS inside [WSL](https://learn.microsoft.com/windows/wsl/install).
+
+Check your install:
 
 ```bash
 fastCDS --version
 fastCDS fetch list
 ```
 
-Ready-to-use wheels cover **Linux** and **macOS** (Intel + Apple Silicon), Python 3.9+. **Windows is not supported directly** - there's no Windows build, so run fastCDS inside [WSL](https://learn.microsoft.com/windows/wsl/install) (Windows Subsystem for Linux), where it installs and behaves exactly like on Linux.
-
 ## bioconda
 
 ```bash
 conda install -c bioconda -c conda-forge fastCDS
-# or, faster:
+# or faster with mamba
 mamba install -c bioconda -c conda-forge fastCDS
 ```
 
-conda compiles the binary as part of the recipe, so all four commands land on your `PATH` just like the pip install.
-
 ## pixi
 
-[pixi](https://pixi.sh) resolves from the same conda channels:
-
 ```bash
-pixi add -c bioconda -c conda-forge fastCDS      # in a project
-pixi global install -c bioconda -c conda-forge fastCDS   # as a global tool
+pixi add -c bioconda -c conda-forge fastCDS             # inside a project
+pixi global install -c bioconda -c conda-forge fastCDS  # global install
 ```
 
 ## Build from source
 
 Requirements:
 
-- C++17 toolchain (g++ >= 9, clang >= 10, or MSVC >= 2019)
+- C++17 compiler (`g++ >= 8` or `clang >= 10`)
 - CMake >= 3.16
-- OpenMP (optional)
+- `zlib` development headers (optional; enables direct `.gz` annotation reading)
+- OpenMP (optional; enables multi-threading)
 
 ```bash
 git clone https://github.com/SotoLF/fastCDS.git
@@ -50,19 +47,18 @@ cd fastCDS
 mkdir build && cd build
 cmake -DCMAKE_BUILD_TYPE=Release ..
 make -j$(nproc)
-
-
+cd ..
 pip install -e .
 ```
 
-The repo's `bin/fastCDS` wrapper finds `build/fastCDS` automatically, so you can run the four commands straight from the checkout.
-
 ## Docker
 
-A `Dockerfile` at the repo root builds an image with the binary and wrapper ready to go:
+A `Dockerfile` is included at the repository root:
 
 ```bash
 docker build -t fastCDS .
 docker run --rm -v "$(pwd):/work" fastCDS \
-    map --index /work/human.idx --bed /work/queries.bed --out-dir /work/out --output all
+    map --index /work/human.idx --bed /work/queries.bed --out-dir /work/out
 ```
+
+Next step: [Building an index](Index).

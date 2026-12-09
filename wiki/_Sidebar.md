@@ -1,38 +1,48 @@
 **[Home](Home)**
 
-**1 - [How to install](Installation)**
+**1. [Installation](Installation)**
 - [pip](Installation#pip)
 - [bioconda](Installation#bioconda)
 - [pixi](Installation#pixi)
-- [From source](Installation#build-from-source)
+- [Build from source](Installation#build-from-source)
+- [Docker](Installation#docker)
 
-**2 - [Building an index](Index)** <br>(`fastCDS index`, `fastCDS fetch`)
-- [Obtain a GTF](Index#1-obtain-a-gtf)
-- [Index a local GTF](Index#2-index-a-local-gtf)
-- [Fetch from Zenodo](Index#3-retrieve-a-pre-built-index-from-zenodo)
+**2. [Building an index](Index)**
+- [Download a pre-built index](Index#option-a-download-a-pre-built-index)
+- [Build from a GTF or GFF3](Index#option-b-build-from-a-gtf-or-gff3)
+- [Custom proteins](Index#custom-proteins)
 
-**3 - [Mapping](Mapping)** <br>(`fastCDS map`)
-- [Query BED](Mapping#input-the-query-bed)
-- [Mapping a domain](Mapping#mapping-a-domain)
-- [Transcript structure](Mapping#get-the-transcript-structure---output-isoform)
-- [Output description](Mapping#output-description)
+**3. [Mapping](Mapping)**
+- [Input query file](Mapping#input-query-file)
+- [Output modes](Mapping#output-modes)
+- [Output files and columns](Mapping#output-files-and-columns)
+- [Annotation details](Mapping#annotation-details)
 
-**4 - [Plotting](Plotting)** <br>(`fastCDS plot`)
+**4. [Validating coordinates](Validate)**
+- [When to run validate](Validate#when-to-run-validate)
+- [Common commands](Validate#common-commands)
+- [Options](Validate#options)
+- [Output files](Validate#output-files)
+
+**5. [Plotting](Plotting)**
+- [Choose a format](Plotting#choose-a-format)
 - [Static figures](Plotting#static-figures)
 - [Interactive viewers](Plotting#interactive-viewers)
 
-**5 - [Tutorials and notebooks](Tutorials-and-Notebooks)**
-- [Quickstart](Tutorials-and-Notebooks#quickstart-a-real-run-you-can-copy-paste)
-- [Walkthrough](Tutorials-and-Notebooks#end-to-end-walkthrough-notebook)
-- [Pfam atlas](Tutorials-and-Notebooks#pfam-proteome-atlas)
-- [ClinVar](Tutorials-and-Notebooks#clinvar-enrichment)
+**6. [Python API](Python-API)**
+- [Indexes and queries](Python-API#getting-an-index)
+- [Mapping](Python-API#mapping)
+- [Plotting](Python-API#plotting)
 
-**6 - [Performance and benchmarking](Performance-and-Benchmarking)**
-- [Speed & memory](Performance-and-Benchmarking#speed-and-memory-usage)
-- [Accuracy vs tools](Performance-and-Benchmarking#accuracy-vs-other-tools)
-- [Speed vs tools](Performance-and-Benchmarking#speed-vs-other-tools)
+**7. [Tutorials and notebooks](Tutorials-and-Notebooks)**
+- [Copy-paste quickstart](Tutorials-and-Notebooks#copy-paste-quickstart)
+- [Notebooks](Tutorials-and-Notebooks#notebooks)
 
-**7 - Reference**
-- [Python API](Python-API)
+**8. [Performance and benchmarking](Performance-and-Benchmarking)**
+- [Speed and memory](Performance-and-Benchmarking#speed-and-memory)
+- [Accuracy](Performance-and-Benchmarking#accuracy-vs-other-tools)
+- [Speed vs other tools](Performance-and-Benchmarking#speed-vs-other-tools)
+
+**9. Reference**
 - [Architecture](Architecture)
 - [FAQ](FAQ)

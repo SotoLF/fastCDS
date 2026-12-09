@@ -1,182 +1,106 @@
 # Performance and benchmarking
 
-This page covers fastCDS's own performance characteristics (threading, memory, scaling), its coordinate accuracy validated against ensembldb, and head-to-head speed comparisons against the other common protein-to-genome tools. For how to run a mapping job see [[Mapping]]; for how the binary index is built see [[Index]].
+Summary of fastCDS speed, memory scaling, and accuracy against existing protein-to-genome tools. All scripts and notebooks to reproduce these numbers live in [`reproduce_benchmarking_figures/`](https://github.com/SotoLF/fastCDS/tree/main/reproduce_benchmarking_figures) and [`benchmark_genome_wide/`](https://github.com/SotoLF/fastCDS/tree/main/benchmark_genome_wide).
 
-## Speed and memory usage
+---
 
-All single-tool numbers below are measured against the pre-built human GENCODE index (3.17 GB GTF -> ~298 MB binary index). The index encodes per-protein exon and CDS intervals plus `gene_id`, `gene_name`, and `exon_number`; build it once with `fastCDS index` and reuse it until you upgrade the annotation (see [[Index]]). Reproduce the measurements with the scripts in `reproduce_benchmarking_figures/benchmarks/` ([`scaling_benchmark.py`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmarking_figures/benchmarks/scaling_benchmark.py), [`threads_batch_grid.py`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmarking_figures/benchmarks/threads_batch_grid.py)) or the [`scaling_and_ram.ipynb`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmarking_figures/notebooks/scaling_and_ram.ipynb) notebook.
+## Speed and memory
 
-### Single-threaded query performance
+Measured on the human GENCODE v49 index (3.17 GB GTF -> ~298 MB `.idx`).
 
-Median of 3 reps, single core:
+### Single-threaded scaling
 
-| Queries | Wall (all output) | Peak RSS | Wall (isoform output) | Peak RSS |
-|---|---|---|---|---|
+Median of 3 runs on 1 thread:
+
+| Queries | Wall time (`all`) | Peak RAM (`all`) | Wall time (`isoform`) | Peak RAM (`isoform`) |
+|---:|---:|---:|---:|---:|
 | 100 | 1.7 s | 847 MB | 1.6 s | 847 MB |
 | 1,000 | 2.1 s | 858 MB | 1.7 s | 859 MB |
 | 10,000 | 5.5 s | 974 MB | 3.3 s | 974 MB |
-| 100,000 | 37 s | 2,126 MB | 17.6 s | 2,125 MB |
+| 100,000 | 37.0 s | 2,126 MB | 17.6 s | 2,125 MB |
 
-Effective throughput at 100k is roughly 2,800 q/s producing all outputs and 5,700 q/s for a single isoform TSV; the difference is that the full-output path writes five TSVs and five BEDs (the summary included) versus the isoform TSV and BED. These figures predate 2.5.0; the isoform BED and the span TSV added in 2.5.0 cost about 3–5% at 100k queries. The constant ~1.5 s floor at small N is index loading, per-query cost is roughly linear and dominated by output formatting, and memory grows because output strings accumulate before being written.
+Small runs are dominated by the one-time ~1.5 s index load; above that, runtime scales linearly with query count.
 
-### Parallelism and memory: `--threads` x `--batch-size`
+### Multi-threading and memory cap (`--threads` and `--batch-size`)
 
-The two flags control independent axes: one trades wall time, the other trades
-peak RAM, so they are swept together rather than in separate tables:
+- `--threads N` parallelizes query mapping and file output (cuts wall time).
+- `--batch-size N` streams results to disk in chunks of `N` and frees each chunk (caps peak RAM with identical output).
 
-- **`--threads`** runs per-query processing in an OpenMP loop (and the per-file
-  writes via OpenMP `sections`). It cuts **wall time**.
-- **`--batch-size N`** streams results to disk in chunks of `N` and frees each
-  chunk before the next (`0` / omitted = one-shot, hold everything in memory).
-  It caps **peak RSS** at `O(N x per-query result size)`, byte-identical output.
+**Wall time (seconds)** for **1,000,000 queries** (`--output coding`):
 
-**Wall time (s)** at each (threads, batch) cell - fastest of 2 reps,
-**N = 1,000,000** queries, `--output coding`, on a quiet 32-core / 125 GB
-workstation (enough RAM that nothing swaps, so this is the *pure* tradeoff):
-
-| Threads | one-shot | `--batch-size 100000` | `--batch-size 50000` | `--batch-size 10000` |
+| Threads | One-shot (no batch) | `--batch-size 100000` | `--batch-size 50000` | `--batch-size 10000` |
 |---:|---:|---:|---:|---:|
-| 1  | 22.9 | 18.7 | 18.4 | 19.0 |
-| 2  | 15.6 | 15.4 | 15.1 | 15.1 |
-| 4  | 12.6 | 13.2 | 13.2 | 13.1 |
-| 8  | 11.2 | 12.2 | 12.3 | 12.3 |
+| 1 | 22.9 | 18.7 | 18.4 | 19.0 |
+| 2 | 15.6 | 15.4 | 15.1 | 15.1 |
+| 4 | 12.6 | 13.2 | 13.2 | 13.1 |
+| 8 | 11.2 | 12.2 | 12.3 | 12.3 |
 | 16 | **10.8** | 12.1 | 12.0 | 12.0 |
+| **Peak RAM** | **13.3 GB** | **2.4 GB** | **1.6 GB** | **0.9 GB** |
 
-**Peak RSS depends only on the batch size, not the thread count** (it's flat down
-every column): one-shot **13.3 GB**, `--batch-size 100000 / 50000 / 10000` =
-**2.4 / 1.6 / 0.9 GB**. So the two flags are orthogonal - `--threads` for
-wall time, `--batch-size` for memory.
-
-Down a column, `--threads` cuts wall time ~2.1x by 16
-threads (22.9 to 10.8 s one-shot; ~1.5x already at 2 threads), then plateaus as the
-single-threaded TSV writer and memory bandwidth take over - set `--threads` to
-your physical core count. Across a row: once you have **>= 4 threads, bigger
-batches are slightly faster** (closer to one-shot, since fewer flush cycles) but
-use proportionally more RAM - a genuine speed/memory dial. The one exception is
-**single-threaded**, where one-shot is the *slowest* cell (22.9 s): holding all
-1 M results (13.3 GB) in memory thrashes the allocator and cache, and any batch
-fixes it.
-
-In practice, one-shot is fastest when both spare cores and spare RAM are available;
-otherwise `--batch-size 10000` gives ~14x less memory (0.9 vs 13.3 GB) for
-~10-15 % more wall, with byte-identical output. Batch when N is large or RAM is
-tight.
+Peak RAM depends only on `--batch-size`, not on `--threads`. Using `--batch-size 10000` cuts memory ~14x (0.9 GB vs 13.3 GB) for only ~10–15% extra runtime:
 
 ```bash
-fastCDS map --index human.idx --bed q.bed --out-dir out --threads 8 --batch-size 10000
+fastCDS map --index human.idx --bed queries.bed --out-dir results --threads 8 --batch-size 10000
 ```
 
-Reproduce the grid with [`reproduce_benchmarking_figures/benchmarks/threads_batch_grid.py`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmarking_figures/benchmarks/threads_batch_grid.py).
+---
 
 ## Accuracy vs other tools
 
-Coordinate correctness is validated against ensembldb, the Bioconductor canonical for protein-to-genome mapping (~800 paper citations). Because ensembldb is an independent R/SQL implementation on top of EnsDb, an agreement is genuine cross-validation rather than testing the same code twice. The validator drives the fastCDS binary and shells out to `Rscript` for ensembldb; reproduce it with [`validate_vs_ensembldb.py`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmarking_figures/benchmarks/validate_vs_ensembldb.py) and the [`software_comparison.ipynb`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmarking_figures/notebooks/software_comparison.ipynb) notebook.
+### Stratified 5,000-query cross-validation
 
-fastCDS matches ensembldb exactly (100.00%) on a 5,000-query set, with zero off-by-ones and zero structural mismatches. Random sampling would under-represent the difficult cases, so the set is drawn by a 9-category sampler ([`sample_validation_queries.py`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmarking_figures/benchmarks/sample_validation_queries.py)) that covers each condition known to break these tools:
+To test edge cases rather than only easy transcripts, 5,000 queries were sampled across 9 categories (single-exon, multi-exon, codons split across exons, `+` and `-` strands, incomplete CDS, selenoproteins, single-exon genes, and >20-exon genes). fastCDS was indexed on each comparator's matching Ensembl release so annotation drift is excluded.
 
-| Category | n | What it stresses |
-|---|---:|---|
-| `single_exon_domain` | 1,000 | The common shape (high test coverage) |
-| `multi_exon_domain` | 1,000 | The hard case - find all CDS pieces |
-| `codon_split_boundary` | 500 | Codons straddling exon boundaries, where off-by-ones hide |
-| `plus_strand_gene` | 1,000 | Strand-handling A/B |
-| `minus_strand_gene` | 1,000 | Strand-handling A/B (most bugs live here) |
-| `cds_incomplete` | 200 | `cds_start_NF` / `cds_end_NF` transcripts |
-| `selenoprotein` | 100 | 25-gene curated list (UGA -> Sec recoding) |
-| `single_exon_gene` | 100 | Boundary case for the multi-exon path |
-| `many_exon_gene` | 100 | > 20 CDS exons - exon-walker stress |
+| Comparator (Ensembl release) | Exact agreement | Notes |
+|---|---|---|
+| **ensembldb** (v86) | **100.00%** (5,000 / 5,000) | Zero off-by-one or structural mismatches across all 9 categories |
+| **GenomicFeatures** (v86) | **100.00%** (5,000 / 5,000) | Exact pairwise match with fastCDS and ensembldb |
+| **TransVar** (v95) | **100.00%** (single-exon) | TransVar outputs one outer span only, so multi-exon blocks cannot be compared directly |
+| **Ensembl REST** (v115) | **99.06%** (4,953 / 5,000) | 100% exact on all 8 complete-CDS categories; 37 differences (<= 2 nt) occur only on 5'-incomplete CDS due to phase-offset convention (10 queries errored on REST) |
 
-Every category returns 100% exact agreement on the matched-annotation (v86) path:
+**Why incomplete CDS differs from Ensembl REST:** For `cds_start_NF` models, fastCDS, ensembldb, and TransVar all anchor residue 1 at the first annotated CDS base and agree 100%. Ensembl REST shifts by the GTF CDS phase (1–2 nt).
 
-```
-category               n     exact  off_by_one  structural  only_fCDS only_ens  exact_pct
-OVERALL              5000   5000          0           0         0         0    100.00
-cds_incomplete        200    200          0           0         0         0    100.00
-codon_split_boundary  500    500          0           0         0         0    100.00
-many_exon_gene        100    100          0           0         0         0    100.00
-minus_strand_gene    1000   1000          0           0         0         0    100.00
-multi_exon_domain    1000   1000          0           0         0         0    100.00
-plus_strand_gene     1000   1000          0           0         0         0    100.00
-selenoprotein         100    100          0           0         0         0    100.00
-single_exon_domain   1000   1000          0           0         0         0    100.00
-single_exon_gene      100    100          0           0         0         0    100.00
-```
+### Genome-wide RefSeq validation (`fastCDS validate`)
 
-The agreement is bucketed by whether both tools return the same `(chrom, start, end)` set (`exact_match`), differ by <= 2 bp under the codon-split convention (`off_by_one`), disagree in a way that is neither (`structural_mismatch`), or return data from only one side (`only_fastCDS` / `only_ensembldb`); rows where both tools return nothing are excluded from the denominator.
+`benchmark_genome_wide/` evaluates `map` and `validate` across all human RefSeq transcripts on GRCh38 and GRCh37 against NCBI's transcript alignments (`knownrefseq_alns.bam`), including transcripts with mRNA/genome indels and substitutions. See [`benchmark_genome_wide/`](https://github.com/SotoLF/fastCDS/tree/main/benchmark_genome_wide) for scripts and full tables.
 
-The cross-validation also extends to **`GenomicFeatures::proteinToGenome`**, a second independent Bioconductor implementation (its GRangesList method maps against a CDS-by-transcript `GRangesList` held in memory, rather than querying the EnsDb SQLite). On the full 5,000-query v86 set all three tools agree on every query - fastCDS == ensembldb == GenomicFeatures at **5,000 / 5,000 exact**, pairwise. Reproduce the two Bioconductor methods with [`ensembldb_query.R`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmarking_figures/benchmarks/ensembldb_query.R) (EnsDb method) and [`genomicfeatures_query.R`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmarking_figures/benchmarks/genomicfeatures_query.R) (GRangesList method), scored by [`classify_external.py`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmarking_figures/benchmarks/classify_external.py).
-
-A second run tests annotation drift, comparing fastCDS on a current GENCODE GTF against an Ensembl 113 EnsDb pulled via AnnotationHub. There it is 100% exact match on the 2,264 / 5,000 queries where both tools return data. The remaining 2,736 fall into `only_fastCDS` because those ENSPs exist in the v113 EnsDb's protein table but the EnsDb has no CDS linkage for them, so `proteinToGenome()` reports "No CDS found." That is a gap in the EnsDb rather than a fastCDS disagreement, confirmed by running fastCDS on the same GTF the ENSPs came from and getting complete answers. (This is also why the agreement set is pinned to EnsDb v86: `ensembldb::ensDbFromGtf` imports only transcripts - no `protein` table - so `proteinToGenome` cannot run against a self-built newer EnsDb, and the AnnotationHub v113 EnsDb has the CDS-linkage gap above. v86 is the most recent pre-built human EnsDb where `proteinToGenome` works end-to-end.)
-
-### Matched-pairwise agreement with TransVar and Ensembl REST
-
-Each comparator is pinned to a different Ensembl release - ensembldb to its packaged EnsDb (v86), TransVar to its bundled Ensembl 95 (the download URL is hard-coded in TransVar's `config.py`; there is no "latest" option), and the REST API to whatever release is live (currently 115). A single shared release is therefore impossible, so fastCDS is re-indexed to **each tool's** release and the same 9-category sampler is rerun there. Matching the annotation is essential: comparing across releases measures annotation drift, not coordinate agreement.
-
-- **TransVar (Ensembl 95):** TransVar returns a single enclosing genomic span, not the individual CDS intervals, so it can be scored at fastCDS's per-exon resolution only for categories where every query maps to a single CDS block (`single_exon_domain`, `single_exon_gene`) - **100% exact** there. The spanning categories are reported as **NA** (Table S1), because one span cannot represent a multi-block answer. (The 5,000-query set is sampled from the **intersection** of the Ensembl 95 GTF and TransVar's built `transvardb`, keeping the denominator a clean 5,000; a naive *cross-release* comparison scores only ~35%, but that is pure annotation drift and disappears on matched v95.)
-- **Ensembl REST (Ensembl 115):** **4,953 / 5,000 = 99.06% exact**, with 37 `off_by_one` (all <= 2 nt) and **0 structural mismatches**. The nine categories are defined so that incomplete-CDS transcripts (`cds_start_NF` / `cds_end_NF`) are confined to an **exclusive** `cds_incomplete` category; under that design **every** off-by-one falls in `cds_incomplete` (163 / 200 exact, 81.5%), while the eight complete-CDS categories are **100% exact** (the only other gap is 10 queries the live REST service returned an error for). ensembldb and GenomicFeatures match fastCDS exactly on all 5,000.
-
-This incomplete-CDS divergence is a **convention difference, not an error.** `cds_start_NF` means Ensembl could not locate the start codon (the true ATG is upstream of the assembled CDS), so the first codon is incomplete and "where residue 1 begins" is genuinely ambiguous. **fastCDS, ensembldb, and TransVar all anchor residue 1 at the first annotated CDS base** (effectively phase 0) and therefore agree exactly, including on every incomplete-CDS query. **Ensembl REST honours the GTF CDS `phase`**: it emits the missing base(s) as a `0-0` gap and shifts the mapping by the phase (1-2 nt), a <= 2 nt off-by-one that propagates along the protein. fastCDS deliberately keeps the CDS-start anchor - the 2-of-3 majority convention - because adopting REST's phase convention would *break* agreement with ensembldb and TransVar; it touches only the ~4% of transcripts flagged incomplete.
-
-A few practical points matter when reproducing this. Installing ensembldb is best done through BiocManager from CRAN/Bioconductor rather than bioconda, whose `r-rjson` recipe pins an ancient `r=3.3.1` that conflicts with modern r-base; the R compile also needs `gcc <= 14` (gcc 15+ rejects `rtracklayer`'s bundled UCSC C code) and the development `libxml2` headers (`libxml2=2.13.9`, not the runtime-only conda-forge 2.15). The sampler also handles both GTF dialects - GENCODE uses `transcript_type` and puts `protein_id` on transcript rows, while Ensembl uses `transcript_biotype` and puts `protein_id` only on CDS rows - and skipping that distinction silently halves the number of usable queries.
+---
 
 ## Speed vs other tools
 
-The same 5,000-query query set drives a head-to-head against the three most common alternatives: ensembldb (the R/Bioconductor canonical), TransVar (the HGVS-based variant-annotation perspective, popular with clinical teams), and Ensembl REST (the no-install zero-overhead path). Tools considered and rejected include GeneMANIA (no per-domain output), peptidomics tools (a different problem), and VEP (genome->protein, the opposite direction). Reproduce with [`scaling_benchmark.py`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmarking_figures/benchmarks/scaling_benchmark.py), [`run_transvar.py`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmarking_figures/benchmarks/run_transvar.py), [`run_ensembl_rest.py`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmarking_figures/benchmarks/run_ensembl_rest.py), and the [`software_comparison.ipynb`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmarking_figures/notebooks/software_comparison.ipynb) notebook.
-
-> **~980x faster than ensembldb**, measured end-to-end at N = 10,000, single
-> thread: total wall time from process start until all results are written,
-> including the one-time index load, divided by N. This basis charges fastCDS for
-> its own index load. State N when quoting the ratio, because it grows with N:
-> fastCDS's ~1.5 s index load is amortized over more queries, so
-> fastCDS-vs-ensembldb is ~130x at N = 1,000 and ~980x at N = 10,000. N = 10,000
-> is used throughout as the headline figure.
+End-to-end single-threaded comparison (process start to output written, including index loading) on Ensembl v86:
 
 | Metric | fastCDS | ensembldb | Ensembl REST |
 |---|---|---|---|
-| Exact agreement vs fastCDS | ref | 100.00% (5,000 / 5,000) | 99.06% (4,953 / 5,000) |
-| Runtime (1 thread) | 1.70 s @ N = 10,000 | 1,672 s @ N = 10,000 | 773 s @ N = 1,000 (network-bound) |
-| Peak RSS | 808 MB @ N = 10,000 | 1,191 MB @ N = 10,000 | 28 MB (HTTP client only) |
-| Throughput (q/s) | 5,886 @ N = 10,000 | 6.0 @ N = 10,000 | 1.29 @ N = 1,000 |
-| Parallelism (OpenMP / threads) | Yes | No | N/A |
-| Plot-ready output schema | Yes | No | No |
-| Multi-species support | Yes (any GTF) | Yes (any Ensembl release) | Yes (Ensembl-supported) |
-| Largest N tested | 1,000,000 | 10,000 | 1,000 (rate cap) |
-| Index / DB size on disk | 87 MB binary | 333 MB sqlite | N/A (remote) |
+| Exact agreement | Reference | 100.00% (5,000 / 5,000) | 99.06% (4,953 / 5,000) |
+| Runtime (1 thread) | **1.70 s** (N = 10,000) | 1,672 s (N = 10,000) | 773 s (N = 1,000) |
+| Peak RAM | 808 MB (N = 10,000) | 1,191 MB (N = 10,000) | 28 MB (client only) |
+| Throughput | **5,886 q/s** | 6.0 q/s | 1.3 q/s |
+| Multi-threading | Yes (OpenMP) | No | N/A |
+| Disk index / DB size | 87 MB (`.idx`) | 333 MB (SQLite) | Remote |
 
-Every number above is the same run reported in **Supplementary Table S2** (see [`table_S2_speed_memory.tsv`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmarking_figures/benchmarks/table_S2_speed_memory.tsv)). REST is quoted at N = 1,000 because that is the largest N it finishes in a practical time.
+At N = 10,000 on 1 thread, fastCDS is **~980x faster than ensembldb** and **~4,560x faster than Ensembl REST**.
 
-That is a ~980x end-to-end speedup over ensembldb at N = 10,000 (5,886 vs 6.0 q/s) with a smaller index, **more than 200x faster than GenomicFeatures** (5,886 vs 27.5 q/s), and identical genomic intervals against every tool that returned data. On the matched-release 5,000-query set, fastCDS is **100% exact against both Bioconductor `proteinToGenome` methods** (ensembldb and GenomicFeatures), **100% against TransVar** on the single-CDS-block categories it can score (span-only elsewhere), and **99.06% against Ensembl REST** - where all 37 divergences are <= 2 nt off-by-ones confined to the exclusive incomplete-CDS category, and the other tools agree with fastCDS rather than REST on those rows.
+### Scaling vs ensembldb (1 thread)
 
-Raw single-thread scaling:
-
-| N | fastCDS wall (s) | fastCDS RSS (MB) | ensembldb wall (s) | ensembldb RSS (MB) |
+| Queries | fastCDS time | fastCDS RAM | ensembldb time | ensembldb RAM |
 |---:|---:|---:|---:|---:|
-| 100 | 1.54 | 661 | 23.8 | 1,152 |
-| 1,000 | 1.49 | 673 | 187.3 | 1,160 |
-| 10,000 | 1.70 | 808 | 1,671.9 | 1,191 |
-| 100,000 | 5.23 | 1,927 | (not run) | - |
-| 1,000,000 | 204.4 | 7,972 | (not run) | - |
+| 100 | 1.54 s | 661 MB | 23.8 s | 1,152 MB |
+| 1,000 | 1.49 s | 673 MB | 187.3 s | 1,160 MB |
+| 10,000 | 1.70 s | 808 MB | 1,671.9 s | 1,191 MB |
+| 100,000 | 5.23 s | 1,927 MB | — | — |
+| 1,000,000 | 204.4 s | 7,972 MB | — | — |
 
-ensembldb was capped at N = 10K - linear extrapolation puts its N = 100K at ~4.6 h and N = 1M at ~46 h, so continuing past 10K would have contributed nothing beyond time burned. The fastCDS side at small N is dominated by the ~1.5 s one-time index load, so the actual mapping work for the first 1,000 queries is essentially free and wall time at N = 100 ~ N = 1,000; this is why per-query throughput is misleading at small N, since it counts index load against per-query work.
+### Comparison with `GenomicFeatures::proteinToGenome` (N = 1,000, 1 thread)
 
-The parallel scaling matches the numbers in the **Parallelism and memory** section above (~1.4-1.65x by 2-4 threads, plateauing past 4 as page-cache flushing and disk bandwidth dominate). For RAM-bounded large-N runs, the same 1M benchmark shows the large peak-RSS reduction from `--batch-size 10000` described there.
-
-A few notes on the external comparators. Ensembl REST is network-bound rather than rate-limited - the 15 q/s cap is not the bottleneck, the ~900 ms per-request HTTP round-trip is, and a concurrent keep-alive client could push closer to the cap but at the cost of measuring something other than how anyone actually writes a REST script. TransVar reports only the genomic envelope (one `chrN:g.start_end` per query, introns included) rather than per-CDS intervals, so the comparison collapses both sides to `(chrom, min_start, max_end)` via [`classify_external.py`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmarking_figures/benchmarks/classify_external.py) `--envelope-only` so both sides are scored on the same question, meaning fastCDS is doing the harder per-exon decomposition while TransVar answers an easier one. TransVar also keys on ENST and silently returns empty for ENSP input, so it is fed ENSTs from the query metadata, and `transvar config` is interactive on first run (pipe an empty string to satisfy the FASTA prompt).
-
-### GenomicFeatures::proteinToGenome - the GRanges path
-
-`proteinToGenome` exists in **two** Bioconductor packages: ensembldb (EnsDb/SQLite-backed) and GenomicFeatures (a GRangesList method that maps in memory against a CDS-by-transcript `GRangesList`). The GenomicFeatures path trades a one-time setup (`cdsBy(edb, "tx")` + a protein->transcript map) for SQLite-free mapping, so it is meaningfully faster than ensembldb, but it is still an R-level per-query loop, far short of the indexed C++ path. On 1,000 v86 queries, one machine, one thread (setup + map = end-to-end total):
-
-| Tool | Setup (load) | Map (1,000) | Total (end-to-end) | Peak RSS |
+| Tool | Setup / load | Map (1,000) | Total | Peak RAM |
 |---|---:|---:|---:|---:|
-| **fastCDS** | 1.19 s (index load) | **0.014 s** | **1.20 s** | 674 MB |
-| GenomicFeatures::proteinToGenome | 5.99 s (`cdsBy`) | 37.71 s | 43.70 s | 1,364 MB |
-| ensembldb::proteinToGenome | n/a | 160.12 s | 160.12 s | 1,163 MB |
+| **fastCDS** | 1.19 s | **0.014 s** | **1.20 s** | 674 MB |
+| GenomicFeatures | 5.99 s | 37.71 s | 43.70 s | 1,364 MB |
+| ensembldb | — | 160.12 s | 160.12 s | 1,163 MB |
 
-At this N = 1,000 the end-to-end speedup is ~36x over GenomicFeatures (1.20 s vs 43.70 s) - smaller than the N = 10,000 headline only because fastCDS's 1.19 s load isn't amortized yet. GenomicFeatures is ~3.7x faster than ensembldb end-to-end, confirming the GRanges representation is the lighter of the two, and all three return identical coordinates on the 1,000-query set (see Accuracy above). One subtlety when reproducing: loading an EnsDb pulls in ensembldb's own `proteinToGenome` GRangesList method (which requires protein-sequence metadata on the CDS), so the runner fetches GenomicFeatures' method explicitly via `getMethod(..., where = asNamespace("GenomicFeatures"))`.
+**geneplot** (Python, `gffutils` + BioPython) maps one gene at a time from a SQLite database at ~14 genes/s and is aimed at single-gene figures rather than proteome-scale batches.
 
-### Other domain-on-gene tools (geneplot)
+---
 
-geneplot is sometimes mentioned alongside these. It is plot-oriented rather than a proteome-scale mapper, so it sits outside the tables above, but tested here it does map coordinates internally:
-
-- **geneplot** (Python; `gffutils` + BioPython) draws one gene at a time from a GFF3 plus an InterProScan domain file, and it *does* map internally: its `_transcriptpos_to_genomepos()` walks the gene's CDS to turn protein coordinates into genomic ones. Run on the human Ensembl-86 set, the end-to-end cost is ~14 genes/s: it first builds a `gffutils` SQLite database of the whole genome (minutes), then for each gene queries that database and re-reads the InterProScan domain file. It is built for single-gene figures, not proteome-scale batches.
+Next: [Architecture](Architecture) or [FAQ](FAQ).

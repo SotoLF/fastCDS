@@ -1,228 +1,179 @@
 # Python API
 
-The wrapper is a thin layer over the C++ binary. It writes inputs to a temp dir, shells out, and reads the TSVs back as pandas DataFrames. The C++ binary remains the source of truth for every mapping decision - Python only assembles BED rows, runs the binary, and parses the outputs.
+The Python package wraps the C++ binary and returns results as pandas DataFrames.
+
+---
 
 ## Getting an index
-
-Two functions mirror the `index` / `fetch` commands and return the `Path` to a `.idx` (see [[Index]]):
 
 ```python
 import fastCDS as fc
 
-idx = fc.build_index("combined.gtf", out="human.idx")  # build from a local GTF (`fastCDS index`)
-idx = fc.fetch_index("human")                           # pre-built, from Zenodo (`fastCDS fetch`)
+# Option A: download a pre-built index from Zenodo
+idx = fc.fetch_index("human")
+
+# Option B: build from a local GTF or GFF3 (plain or .gz)
+idx = fc.build_index("annotation.gtf.gz", out="human.idx")
 ```
 
-`fetch_index` only serves the pre-built Zenodo targets (`"human"`, `"mouse"`, `"mouse-vm25"`, `"human-v86"`, `"human-v95"`, `"human-v115"`, `"yeast"` - run `fastCDS fetch list` to see them). For any other release, species, or a custom GTF, build the index yourself with `build_index`.
+- `fetch_index(target)` caches downloads under `~/.cache/fastCDS/` and returns the `Path`. Run `fastCDS fetch list` to see available targets.
+- `build_index(gtf, out=None, *, binary=None, force=False)` reuses an existing `out` file unless `force=True`.
 
-`build_index(gtf, out=None, *, binary=None, force=False)` caches: if `out` exists it's returned untouched unless `force=True`.
+---
 
-## `Mapper`
+## Preparing queries from domain databases
+
+`fastCDS.prepare` converts standard domain annotation files directly into DataFrames ready for `Mapper.map_batch()`:
+
+```python
+import fastCDS as fc
+
+# HMMER / Pfam --domtblout
+q_pfam = fc.prepare.from_pfam("hits.dom", mode="scan", id_type="ensp")
+
+# InterProScan TSV
+q_ipr = fc.prepare.from_interproscan("interpro.tsv")
+
+# UniProt features (with an Ensembl xref or 2-column uniprot->ENSP map)
+xref = fc.prepare.load_uniprot_mapping("uniprot_to_ensp.tsv", format="simple")
+q_uni = fc.prepare.from_uniprot_features("uniprot.tsv", mapping=xref)
+```
+
+---
+
+## Mapping
+
+### `Mapper` (recommended for batches)
 
 ```python
 import fastCDS as fc
 
 mapper = fc.Mapper(
     index="human.idx",
-    binary=None,           # auto-discovered via FASTCDS_BIN / repo / $PATH
-    threads=None,          # default: all cores
-    batch_size=0,          # 0 = unbounded (one-shot); >0 enables streaming
-    extra_args=(),
+    threads=8,          # OpenMP threads (default: all cores)
+    batch_size=0,       # 0 = all at once; set e.g. 10000 for million-query runs
 )
 ```
 
-## `Mapper.map(...)` - single query
+### Single query
 
 ```python
-result = mapper.map(
-    "ENSP00000269305",
-    aa_start=102, aa_end=292, domain_id="TP53_DBD",
-)
-result.summary       # one-row DataFrame
-result.isoform       # plot-ready DataFrame
-result.bed12         # IGV-ready DataFrame
+result = mapper.map("ENSP00000269305", aa_start=102, aa_end=292, domain_id="TP53_DBD")
+# Transcript IDs (ENST / NM_) work identically:
+result = mapper.map("ENST00000269305", aa_start=102, aa_end=292, domain_id="TP53_DBD")
 ```
 
-ENST also works - it resolves to the same intervals as the matching ENSP, so the two give identical mapping output:
+### Batch of queries
 
-```python
-mapper.map("ENST00000269305", aa_start=102, aa_end=292, domain_id="TP53_DBD")
-```
-
-## `Mapper.map_batch(...)` - many queries in one call
+Pass a list of dicts or a DataFrame with columns `protein_id`, `aa_start`, `aa_end`, `domain_id`:
 
 ```python
 result = mapper.map_batch([
     {"protein_id": "ENSP00000269305", "aa_start": 102, "aa_end": 292, "domain_id": "TP53_DBD"},
     {"protein_id": "ENSP00000269305", "aa_start": 10,  "aa_end": 50,  "domain_id": "TP53_AD1"},
-])
+], output="all", bed12=False)
 ```
 
-For very large query sets (millions), bound RAM by setting `batch_size`:
+`output=` accepts `"coding"`, `"introns"`, `"span"`, `"isoform"`, or `"all"` (default). Set `bed12=True` to add `domain_blocks.bed` to any mode (`"all"` always includes it).
 
-```python
-mapper = fc.Mapper(index="human.idx", batch_size=10000, threads=8)
-result = mapper.map_batch(million_queries)
-```
-
-See [[Performance and Benchmarking]] for the 1 M-query benchmark.
-
-`output=` is `--output` (`"coding"`, `"introns"`, `"span"`, `"isoform"` or `"all"`, the default) and `bed12=True` is `--bed12`, which adds `domain_blocks.bed` (`result.bed12`) to any output; `"all"` always includes it.
-
-## `map_query(...)` - one-off (creates a `Mapper` internally)
+### One-off shortcut
 
 ```python
 result = fc.map_query(
-    "ENSP00000269305",
-    aa_start=102, aa_end=292, domain_id="TP53_DBD",
-    index="human.idx",
+    "ENSP00000269305", aa_start=102, aa_end=292,
+    domain_id="TP53_DBD", index="human.idx",
 )
 ```
 
-Use `Mapper(...).map_batch(...)` if you have many queries - each `map_query` call reloads the index from disk.
+For multiple queries, always use `Mapper.map_batch()` so the index is only loaded once.
 
-## Persisting outputs (`keep_outputs=`)
+---
 
-By default `Mapper.map` / `map_batch` use a temp dir that's deleted when the `MappingResult` goes out of scope. Pass `keep_outputs="path/"` to keep the TSVs and BEDs on disk:
+## Saving and loading runs
 
-```python
-result = mapper.map("ENSP00000269305",
-                    aa_start=102, aa_end=292, domain_id="TP53_DBD",
-                    keep_outputs="my_results/")
-# my_results/{domain_mapping_summary.tsv, isoform_structure.tsv, ...}
-```
-
-Same files the CLI would write under `--out-dir`.
-
-## Reading an existing run
+By default, `MappingResult` stores files in a temporary directory that is cleaned up automatically.
 
 ```python
+# Keep files during mapping
+result = mapper.map_batch(queries, keep_outputs="my_results/")
+
+# Or save a result after mapping
+result.write("my_results/")
+
+# Reload a previous CLI or Python run
 result = fc.read_results_dir("my_results/")
-result.summary       # pandas DataFrame
-result.isoform       # ...
 ```
 
-`read_results_dir` parses the output directory of a previous run into a fresh `MappingResult` - useful for picking up where a long batch left off, or analysing CLI runs from Python.
-
-## Binary discovery
-
-`Mapper(index=...)` finds the C++ binary by checking, in order:
-
-1. The `binary=` constructor argument.
-2. `$FASTCDS_BIN`.
-3. `<repo>/build/fastCDS` (development checkouts).
-4. `<repo>/bin/fastCDS` (the shell wrapper).
-5. `fastCDS-core` on `$PATH`, then `fastCDS` on `$PATH`.
-
-For installed users, ship the compiled binary on `$PATH` (pip / conda installs do this automatically) or set `FASTCDS_BIN` explicitly.
+---
 
 ## `MappingResult`
 
-Dataclass with these attributes (all DataFrames):
-
-| Attribute | Source TSV |
+| Attribute | Contents |
 |---|---|
-| `summary` | `domain_mapping_summary.tsv` |
-| `isoform` | `isoform_structure.tsv` |
-| `cds_segments` | `domain_cds_segments.tsv` |
-| `introns` | `domain_introns.tsv` |
-| `span` | `domain_span_with_introns.tsv` |
-| `cds_bed`, `introns_bed`, `span_bed`, `isoform_bed`, `bed12` | the five `*.bed` files (`isoform_bed`: `isoform_structure.bed`) |
+| `summary` | `domain_mapping_summary.tsv` (DataFrame) |
+| `isoform` | `isoform_structure.tsv` (DataFrame) |
+| `cds_segments` | `domain_cds_segments.tsv` (DataFrame) |
+| `introns` | `domain_introns.tsv` (DataFrame) |
+| `span` | `domain_span_with_introns.tsv` (DataFrame) |
+| `cds_bed`, `introns_bed`, `span_bed`, `isoform_bed`, `bed12` | BED outputs as DataFrames |
 | `unmapped` | `unmapped_domains.tsv` (empty if all rows mapped) |
-| `metadata` | parsed `run_metadata.json` (every `--output` since 2.5.0; `None` for older runs without it) |
-| `out_dir` | path to the temp dir while alive |
+| `metadata` | Parsed `run_metadata.json` dict |
+| `n_total`, `n_mapped`, `n_unmapped` | Query count properties |
 
-Properties: `n_total`, `n_mapped`, `n_unmapped`.
-
-Persist outputs to a permanent location:
-
-```python
-result.write("results/my_run/")
-```
-
-Filter to one input_id:
+Filter to one `input_id` label:
 
 ```python
 sub = result.by_input_id("TP53_DBD")
 ```
 
-`input_id` is a label, not necessarily unique: `by_input_id` returns every query with that label (each one's BED rows exactly; the summary tells them apart by `protein_id` and `aa_start` / `aa_end`). The plots draw one query at a time (see [[Plotting]]).
+---
 
-## `plot(...)`
+## Plotting
 
-One output argument, `out`, whose extension picks the format: `.pdf`/`.png`/`.svg` render a static matplotlib figure, `.html` renders the interactive viewer (engine chosen by `engine=`).
+`fc.plot()` accepts a `MappingResult`, an isoform DataFrame, or a path to `isoform_structure.tsv`:
 
 ```python
-# Static figure - format follows the extension
-fc.plot(result, input_id="TP53_DBD", out="tp53_dbd.pdf")   # or .png / .svg
+# Static figure (PDF, PNG, or SVG)
+fc.plot(result, input_id="TP53_DBD", out="tp53_dbd.pdf")
 
-# Interactive viewer - .html; the default engine is the self-contained vanilla JS
+# Interactive HTML (default vanilla JS, or Plotly)
 fc.plot(result, input_id="TP53_DBD", out="tp53_dbd.html")
 fc.plot(result, input_id="TP53_DBD", out="tp53_dbd.html", engine="plotly")
 
-# No out= -> nothing is written; you get the matplotlib Figure back to tweak
+# Return matplotlib Figure without saving
 fig = fc.plot(result, input_id="TP53_DBD")
+
+# Plot every query (multipage PDF, or one file per query for PNG/SVG/HTML)
+fc.plot_all(result, out="all_queries.pdf")
 ```
 
-`plot()` returns the matplotlib `Figure` for static output (and when `out` is `None`), or `None` for `.html` output.
+Common keyword arguments: `show_introns=True`, `show_utr=True`, `highlight_domain=True`, `compact_genomic=False`, `spliced=False`, `link_template=None`, `title=None`, `width=12.0`, `height=2.6`.
 
-**`source` (first argument)** accepts three things interchangeably - a `MappingResult`, its isoform DataFrame, or a path to an `isoform_structure.tsv` on disk:
+### Jupyter and isoform-stack helpers
 
 ```python
-fc.plot(result,            input_id="TP53_DBD", out="tp53.pdf")   # a MappingResult
-fc.plot(result.isoform,    input_id="TP53_DBD", out="tp53.pdf")   # its isoform DataFrame
-fc.plot("run/isoform_structure.tsv", input_id="TP53_DBD", out="tp53.pdf")  # a file on disk
+# Inline single-isoform viewer in Jupyter
+fc.render_interactive_jupyter(result, input_id="TP53_DBD", plot_height=140)
+
+# Inline multi-isoform stack in Jupyter
+fc.render_interactive_jupyter_stack(result, plot_height=40)
+
+# Standalone HTML files with custom track height
+fc.render_interactive_html(result, "tp53.html", input_id="TP53_DBD", plot_height=100)
+fc.render_interactive_html_stack(result, "stack.html", plot_height=40)
 ```
 
-**Full keyword list** (all keyword-only after `source`):
+---
 
-```python
-fc.plot(
-    result,                # MappingResult | isoform DataFrame | path to isoform_structure.tsv
-    input_id="TP53_DBD",   # which query to draw (optional if the source has exactly one)
-    out="tp53_dbd.pdf",    # extension picks the format: .pdf/.png/.svg static, .html interactive
-    engine="js",           # interactive renderer for .html: "js" (default) or "plotly"
-    show_introns=True,     # draw intron lines
-    show_utr=True,         # draw UTR boxes
-    highlight_domain=True, # colour the CDS-in-domain segments red
-    compact_genomic=False, # keep genomic order but clamp long introns to a fixed display width
-    spliced=False,         # drop introns entirely, concatenate exons (mutex with compact_genomic)
-    link_template=None,    # title linkout; None = auto from the ID (Ensembl/RefSeq/UniProt), or a URL to override
-    title=None,            # override the auto-generated title
-    width=12.0, height=2.6,  # static figure size in inches
-)
-```
+## Binary discovery
 
-To render **every** query in the source, use `plot_all` - a `.pdf` target becomes one multipage PDF, any other extension writes one file per query (`base.<input_id>.ext`, or `base.<input_id>__<protein>_<start>-<end>.ext` when a label names several queries):
+`Mapper` locates the C++ binary in this order:
 
-```python
-fc.plot_all(result, out="all_queries.pdf")                    # multipage PDF (static)
-fc.plot_all(result, out="all_queries.png")                    # all_queries.TP53_DBD.png, ...
-fc.plot_all(result, out="all_queries.html")                   # one vanilla-JS file per input_id
-fc.plot_all(result, out="all_queries.html", engine="plotly")  # one plotly file per input_id
-```
+1. `binary=` argument passed to `Mapper(...)`
+2. `$FASTCDS_BIN` environment variable
+3. Local source build (`build/fastCDS` or `bin/fastCDS`)
+4. `fastCDS-core` or `fastCDS` on `$PATH` (automatic for pip/conda installs)
 
-## Interactive viewer helpers
+---
 
-`fc.plot(..., out="x.html")` is all most people need. These lower-level helpers exist for two cases the top-level `plot()` doesn't cover: embedding the viewer **inline in a Jupyter notebook**, and controlling the viewer's pixel `plot_height`.
-
-Their first argument, `source`, takes whatever you already have: a `MappingResult`, an isoform DataFrame, or a path to an `isoform_structure.tsv`. When the source holds more than one isoform, pass `input_id=` to pick one. The title linkout is added automatically from the ID; pass `link_template=` only to override it.
-
-```python
-# Standalone HTML file (any browser, offline)
-fc.render_interactive_html(result, "out.html",
-                         input_id="TP53_DBD",
-                         plot_height=80)
-
-# ...or straight from a TSV on disk
-fc.render_interactive_html("results/isoform_structure.tsv", "out.html",
-                         input_id="TP53_DBD")
-
-# Inline in a Jupyter notebook (returns an IPython.display.HTML)
-fc.render_interactive_jupyter(result,
-                            input_id="TP53_DBD",
-                            height=None,      # default: auto-resize via postMessage
-                            plot_height=140)  # main-track height in px
-```
-
-See [[Plotting]] for renderer-specific gestures and flags.
+Next step: [Tutorials and notebooks](Tutorials-and-Notebooks).

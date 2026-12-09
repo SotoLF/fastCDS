@@ -1,26 +1,29 @@
 # Tutorials and notebooks
 
-This page walks you from a clean checkout to a rendered figure, then points you at the worked example notebooks that live under [`tutorial/`](https://github.com/SotoLF/fastCDS/tree/main/tutorial) in the repo. Start with the quickstart, then open whichever notebook matches your use case.
+Start with the copy-paste example below, then open the Jupyter notebooks in the repository for worked analyses.
 
-## Quickstart: a real run you can copy-paste
+---
 
-From zero to a figure in about five lines: fetch a human index, write a tiny BED with one TP53 domain, map it onto genomic exon structure, and plot. The CLI exposes exactly four commands - `fetch`, `index`, `map`, `plot` - see [[Index]], [[Mapping]], and [[Plotting]] for the full reference.
+## Copy-paste quickstart
+
+From zero to a mapped TP53 DNA-binding domain figure in four commands:
 
 ```bash
-# 1. Get a human index (pre-built, from Zenodo -> ~/.cache/fastCDS/human.idx)
+# 1. Download a pre-built human index (cached in ~/.cache/fastCDS/human.idx)
 fastCDS fetch human
 
-# 2. Write a tiny query: the TP53 DNA-binding domain
+# 2. Write a one-line query file
 printf 'ENSP00000269305\t102\t292\tTP53_DBD\n' > queries.bed
 
-# 3. Map the domain onto its genomic exon structure
-fastCDS map --index ~/.cache/fastCDS/human.idx --bed queries.bed --out-dir results --output all
+# 3. Map the domain onto its genomic exons, introns, and UTRs
+fastCDS map --index ~/.cache/fastCDS/human.idx --bed queries.bed --out-dir results
 
-# 4. Plot it
+# 4. Plot as PDF and as an interactive HTML viewer
 fastCDS plot --isoform results/isoform_structure.tsv --input-id TP53_DBD --out tp53.pdf
+fastCDS plot --isoform results/isoform_structure.tsv --input-id TP53_DBD --out tp53.html
 ```
 
-The equivalent in Python:
+The same workflow in Python:
 
 ```python
 import fastCDS as fc
@@ -33,23 +36,20 @@ result = mapper.map_batch([
 fc.plot(result, input_id="TP53_DBD", out="tp53.pdf")
 ```
 
-Both paths produce the same TP53 DBD figure. The index is downloaded and cached on first use; later runs reuse it.
+---
 
-## End-to-end walkthrough notebook
+## Notebooks
 
-The headline tour takes you from an empty working directory to a domain mapped onto its genomic exon structure and rendered as a figure - the whole `fetch -> map -> plot` surface in one place, every output shown inline:
+All notebooks live in the repository and can be viewed on [nbviewer](https://nbviewer.org/github/SotoLF/fastCDS) (recommended for interactive HTML viewers) or run in [Google Colab](https://colab.research.google.com/github/SotoLF/fastCDS).
 
-1. **Get an index** - `fc.fetch_index("yeast")` pulls a small index, so the notebook runs in seconds with nothing else installed.
-2. **Build queries** - compose a query BED by hand, or generate one from a domain database with `fc.prepare.from_pfam` / `from_interproscan` / `from_uniprot_features`.
-3. **Map** - `mapper.map_batch(...)` returns the mapping as pandas DataFrames (`summary`, `isoform`, ...).
-4. **Plot** - render a bundled TP53 fixture every way fastCDS offers: static PDF, compact-genomic layout, the standalone interactive HTML viewer, an inline Jupyter embed, and a Plotly comparison.
+| Notebook / folder | What it covers |
+|---|---|
+| [`tutorial/walkthrough_end_to_end.ipynb`](https://github.com/SotoLF/fastCDS/blob/main/tutorial/walkthrough_end_to_end.ipynb) ([nbviewer](https://nbviewer.org/github/SotoLF/fastCDS/blob/main/tutorial/walkthrough_end_to_end.ipynb)) | Full guided tour: `fetch_index`, preparing queries from Pfam/InterProScan/UniProt, `map_batch`, and every static and interactive plot style |
+| [`reproduce_isoform_figures/`](https://github.com/SotoLF/fastCDS/tree/main/reproduce_isoform_figures) | Projects Pfam domains from reference isoforms onto alternative isoforms of each gene and scores whether domains stay intact, trimmed, or skipped |
+| [`reproduce_benchmarking_figures/notebooks/software_comparison.ipynb`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmarking_figures/notebooks/software_comparison.ipynb) | Accuracy and speed comparisons against ensembldb, GenomicFeatures, TransVar, geneplot, and Ensembl REST |
+| [`reproduce_benchmarking_figures/notebooks/scaling_and_ram.ipynb`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmarking_figures/notebooks/scaling_and_ram.ipynb) | Runtime and memory scaling up to 1 million queries, thread speedup, and `--batch-size` memory limits |
+| [`benchmark_genome_wide/`](https://github.com/SotoLF/fastCDS/tree/main/benchmark_genome_wide) | Genome-wide RefSeq accuracy evaluation of `map` and `validate` on GRCh38 and GRCh37 against NCBI transcript alignments |
 
-It's the guided, executed version of the [Quickstart](#quickstart-a-real-run-you-can-copy-paste) above - a good place to start if you want to see each step's output before adapting it to your own data.
+---
 
-Notebook: [`walkthrough_end_to_end.ipynb`](https://github.com/SotoLF/fastCDS/blob/main/tutorial/walkthrough_end_to_end.ipynb) - [**view on nbviewer**](https://nbviewer.org/github/SotoLF/fastCDS/blob/main/tutorial/walkthrough_end_to_end.ipynb) (the inline interactive HTML viewers render on nbviewer, not on GitHub's notebook view)
-
-## Domain conservation across isoforms
-
-These notebooks project every Pfam-A domain defined on a gene's reference isoform (MANE Select / Ensembl canonical) onto the gene's other protein-coding isoforms and score whether each domain is retained - and in the same reading frame - classifying it as intact, partially trimmed, or skipped. It is the analysis behind the manuscript's **Figure 1C-F** (domain retention, per-isoform intactness distribution, and Pfam-clan intactness / exon architecture).
-
-See [`reproduce_isoform_figures/`](https://github.com/SotoLF/fastCDS/tree/main/reproduce_isoform_figures)
+Next step: [Performance and benchmarking](Performance-and-Benchmarking).
