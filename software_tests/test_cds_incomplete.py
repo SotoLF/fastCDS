@@ -208,7 +208,7 @@ def test_old_index_versions(binary, tmp_path, style):
         old.write_bytes(downgrade(v5, version))
         run_mapping(binary, old, bed(cases), tmp_path / f"out_v{version}")
         assert got(tmp_path / f"out_v{version}") == expect, version
-        # the Python index reader (validate's copy search) reads every version
+        # the Python index reader (validate's placement search) reads every version
         assert fv.annotation_transcripts(str(old)) == fv.annotation_transcripts(str(idx))
     assert fv.annotation_transcripts(str(idx)) == fv.annotation_transcripts(str(gtf))
 

@@ -183,7 +183,7 @@ void print_usage(const char* program_name) {
 << "                          invalid_aa_range)\n"
 << "    protein_id            protein, version stripped (as in every output\n"
 << "                          file); NA for a non-coding transcript query\n"
-<< "    transcript_id         transcript, version stripped (RefSeq copy\n"
+<< "    transcript_id         transcript, version stripped (RefSeq placement\n"
 << "                          suffixes such as _1 kept); NA if not resolved\n"
 << "    gene_id, gene_name    gene id and symbol from the GTF (RefSeq: both the\n"
 << "                          symbol)\n"

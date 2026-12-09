@@ -201,7 +201,7 @@ void GTFParser::process_record(const GTFRecord& record) {
     transcript_to_gene_id_[transcript_id] = gene_id;
 
     if (!protein_id.empty()) {
-        // RefSeq reuses one protein_id for the copies of a transcript on chrY
+        // RefSeq reuses one protein_id for the placements of a transcript on chrY
         // PAR and alt/fix scaffolds (NM_x.2, NM_x.2_1, ...). The primary
         // assembly comes first in the file, so the first transcript wins.
         protein_to_transcript_.emplace(protein_id, transcript_id);

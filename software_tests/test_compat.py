@@ -96,10 +96,10 @@ def test_custom_protein_injection(binary, synthetic_gtfs, tmp_path):
     assert cu["map_completeness"] == "complete"
 
 
-def test_refseq_par_copies_stay_separate(binary, tmp_path):
-    """RefSeq annotates PAR / alt-locus copies as NM_x.2_1 with the same
+def test_refseq_par_placements_stay_separate(binary, tmp_path):
+    """RefSeq annotates PAR / alt-locus placements as NM_x.2_1 with the same
     protein_id. Stripping the version must not merge them with NM_x.2, and the
-    protein id must resolve to the first (primary assembly) copy."""
+    protein id must resolve to the first (primary assembly) placement."""
     def rows(chrom, tx, offset):
         attrs = f'gene_id "PARG"; transcript_id "{tx}"; gene "PARG";'
         cds = attrs + ' protein_id "NP_000009.1";'
@@ -116,11 +116,11 @@ def test_refseq_par_copies_stay_separate(binary, tmp_path):
 
     run_mapping(binary, idx,
                 "NP_000009.1\t1\t10\tBY_PROTEIN\n"
-                "NM_000009.2_1\t1\t10\tY_COPY\n", tmp_path)
+                "NM_000009.2_1\t1\t10\tY_PLACEMENT\n", tmp_path)
     s = summary_by_id(tmp_path)
     assert s["BY_PROTEIN"]["chrom"] == "NC_000023.11"
     assert s["BY_PROTEIN"]["gtf_protein_length_aa"] == "30"
     assert s["BY_PROTEIN"]["mapped_genomic_start"] == "100"
-    assert s["Y_COPY"]["chrom"] == "NC_000024.10"
-    assert s["Y_COPY"]["transcript_id"] == "NM_000009_1"
-    assert s["Y_COPY"]["mapped_genomic_start"] == "5100"
+    assert s["Y_PLACEMENT"]["chrom"] == "NC_000024.10"
+    assert s["Y_PLACEMENT"]["transcript_id"] == "NM_000009_1"
+    assert s["Y_PLACEMENT"]["mapped_genomic_start"] == "5100"

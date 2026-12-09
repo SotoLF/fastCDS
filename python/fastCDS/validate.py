@@ -35,9 +35,9 @@ the run, or in --out-dir):
                               (--proteins) and its mRNA (--transcripts)
   validation_differences.tsv  --transcripts: every genome/mRNA difference on
                               the genome (+ strand alleles, region, residue)
-  validation_summary_copies.tsv, validation_transcripts_copies.tsv
-                              the same for every copy of a run transcript on
-                              another contig (patch, alt locus, PAR)
+  validation_summary_placements.tsv, validation_transcripts_placements.tsv
+                              the same for every other placement of a run
+                              transcript (patch, alt locus, PAR)
   validation_metadata.json    what the run used: the map run, the annotation
                               and where it came from, the structure, inputs,
                               options, recovery and files (map's run_metadata.json is
@@ -52,13 +52,14 @@ are also placed, through each transcript's --alignments record (never
 validate's own alignment), as coordinate_status recovered; without either
 input they are left out, as map left them, and validate says how many.
 
-Copies: RefSeq places some transcripts on several contigs (NM_x on chr22 and
-NM_x_1 on a fix patch, PAR and alt-locus copies); `map` reports the first,
-on the primary assembly. When the annotation is known (--index/--gtf, or the
-run's run_metadata.json), validate also maps every query onto the other
-copies and checks them, so a transcript that differs from chr22 but matches a
-patch shows that (n_copies_matching_* in validation_transcripts.tsv, each
-copy in validation_transcripts_copies.tsv). --no-copies skips this.
+Placements: RefSeq places some transcripts on several contigs (NM_x on chr22
+and NM_x_1 on a fix patch; PAR and alt-locus placements too); `map` reports
+the first, on the primary assembly. When the annotation is known
+(--index/--gtf, or the run's run_metadata.json), validate also maps every
+query onto the other placements and checks them, so a transcript that differs
+from chr22 but matches a patch shows that (n_placements_matching_* in
+validation_transcripts.tsv, each placement in
+validation_transcripts_placements.tsv). --no-placements skips this.
 
 The original run is never modified. Any `map` output works. The mRNA is
 always aligned to the whole annotated transcript (UTRs included): when the
@@ -96,13 +97,15 @@ SUMMARY_FILE = "validation_summary.tsv"
 SUMMARY_BED = "validation_summary.bed"
 TRANSCRIPTS_FILE = "validation_transcripts.tsv"
 DIFFERENCES_FILE = "validation_differences.tsv"
-SUMMARY_COPIES_FILE = "validation_summary_copies.tsv"
-TRANSCRIPTS_COPIES_FILE = "validation_transcripts_copies.tsv"
+SUMMARY_PLACEMENTS_FILE = "validation_summary_placements.tsv"
+TRANSCRIPTS_PLACEMENTS_FILE = "validation_transcripts_placements.tsv"
 # What the validate run used (never run_metadata.json: that is map's, and
 # --out-dir defaults to the map run).
 METADATA_FILE = "validation_metadata.json"
-# map runs validate makes itself (structure, copies, recovered queries).
+# map runs validate makes itself (structure, placements, recovered queries).
 WORK_DIR = "validate_work"
+# validate_work/ subdirectory of the queries mapped onto other placements.
+PLACEMENTS_WORK = "placements"
 
 SEGMENT_FILES = ("isoform_structure.tsv", "domain_cds_segments.tsv")
 EXONIC = {"five_prime_UTR", "CDS", "three_prime_UTR"}
@@ -182,21 +185,21 @@ def strip_version(x: str) -> str:
     return _VERSION.sub("", x, count=1)
 
 
-_COPY_SUFFIX = re.compile(r"^([NX][MR]_\d+)_\d+$")
+_PLACEMENT_SUFFIX = re.compile(r"^([NX][MR]_\d+)_\d+$")
 
 
 def base_transcript_id(x: str) -> str:
-    """RefSeq annotates PAR and alt/fix-scaffold copies as NM_x.2_1, which
+    """RefSeq annotates PAR and alt/fix-scaffold placements as NM_x.2_1, which
     `map` reports as NM_x_1. They have the sequence (and the alignment
     records) of NM_x."""
-    m = _COPY_SUFFIX.match(x)
+    m = _PLACEMENT_SUFFIX.match(x)
     return m.group(1) if m else x
 
 
-def copy_group(tid: str) -> str:
-    """One transcript placed on several contigs: RefSeq copies on PAR, alt
-    loci and patches (NM_x.2_1, NM_x.2_2, ...) and GENCODE PAR copies
-    (ENST..._PAR_Y) share this key with the transcript they copy."""
+def placement_key(tid: str) -> str:
+    """One transcript placed on several contigs: its RefSeq placements on
+    PAR, alt loci and patches (NM_x.2_1, NM_x.2_2, ...) and GENCODE PAR
+    placements (ENST..._PAR_Y) share this key with the primary transcript."""
     x = base_transcript_id(strip_version(tid))
     return x[:-len("_PAR_Y")] if x.endswith("_PAR_Y") else x
 
@@ -492,8 +495,8 @@ def read_run(results: str, prefer_utr: bool = True) -> tuple[list[Query], bool]:
     prev_key = prev_order = None
     exon_rows: list[tuple[int, int, int, str]] = []
     # Only the first query of each transcript keeps its structure; later ones
-    # (other domains of the same protein) keep their domain rows. Copies on
-    # other contigs (RefSeq NM_x_1) share the protein id, so the key is the
+    # (other domains of the same protein) keep their domain rows. Other
+    # placements (RefSeq NM_x_1) share the protein id, so the key is the
     # transcript.
     seen: set[tuple[str, str]] = set()
     full = True
@@ -603,14 +606,14 @@ MAP_RUN_KEYS = ("version", "output_kind", "bed12", "annotation_source", "annotat
 
 def write_validation_metadata(path: str, *, results: str, run_meta: dict | None,
                               ann: "Annotation | None", notes: list[str],
-                              structure_source: str, args, copies_checked: bool,
+                              structure_source: str, args, placements_checked: bool,
                               n_queries: int, n_recovered: int, recovery: dict,
                               out_dir: str,
                               cli: list[str]) -> None:
     """validation_metadata.json: what this validate run read and wrote."""
     import time
     files = [f for f in (SUMMARY_FILE, SUMMARY_BED, TRANSCRIPTS_FILE, DIFFERENCES_FILE,
-                         SUMMARY_COPIES_FILE, TRANSCRIPTS_COPIES_FILE)
+                         SUMMARY_PLACEMENTS_FILE, TRANSCRIPTS_PLACEMENTS_FILE)
              if os.path.exists(os.path.join(out_dir, f))]
     meta = {
         "tool": "fastCDS",
@@ -635,12 +638,12 @@ def write_validation_metadata(path: str, *, results: str, run_meta: dict | None,
             "chrom_alias": _file_info(args.chrom_alias),
         },
         "options": {
-            "no_copies": bool(args.no_copies),
+            "no_placements": bool(args.no_placements),
             "max_positions": args.max_positions,
             "align_scoring": [float(x) for x in args.align_scoring.split(",")],
             "short_gap_nt": SHORT_GAP_NT,
         },
-        "copies_checked": copies_checked,
+        "placements_checked": placements_checked,
         "recovery": recovery,
         "query_counts": {"mapped": n_queries, "recovered": n_recovered},
         "files": files,
@@ -725,7 +728,7 @@ def map_annotation_args(annotation: str) -> list[str]:
 
 @dataclass
 class Annotation:
-    """The annotation validate uses (structure, copies, recovered queries)."""
+    """The annotation validate uses (structure, placements, recovered queries)."""
     path: str                 # absolute
     kind: str                 # index | gtf
     size_bytes: int
@@ -834,8 +837,8 @@ def recover_beyond_length(results: str, queries: list[Query], annotation: str | 
     the run (read_run keeps the whole structure there); a transcript with no
     accepted query is mapped from the annotation without residues
     (out_dir/validate_work/<work_name>), whatever --output the run used: by protein id, or
-    by `query_ids`[transcript] when given (copies: the copy's own id, since
-    its protein id names the queried placement). `counts`, when given, gets
+    by `query_ids`[transcript] when given (other placements: the placement's
+    own id, since its protein id names the queried placement). `counts`, when given, gets
     the number of refused queries (refused_beyond_length), of those recovered
     and of those left out for want of a structure (not_recovered_no_structure:
     a transcript with no accepted query and no annotation, or one the
@@ -912,7 +915,7 @@ def recover_beyond_length(results: str, queries: list[Query], annotation: str | 
 
 
 # --------------------------------------------------------------------------- #
-# Copies of a transcript on other contigs
+# Other placements of a transcript (other contigs)
 # --------------------------------------------------------------------------- #
 
 INDEX_MAGIC = 0x50324538     # "P2E8" (include/common.hpp)
@@ -985,39 +988,41 @@ def annotation_transcripts(path: str) -> dict[str, tuple[str, str]]:
     return out
 
 
-def find_copies(queries: list[Query], placed: dict[str, tuple[str, str]]
-                ) -> dict[str, list[tuple[str, str, str]]]:
-    """{run transcript: [(copy, contig, id as in the annotation), ...]} for
-    the run's transcripts that the annotation also places elsewhere."""
+def find_placements(queries: list[Query], placed: dict[str, tuple[str, str]]
+                    ) -> dict[str, list[tuple[str, str, str]]]:
+    """{run transcript: [(placement, contig, id as in the annotation), ...]}
+    for the run's transcripts that the annotation also places elsewhere,
+    besides the queried placement."""
     run = list(dict.fromkeys(q.transcript_id for q in queries))
-    wanted = {copy_group(t) for t in run}
+    wanted = {placement_key(t) for t in run}
     groups: dict[str, list[tuple[str, str, str]]] = {}
     for tid, (contig, raw) in placed.items():
-        key = copy_group(tid)
+        key = placement_key(tid)
         if key in wanted:
             groups.setdefault(key, []).append((tid, contig, raw))
     out = {}
     for t in run:
-        others = sorted(c for c in groups.get(copy_group(t), ()) if c[0] != t)
+        others = sorted(c for c in groups.get(placement_key(t), ()) if c[0] != t)
         if others:
             out[t] = others
     return out
 
 
-def map_copies(queries: list[Query], copies: dict[str, list[tuple[str, str, str]]],
-               annotation: str, out_dir: str) -> list[Query] | None:
-    """Map every query of a transcript with copies onto each copy (same
-    residues, same input_id) in out_dir/validate_work/copies, and read it back."""
+def map_placements(queries: list[Query], placements: dict[str, list[tuple[str, str, str]]],
+                   annotation: str, out_dir: str) -> list[Query] | None:
+    """Map every query of a transcript with other placements onto each of
+    them (same residues, same input_id) in out_dir/validate_work/placements,
+    and read it back."""
     binary = find_binary()
     if binary is None:
-        warn("cannot find the fastCDS binary (set FASTCDS_BIN); copies not checked")
+        warn("cannot find the fastCDS binary (set FASTCDS_BIN); placements not checked")
         return None
-    work = os.path.join(out_dir, WORK_DIR, "copies")
+    work = os.path.join(out_dir, WORK_DIR, PLACEMENTS_WORK)
     os.makedirs(work, exist_ok=True)
     bed = os.path.join(work, "queries.bed")
     lines = []
     for q in queries:
-        for _, _, raw in copies.get(q.transcript_id, ()):
+        for _, _, raw in placements.get(q.transcript_id, ()):
             lines.append(raw if q.aa_start is None else
                          f"{raw}\t{q.aa_start}\t{q.aa_end}\t{q.input_id}")
     with open(bed, "w") as out:
@@ -1026,7 +1031,7 @@ def map_copies(queries: list[Query], copies: dict[str, list[tuple[str, str, str]
                            "--out-dir", work, "--output", "isoform"],
                           capture_output=True, text=True)
     if proc.returncode != 0 or not os.path.exists(os.path.join(work, SUMMARY)):
-        warn("mapping the copies failed; copies not checked\n"
+        warn("mapping the other placements failed; placements not checked\n"
              + proc.stderr.strip()[-500:])
         return None
     return read_run(work, True)[0]
@@ -1207,7 +1212,8 @@ class ProteinCheck:
 
     step(q) gives (protein row, domain row) as dicts, either None: the protein
     row with the first query of each (protein_id, transcript_id), one per
-    placement (copies of a transcript on other contigs share the protein id);
+    placement (the placements of a transcript on other contigs share the
+    protein id);
     the domain row with each query that has a range and is not recovered
     (recovered, see recover_beyond_length: map placed no domain there). A recovered query
     gives its transcript's protein row when it is the transcript's first
@@ -1215,15 +1221,15 @@ class ProteinCheck:
 
     def __init__(self, genome: Genome, proteins: dict[str, str],
                  id_map: dict[str, str] | None = None, max_positions: int = 20,
-                 copy_counts: dict[str, tuple[int, int, int]] | None = None,
+                 placement_counts: dict[str, tuple[int, int, int]] | None = None,
                  statuses: dict[str, str] | None = None):
         self.genome, self.proteins, self.id_map = genome, proteins, id_map
-        self.max_positions, self.copy_counts, self.statuses = max_positions, copy_counts, statuses
+        self.max_positions, self.placement_counts, self.statuses = max_positions, placement_counts, statuses
         self.seen: dict[tuple[str, str], tuple[str, Comparison | None]] = {}
 
     def step(self, q: Query) -> tuple[dict | None, dict | None]:
         genome, proteins, id_map = self.genome, self.proteins, self.id_map
-        max_positions, copy_counts, statuses, seen = (self.max_positions, self.copy_counts,
+        max_positions, placement_counts, statuses, seen = (self.max_positions, self.placement_counts,
                                                       self.statuses, self.seen)
         ref_id = (id_map or {}).get(q.protein_id, q.protein_id)
         ref = proteins.get(ref_id)
@@ -1260,8 +1266,8 @@ class ProteinCheck:
                            diff_window_end=cmp.window[1] if cmp.window else "NA",
                            diff_positions=_fmt_diffs(cmp.diffs, max_positions),
                            notes=_notes(cmp.notes))
-            row.update(zip(("n_copies", "n_copies_matching_protein", "n_copies_unchecked"),
-                           _counts(copy_counts, q.transcript_id)))
+            row.update(zip(("n_placements", "n_placements_matching_protein", "n_placements_unchecked"),
+                           _counts(placement_counts, q.transcript_id)))
             if statuses is not None:
                 statuses[q.transcript_id] = seen[key][0]
             prow = row
@@ -1291,13 +1297,13 @@ class ProteinCheck:
 def check_proteins(queries: list[Query], genome: Genome, proteins: dict[str, str],
                    id_map: dict[str, str] | None = None, max_positions: int = 20,
                    protein_rows=None, domain_rows=None,
-                   copy_counts: dict[str, tuple[int, int, int]] | None = None,
+                   placement_counts: dict[str, tuple[int, int, int]] | None = None,
                    statuses: dict[str, str] | None = None):
     """ProteinCheck over `queries`: protein rows (PROTEIN_HEADER) and domain
     rows (DOMAIN_HEADER), appended to the given sinks (lists by default)."""
     protein_rows = [] if protein_rows is None else protein_rows
     domain_rows = [] if domain_rows is None else domain_rows
-    chk = ProteinCheck(genome, proteins, id_map, max_positions, copy_counts, statuses)
+    chk = ProteinCheck(genome, proteins, id_map, max_positions, placement_counts, statuses)
     for q in queries:
         prow, drow = chk.step(q)
         if prow is not None:
@@ -1863,8 +1869,8 @@ class TxAlignment:
     # mrna_unaligned_terminal_nt: mRNA bases before the first and after the
     # last aligned base (5' and 3' ends), unaligned 3' A bases (poly(A))
     # excluded: a soft / hard clip or terminal insertion of the record, an mRNA
-    # end the annotated exons do not cover (a copy cut by the end of a patch or
-    # alt locus), or where validate's own alignment stops before the end of
+    # end the annotated exons do not cover (a placement cut by the end of a
+    # patch or alt locus), or where validate's own alignment stops before the end of
     # the exons.
     outside_nt: int = 0
     # Does residue 1 of the source protein start, in the mRNA, where the
@@ -2744,7 +2750,7 @@ def recover_domain(q: Query, tx: TxAlignment, T: str, contig: str | None,
 
 
 def resolve_transcript_id(tid: str, available) -> str:
-    """The id itself, or for a RefSeq copy (NM_x_1) not in `available`, NM_x."""
+    """The id itself, or for a RefSeq placement (NM_x_1) not in `available`, NM_x."""
     return tid if tid in available else base_transcript_id(tid)
 
 
@@ -2766,12 +2772,12 @@ class TranscriptCheck:
                  protein_map: dict[str, str] | None, max_positions: int,
                  alignments: dict[str, list[Alignment]] | None = None, scoring=None,
                  sources: Counter | None = None,
-                 copy_counts: dict[str, tuple[int, int, int]] | None = None,
+                 placement_counts: dict[str, tuple[int, int, int]] | None = None,
                  statuses: dict[str, str] | None = None):
         self.genome, self.transcripts, self.tx_map = genome, transcripts, tx_map
         self.proteins, self.protein_map, self.max_positions = proteins, protein_map, max_positions
         self.alignments, self.scoring, self.sources = alignments, scoring, sources
-        self.copy_counts, self.statuses = copy_counts, statuses
+        self.placement_counts, self.statuses = placement_counts, statuses
         self.done: dict[str, TxAlignment] = {}
 
     def _where(self, q: Query):
@@ -2784,8 +2790,8 @@ class TranscriptCheck:
         tid, contig, T = self._where(q)
         row = _transcript_row(q, tid, self.done[q.transcript_id], T, self.genome, contig,
                               self.proteins, self.protein_map)
-        row.update(zip(("n_copies", "n_copies_matching_cds", "n_copies_unchecked"),
-                       _counts(self.copy_counts, q.transcript_id)))
+        row.update(zip(("n_placements", "n_placements_matching_cds", "n_placements_unchecked"),
+                       _counts(self.placement_counts, q.transcript_id)))
         return row
 
     def step(self, q: Query) -> tuple[dict | None, dict | None, str, list]:
@@ -2895,7 +2901,7 @@ def check_transcripts(queries: list[Query], genome: Genome, transcripts: dict[st
                       max_positions: int, tx_rows=None, dom_rows=None, bed=None,
                       diff_rows=None, alignments: dict[str, list[Alignment]] | None = None,
                       scoring=None, sources: Counter | None = None,
-                      copy_counts: dict[str, tuple[int, int, int]] | None = None,
+                      placement_counts: dict[str, tuple[int, int, int]] | None = None,
                       statuses: dict[str, str] | None = None):
     """TranscriptCheck over `queries`: transcript rows (TRANSCRIPT_HEADER),
     adjusted rows (ADJUSTED_HEADER), BED12 lines and difference rows,
@@ -2905,7 +2911,7 @@ def check_transcripts(queries: list[Query], genome: Genome, transcripts: dict[st
     bed = [] if bed is None else bed
     diff_rows = [] if diff_rows is None else diff_rows
     chk = TranscriptCheck(genome, transcripts, tx_map, proteins, protein_map,
-                          max_positions, alignments, scoring, sources, copy_counts, statuses)
+                          max_positions, alignments, scoring, sources, placement_counts, statuses)
     for q in queries:
         trow, adj, line, diffs = chk.step(q)
         for d in diffs:
@@ -2938,7 +2944,8 @@ def _transcript_row(q: Query, tid: str, tx: TxAlignment, T: str,
                     genome: Genome, contig: str | None,
                     proteins: dict[str, str] | None,
                     protein_map: dict[str, str] | None) -> dict:
-    """validation_transcripts.tsv columns of one transcript, but `copies`."""
+    """validation_transcripts.tsv columns of one transcript, but the
+    n_placements* counts."""
     row = {"transcript_id": q.transcript_id, "protein_id": q.protein_id,
            "gene_name": q.gene_name, "chrom": q.chrom, "strand": q.strand,
            "fasta_transcript_id": tid}
@@ -3078,7 +3085,7 @@ PROTEIN_HEADER = [
     "protein_id", "transcript_id", "gene_name", "chrom", "strand", "fasta_protein_id",
     "genome_vs_protein", "protein_length_aa", "translated_length_aa", "n_residue_diffs",
     "diff_window_start", "diff_window_end", "diff_positions", "notes",
-    "n_copies", "n_copies_matching_protein", "n_copies_unchecked",
+    "n_placements", "n_placements_matching_protein", "n_placements_unchecked",
 ]
 DOMAIN_HEADER = [
     "input_id", "protein_id", "transcript_id", "aa_start", "aa_end", "map_vs_protein",
@@ -3089,7 +3096,7 @@ TRANSCRIPT_HEADER = [
     "genome_vs_mrna", "mrna_vs_protein", "alignment_source",
     "cds_substituted_nt", "cds_indels", "cds_transcript_only_nt", "cds_genome_only_nt",
     "cds_unaligned_nt", "utr_events", "cds_ambiguous_repeat", "first_coordinate_shift_aa",
-    "mrna_unaligned_terminal_nt", "n_copies", "n_copies_matching_cds", "n_copies_unchecked",
+    "mrna_unaligned_terminal_nt", "n_placements", "n_placements_matching_cds", "n_placements_unchecked",
 ]
 DIFFERENCE_HEADER = [
     "transcript_id", "gene_name", "chrom", "strand", "region", "kind", "genomic_start",
@@ -3110,8 +3117,8 @@ ADJUSTED_HEADER = [
 # (the domain rows of --proteins and of --transcripts / --alignments);
 # validation_transcripts.tsv: one row per placed transcript (the protein and
 # transcript rows). Every column is always present: NA when the input that
-# gives it was not passed. The copies tables have the same columns
-# (validation_transcripts_copies.tsv adds copy_of).
+# gives it was not passed. The placements tables have the same columns
+# (validation_transcripts_placements.tsv adds placement_of).
 SUMMARY_HEADER = [
     "input_id", "protein_id", "transcript_id", "chrom", "strand", "aa_start", "aa_end",
     "original_blocks",
@@ -3131,21 +3138,21 @@ VALIDATION_TRANSCRIPT_HEADER = [
     "cds_substituted_nt", "cds_indels", "cds_transcript_only_nt", "cds_genome_only_nt",
     "cds_unaligned_nt", "utr_events", "cds_ambiguous_repeat", "first_coordinate_shift_aa",
     "mrna_unaligned_terminal_nt",
-    "n_copies", "n_copies_matching_protein", "n_copies_unchecked_protein",
-    "n_copies_matching_cds", "n_copies_unchecked_cds",
+    "n_placements", "n_placements_matching_protein", "n_placements_unchecked_protein",
+    "n_placements_matching_cds", "n_placements_unchecked_cds",
 ]
-COPY_TRANSCRIPT_HEADER = (VALIDATION_TRANSCRIPT_HEADER[:1] + ["copy_of"]
+PLACEMENT_TRANSCRIPT_HEADER = (VALIDATION_TRANSCRIPT_HEADER[:1] + ["placement_of"]
                           + VALIDATION_TRANSCRIPT_HEADER[1:])
 # Columns of the domain rows of --proteins that take the map_ prefix in
 # validation_summary.tsv.
 MAP_COLUMNS = {"map_vs_protein": "map_vs_protein", "map_n_residue_diffs": "n_residue_diffs",
                "map_diff_positions": "diff_positions", "map_notes": "notes"}
 # Columns of the protein and transcript rows that differ in name in
-# validation_transcripts.tsv: the copy counts of each.
-PROTEIN_COPY_COLUMNS = {"n_copies_matching_protein": "n_copies_matching_protein",
-                        "n_copies_unchecked_protein": "n_copies_unchecked"}
-TRANSCRIPT_COPY_COLUMNS = {"n_copies_matching_cds": "n_copies_matching_cds",
-                           "n_copies_unchecked_cds": "n_copies_unchecked"}
+# validation_transcripts.tsv: the placement counts of each.
+PROTEIN_PLACEMENT_COLUMNS = {"n_placements_matching_protein": "n_placements_matching_protein",
+                             "n_placements_unchecked_protein": "n_placements_unchecked"}
+TRANSCRIPT_PLACEMENT_COLUMNS = {"n_placements_matching_cds": "n_placements_matching_cds",
+                                "n_placements_unchecked_cds": "n_placements_unchecked"}
 
 
 def _row(header: list[str], values: dict) -> list:
@@ -3185,12 +3192,12 @@ def _transcript_table_row(prow: dict | None, trow: dict | None) -> dict:
     of one placement, NA where one is missing."""
     first = prow if prow is not None else trow
     row = {h: first[h] for h in ("transcript_id", "protein_id", "gene_name", "chrom",
-                                 "strand", "n_copies")}
+                                 "strand", "n_placements")}
     for part, cols in ((prow, PROTEIN_HEADER), (trow, TRANSCRIPT_HEADER)):
         for h in cols:
             if h in VALIDATION_TRANSCRIPT_HEADER and h not in row:
                 row[h] = part[h] if part is not None else "NA"
-    for part, cols in ((prow, PROTEIN_COPY_COLUMNS), (trow, TRANSCRIPT_COPY_COLUMNS)):
+    for part, cols in ((prow, PROTEIN_PLACEMENT_COLUMNS), (trow, TRANSCRIPT_PLACEMENT_COLUMNS)):
         for h, k in cols.items():
             row[h] = part[k] if part is not None else "NA"
     return row
@@ -3232,54 +3239,54 @@ def check_queries(queries: list[Query], pcheck: ProteinCheck | None,
 
 
 @dataclass
-class CopyChecks:
-    copies: dict[str, list[tuple[str, str, str]]]   # find_copies
-    where: dict[str, tuple[str, str]] = field(default_factory=dict)  # copy: (contig, strand)
-    protein: dict[str, str] = field(default_factory=dict)           # copy: --proteins status
-    transcript: dict[str, dict] = field(default_factory=dict)       # copy: transcript row
-    rows: dict[str, dict] = field(default_factory=dict)  # copy: validation_transcripts row
+class PlacementChecks:
+    placements: dict[str, list[tuple[str, str, str]]]   # find_placements
+    where: dict[str, tuple[str, str]] = field(default_factory=dict)  # placement: (contig, strand)
+    protein: dict[str, str] = field(default_factory=dict)   # placement: --proteins status
+    transcript: dict[str, dict] = field(default_factory=dict)       # placement: transcript row
+    rows: dict[str, dict] = field(default_factory=dict)  # placement: validation_transcripts row
 
 
-def list_copies(queries: list[Query], annotation: str
-                ) -> dict[str, list[tuple[str, str, str]]] | None:
-    """find_copies over the run's annotation; None if it cannot be read."""
+def list_placements(queries: list[Query], annotation: str
+                    ) -> dict[str, list[tuple[str, str, str]]] | None:
+    """find_placements over the run's annotation; None if it cannot be read."""
     try:
-        return find_copies(queries, annotation_transcripts(annotation))
+        return find_placements(queries, annotation_transcripts(annotation))
     except (OSError, ValueError, struct.error) as exc:
-        warn(f"cannot list the transcripts of {annotation} ({exc}); copies not checked")
+        warn(f"cannot list the transcripts of {annotation} ({exc}); placements not checked")
         return None
 
 
-def check_copies(queries: list[Query], found: dict[str, list[tuple[str, str, str]]],
-                 annotation: str, out_dir: str, genome: Genome,
-                 proteins: dict[str, str] | None, protein_map: dict[str, str] | None,
-                 transcripts: dict[str, str] | None, tx_map: dict[str, str] | None,
-                 alignments, scoring, max_positions: int,
-                 recover: bool = False, summary_rows=None) -> CopyChecks | None:
-    """Map the queries of the run's transcripts onto each of their copies
-    (list_copies) and check the copies as the run's own placements are
-    checked. `queries` may include recovered ones (recover_beyond_length):
-    they are mapped onto the copies too, and with `recover` the copy queries
-    map refuses with domain_beyond_protein_length are recovered on the copy
-    as on the run's placement. The copies' validation_summary rows go to
-    `summary_rows` as they are produced; their validation_transcripts rows
-    are kept (res.rows, one per copy)."""
-    res = CopyChecks(found)
-    if not res.copies:
+def check_placements(queries: list[Query], found: dict[str, list[tuple[str, str, str]]],
+                     annotation: str, out_dir: str, genome: Genome,
+                     proteins: dict[str, str] | None, protein_map: dict[str, str] | None,
+                     transcripts: dict[str, str] | None, tx_map: dict[str, str] | None,
+                     alignments, scoring, max_positions: int,
+                     recover: bool = False, summary_rows=None) -> PlacementChecks | None:
+    """Map the queries of the run's transcripts onto each of their other
+    placements (list_placements) and check them as the run's own placements
+    are checked. `queries` may include recovered ones (recover_beyond_length):
+    they are mapped onto the other placements too, and with `recover` the
+    queries map refuses there with domain_beyond_protein_length are
+    recovered on that placement as on the run's. Their validation_summary
+    rows go to `summary_rows` as they are produced; their
+    validation_transcripts rows are kept (res.rows, one per placement)."""
+    res = PlacementChecks(found)
+    if not res.placements:
         return res
-    cq = map_copies(queries, res.copies, annotation, out_dir)
+    cq = map_placements(queries, res.placements, annotation, out_dir)
     if cq is None:
         return None
     rec: list[Query] = []
     if recover:
         rec = recover_beyond_length(
-            os.path.join(out_dir, WORK_DIR, "copies"), cq, annotation, out_dir,
-            "recover_copies_structure", " (copies)",
-            {c: raw for cs in res.copies.values() for c, _, raw in cs})
+            os.path.join(out_dir, WORK_DIR, PLACEMENTS_WORK), cq, annotation, out_dir,
+            "recover_placements_structure", " (other placements)",
+            {c: raw for cs in res.placements.values() for c, _, raw in cs})
     res.where = {q.transcript_id: (q.chrom, q.strand) for q in cq + rec}
-    # A copy's protein is the protein of what it copies, whatever its own id
-    # (GENCODE PAR copies carry a _PAR_Y suffix).
-    owner = {c: t for t, cs in res.copies.items() for c, _, _ in cs}
+    # A placement's protein is the protein of the run's transcript it places,
+    # whatever its own id (GENCODE PAR placements carry a _PAR_Y suffix).
+    owner = {c: t for t, cs in res.placements.items() for c, _, _ in cs}
     run_pid = {q.transcript_id: q.protein_id for q in queries}
     pmap = dict(protein_map or {})
     for q in cq + rec:
@@ -3292,8 +3299,8 @@ def check_copies(queries: list[Query], found: dict[str, list[tuple[str, str, str
     tcheck = None
     if transcripts is not None:
         cmap = dict(tx_map) if tx_map else None
-        if cmap:                      # a copy has the FASTA id of what it copies
-            for t, cs in res.copies.items():
+        if cmap:                      # a placement has the FASTA id of its run transcript
+            for t, cs in res.placements.items():
                 for c, _, _ in cs:
                     if t in tx_map:
                         cmap.setdefault(c, tx_map[t])
@@ -3311,23 +3318,24 @@ def check_copies(queries: list[Query], found: dict[str, list[tuple[str, str, str
     return res
 
 
-# Copy statuses that say nothing about the copy's sequence: it could not be
+# Placement statuses that say nothing about its sequence: it could not be
 # mapped, aligned or read.
-UNCHECKED_COPY = {
+UNCHECKED_PLACEMENT = {
     "protein": {"not_mapped", "no_reference", "contig_not_in_genome", "unreadable_cds"},
     "transcript": {"not_mapped", "unalignable", "no_transcript", "contig_not_in_genome"},
 }
 
 
-def copy_counts(res: CopyChecks, kind: str) -> dict[str, tuple[int, int, int]]:
-    """{run transcript: (n_copies, matching, unchecked)}. The copies are the
-    transcript's other placements (never the queried one). matching: protein,
-    the copy's annotated CDS translates to the protein (ok); transcript, the
-    copy's CDS is the mRNA's: identical or utr_only (the whole reference CDS
+def placement_counts(res: PlacementChecks, kind: str) -> dict[str, tuple[int, int, int]]:
+    """{run transcript: (n_placements, matching, unchecked)}, counting the
+    transcript's placements besides the queried one. matching: protein, the
+    placement's annotated CDS translates to the protein (ok); transcript, the
+    placement's CDS is the mRNA's: identical or utr_only (the whole reference CDS
     compared without a difference; cds_unaligned does not count). unchecked: the statuses of
-    UNCHECKED_COPY. Run transcripts without copies are absent (0, 0, 0)."""
+    UNCHECKED_PLACEMENT. Run transcripts without other placements are absent
+    (0, 0, 0)."""
     out = {}
-    for t, cs in res.copies.items():
+    for t, cs in res.placements.items():
         match = unchecked = 0
         for c, _, _ in cs:
             if kind == "protein":
@@ -3337,34 +3345,34 @@ def copy_counts(res: CopyChecks, kind: str) -> dict[str, tuple[int, int, int]]:
                 row = res.transcript.get(c)
                 status = row["genome_vs_mrna"] if row else "not_mapped"
                 # identical / utr_only: the whole reference CDS compared, no
-                # difference in it (a copy cut inside the CDS, or with an
+                # difference in it (a placement cut inside the CDS, or with an
                 # mRNA end that may be coding, is cds_unaligned)
                 ok = status in ("identical", "utr_only")
             match += ok
-            unchecked += status in UNCHECKED_COPY[kind]
+            unchecked += status in UNCHECKED_PLACEMENT[kind]
         out[t] = (len(cs), match, unchecked)
     return out
 
 
 def _counts(counts: dict[str, tuple[int, int, int]] | None, transcript: str) -> tuple:
-    """The three copy columns of a run transcript: NA when copies were not
-    checked, (0, 0, 0) when it has none."""
+    """The three placement columns of a run transcript: NA when placements
+    were not checked, (0, 0, 0) when it has no other placement."""
     if counts is None:
         return ("NA", "NA", "NA")
     return counts.get(transcript, (0, 0, 0))
 
 
-def copy_rows(res: CopyChecks, queries: list[Query], with_tx: bool,
-              with_prot: bool) -> list[list]:
-    """Rows of validation_transcripts_copies.tsv: each copy of a run
-    transcript (copy_of), as its own validation_transcripts row. A copy map
-    does not place is not_mapped, with the run's protein and gene and the
-    copy's contig from the annotation."""
+def placement_rows(res: PlacementChecks, queries: list[Query], with_tx: bool,
+                   with_prot: bool) -> list[list]:
+    """Rows of validation_transcripts_placements.tsv: each other placement of
+    a run transcript (placement_of), as its own validation_transcripts row. A
+    placement map does not place the queries on is not_mapped, with the
+    run's protein and gene and the placement's contig from the annotation."""
     first: dict[str, Query] = {}
     for q in queries:
         first.setdefault(q.transcript_id, q)
     rows = []
-    for t, cs in res.copies.items():
+    for t, cs in res.placements.items():
         q = first[t]
         for c, contig, _ in cs:
             row = res.rows.get(c)
@@ -3377,13 +3385,13 @@ def copy_rows(res: CopyChecks, queries: list[Query], with_tx: bool,
                     row["genome_vs_protein"] = "not_mapped"
                 if with_tx:
                     row["genome_vs_mrna"] = "not_mapped"
-            rows.append(_row(COPY_TRANSCRIPT_HEADER, {**row, "copy_of": t}))
+            rows.append(_row(PLACEMENT_TRANSCRIPT_HEADER, {**row, "placement_of": t}))
     return rows
 
 
-def report_copies(rows: list[list], queries: list[Query], tx_status: dict[str, str],
-                  prot_status: dict[str, str], with_tx: bool) -> None:
-    rows = [_named(COPY_TRANSCRIPT_HEADER, r) for r in rows]
+def report_placements(rows: list[list], queries: list[Query], tx_status: dict[str, str],
+                      prot_status: dict[str, str], with_tx: bool) -> None:
+    rows = [_named(PLACEMENT_TRANSCRIPT_HEADER, r) for r in rows]
     gene = {}
     for q in queries:
         gene.setdefault(q.transcript_id, q.gene_name)
@@ -3392,24 +3400,26 @@ def report_copies(rows: list[list], queries: list[Query], tx_status: dict[str, s
         return (tx_status.get(t, "NA") in ("cds_substitution", "cds_indel")
                 or prot_status.get(t, "NA") in ("substitution", "indel"))
 
-    def matches(r):     # the copy: coding sequence is the genome's
+    def matches(r):     # the other placement: coding sequence is the genome's
         return (r["genome_vs_mrna"] in ("identical", "utr_only") if with_tx
                 else r["genome_vs_protein"] == "ok")
 
-    print(f"[validate] copies: {len({r['copy_of'] for r in rows})} transcripts of the run are "
-          f"also annotated on other contigs ({len(rows)} copies)", file=sys.stderr)
+    print(f"[validate] placements: {len({r['placement_of'] for r in rows})} transcripts of the "
+          f"run are also annotated on other contigs ({len(rows)} other placements)",
+          file=sys.stderr)
     better: dict[tuple[str, str], list[str]] = {}
     for r in rows:
-        if differs(r["copy_of"]) and matches(r):
-            better.setdefault((gene[r["copy_of"]], r["copy_of"]), []).append(r["chrom"])
+        if differs(r["placement_of"]) and matches(r):
+            better.setdefault((gene[r["placement_of"]], r["placement_of"]), []).append(r["chrom"])
     if better:
         eg = "; ".join(f"{g} {t} -> {','.join(cs)}" for (g, t), cs in list(better.items())[:5])
-        print(f"[validate] copies: {len(better)} differ from the genome where the run "
-              f"placed them but have a copy that matches it: {eg}", file=sys.stderr)
+        print(f"[validate] placements: {len(better)} differ from the genome where the run "
+              f"placed them but have another placement that matches it: {eg}",
+              file=sys.stderr)
     missing = sum(1 for r in rows if "contig_not_in_genome"
                   in (r["genome_vs_mrna"], r["genome_vs_protein"]))
     if missing:
-        warn(f"{missing} copies are on contigs missing from the genome FASTA; "
+        warn(f"{missing} other placements are on contigs missing from the genome FASTA; "
              "they are reported as contig_not_in_genome")
 
 
@@ -3465,13 +3475,13 @@ def main(argv: list[str] | None = None) -> int:
                "validation_transcripts.tsv, one row per placed transcript "
                "(transcript_id, protein_id); validation_differences.tsv, one row per "
                "genome/mRNA difference; validation_summary.bed, the corrected blocks; "
-               "validation_summary_copies.tsv and validation_transcripts_copies.tsv, "
-               "the same columns for the copies of the run's transcripts on other "
-               "contigs (copy_of: the run's transcript). Every column is always "
+               "validation_summary_placements.tsv and validation_transcripts_placements.tsv, "
+               "the same columns for the other placements of the run's transcripts "
+               "(placement_of: the run's transcript). Every column is always "
                "present: NA when the input that gives it was not passed (map_* and "
                "the protein columns need --proteins; the correction and mRNA columns "
                "--transcripts / --alignments). The map runs validate makes itself "
-               "(structure, copies, recovered queries) are in validate_work/. "
+               "(structure, placements, recovered queries) are in validate_work/. "
                "genome_vs_protein (validation_transcripts: the annotated CDS read from "
                "the genome) and map_vs_protein (validation_summary: the genome at "
                "map's coordinates of the domain; map_n_residue_diffs, "
@@ -3640,23 +3650,24 @@ def main(argv: list[str] | None = None) -> int:
                "internal:<reason> when --alignments had no usable record "
                "(not_in_file, other_contig, no_overlap, sequence_differs, "
                "length_differs, exon_mismatch, low_coverage, not_colinear). "
-               "n_copies (validation_transcripts): the other "
-               "placements of the transcript (patch, alt locus, PAR), never the "
-               "queried one; 0 when it has none, NA when copies were not checked "
-               "(--no-copies, annotation unknown). n_copies_matching_protein: copies "
+               "n_placements (validation_transcripts): the placements of the "
+               "transcript (patch, alt locus, PAR) besides the queried one; 0 when "
+               "it has none, NA when placements were not checked (--no-placements, "
+               "annotation unknown). n_placements_matching_protein: placements "
                "whose annotated CDS translates to the protein (ok). "
-               "n_copies_matching_cds: copies whose CDS is the mRNA's: identical or "
-               "utr_only, i.e. the whole reference CDS compared without a difference "
-               "(a copy cut inside the CDS, or with an mRNA end that may be coding, "
-               "is cds_unaligned and does not count). n_copies_unchecked_protein / "
-               "n_copies_unchecked_cds: copies whose protein / mRNA could not be "
+               "n_placements_matching_cds: placements whose CDS is the mRNA's: "
+               "identical or utr_only, i.e. the whole reference CDS compared without "
+               "a difference (a placement cut inside the CDS, or with an mRNA end "
+               "that may be coding, is cds_unaligned and does not count). "
+               "n_placements_unchecked_protein / n_placements_unchecked_cds: "
+               "placements whose protein / mRNA could not be "
                "checked (not_mapped, no_reference, contig_not_in_genome, "
                "unreadable_cds / not_mapped, unalignable, no_transcript, "
-               "contig_not_in_genome); matching + not matching + unchecked = n_copies. "
+               "contig_not_in_genome); matching + not matching + unchecked = n_placements. "
                "The protein columns are NA without --proteins, the cds ones without "
-               "--transcripts / --alignments. Each copy is a row of "
-               "validation_transcripts_copies.tsv (not_mapped: map does not place the "
-               "query on it); its domains are in validation_summary_copies.tsv.")
+               "--transcripts / --alignments. Each other placement is a row of "
+               "validation_transcripts_placements.tsv (not_mapped: map does not place the "
+               "query on it); its domains are in validation_summary_placements.tsv.")
     p.add_argument("--results", required=True,
                    help="Output directory of `fastCDS map` (any --output).")
     p.add_argument("--genome", required=True,
@@ -3692,8 +3703,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--chrom-alias",
                    help="Contig name map: NCBI *_assembly_report.txt or two columns.")
     p.add_argument("--index", help="fastCDS index (or GTF) used for the run. Used to "
-                                   "find copies of the run's transcripts on other "
-                                   "contigs, to read the structure of recovered queries "
+                                   "find the other placements of the run's "
+                                   "transcripts (other contigs), to read the structure of recovered queries "
                                    "(those of transcripts with no accepted query), "
                                    "and to regenerate the transcript structure when the "
                                    "run has no isoform_structure.tsv. Default: the "
@@ -3704,9 +3715,10 @@ def main(argv: list[str] | None = None) -> int:
                                    "from the file, not from its name.")
     p.add_argument("--gtf", help="Alternative to --index (a plain GTF).")
     p.add_argument("--recover-beyond-length", action="store_true", help=argparse.SUPPRESS)
-    p.add_argument("--no-copies", action="store_true",
-                   help="Do not check copies of the run's transcripts on other contigs "
-                        "(patches, alt loci, PAR).")
+    p.add_argument("--no-placements", action="store_true",
+                   help="Do not check the other placements of the run's transcripts "
+                        "(patches, alt loci, PAR). By default they are checked "
+                        "when the run's annotation is known.")
     p.add_argument("--out-dir", help="Where to write the tables. Default: --results.")
     p.add_argument("--max-positions", type=int, default=20,
                    help="Differences listed per row (default 20).")
@@ -3762,7 +3774,7 @@ def main(argv: list[str] | None = None) -> int:
     if not queries and not recovered:
         raise SystemExit("the run has no mapped queries to check")
     # map's accepted queries and the recovered ones: transcripts and their
-    # copies, protein rows (a transcript with recovered queries only has
+    # other placements, protein rows (a transcript with recovered queries only has
     # one too); the map_* check of validation_summary, map's queries only.
     all_queries = queries + recovered
 
@@ -3772,16 +3784,16 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[validate] {len(queries)} mapped queries, {len(genome.index)} contigs",
           file=sys.stderr)
 
-    # Copies of the run's transcripts on other contigs, from the annotation.
+    # Other placements of the run's transcripts (other contigs), from the annotation.
     found = None
-    if args.no_copies:
+    if args.no_placements:
         pass
     elif annotation is None:
-        print("[validate] copies: not checked (the run's annotation is not known; "
+        print("[validate] placements: not checked (the run's annotation is not known; "
               "pass --index or --gtf)", file=sys.stderr)
     else:
-        found = list_copies(all_queries, annotation)
-    copy_ids = {c for cs in (found or {}).values() for c, _, _ in cs}
+        found = list_placements(all_queries, annotation)
+    placement_ids = {c for cs in (found or {}).values() for c, _, _ in cs}
 
     proteins = protein_map = None
     if args.proteins:
@@ -3795,7 +3807,7 @@ def main(argv: list[str] | None = None) -> int:
     if want_tx:
         tx_map = read_id_map(args.transcript_id_map) if args.transcript_id_map else None
         ids = {(tx_map or {}).get(q.transcript_id, q.transcript_id) for q in all_queries}
-        wanted = ids | {base_transcript_id(i) for i in ids} | copy_ids
+        wanted = ids | {base_transcript_id(i) for i in ids} | placement_ids
         transcripts, sample = {}, []
         if args.transcripts:
             transcripts, sample = read_fasta(args.transcripts, wanted)
@@ -3817,19 +3829,21 @@ def main(argv: list[str] | None = None) -> int:
         label = "transcript" if args.transcripts else "transcript (from --alignments)"
         check_ids(label, needed, set(transcripts), sample, "--transcript-id-map")
 
-    # The copies' summary rows are written as they are checked; their
-    # transcript rows are kept (one per copy) for the counts and the table.
-    copies = None
-    copy_summary = None
+    # The other placements' summary rows are written as they are checked;
+    # their transcript rows are kept (one per placement) for the counts and
+    # the table.
+    placement_checks = None
+    placement_summary = None
     if found is not None:
-        copy_summary = TableSink(os.path.join(out_dir, SUMMARY_COPIES_FILE), SUMMARY_HEADER,
-                                 ("map_vs_protein", "coordinate_status"))
-        copies = check_copies(all_queries, found, annotation, out_dir, genome, proteins,
-                              protein_map, transcripts, tx_map, alignments, scoring,
-                              args.max_positions, recovery["active"], copy_summary)
-        copy_summary.close()
-        if copies is None:
-            os.remove(copy_summary.path)   # copies not checked
+        placement_summary = TableSink(os.path.join(out_dir, SUMMARY_PLACEMENTS_FILE),
+                                      SUMMARY_HEADER, ("map_vs_protein", "coordinate_status"))
+        placement_checks = check_placements(
+            all_queries, found, annotation, out_dir, genome, proteins, protein_map,
+            transcripts, tx_map, alignments, scoring, args.max_positions,
+            recovery["active"], placement_summary)
+        placement_summary.close()
+        if placement_checks is None:
+            os.remove(placement_summary.path)   # placements not checked
     tx_status: dict[str, str] = {}
     prot_status: dict[str, str] = {}
 
@@ -3840,13 +3854,14 @@ def main(argv: list[str] | None = None) -> int:
     sources: Counter = Counter()
     if args.proteins:
         pcheck = ProteinCheck(genome, proteins, protein_map, args.max_positions,
-                              copy_counts(copies, "protein") if copies is not None else None,
+                              placement_counts(placement_checks, "protein")
+                              if placement_checks is not None else None,
                               prot_status)
     if want_tx:
         tcheck = TranscriptCheck(genome, transcripts, tx_map, proteins, protein_map,
                                  args.max_positions, alignments, scoring, sources,
-                                 copy_counts(copies, "transcript") if copies is not None
-                                 else None, tx_status)
+                                 placement_counts(placement_checks, "transcript")
+                                 if placement_checks is not None else None, tx_status)
     trows = TableSink(os.path.join(out_dir, TRANSCRIPTS_FILE), VALIDATION_TRANSCRIPT_HEADER,
                       ("genome_vs_protein", "genome_vs_mrna"))
     srows = TableSink(os.path.join(out_dir, SUMMARY_FILE), SUMMARY_HEADER,
@@ -3890,22 +3905,23 @@ def main(argv: list[str] | None = None) -> int:
                  "mRNAs differ in a few hundred cases; is the FASTA genome-derived "
                  "(*_rna_from_genomic.fna)?")
 
-    if copies is not None:
-        rows = copy_rows(copies, all_queries, want_tx, bool(args.proteins))
-        sink = TableSink(os.path.join(out_dir, TRANSCRIPTS_COPIES_FILE), COPY_TRANSCRIPT_HEADER)
+    if placement_checks is not None:
+        rows = placement_rows(placement_checks, all_queries, want_tx, bool(args.proteins))
+        sink = TableSink(os.path.join(out_dir, TRANSCRIPTS_PLACEMENTS_FILE),
+                         PLACEMENT_TRANSCRIPT_HEADER)
         for r in rows:
             sink.append(r)
         sink.close()
         if rows:
-            report_copies(rows, all_queries, tx_status, prot_status, want_tx)
+            report_placements(rows, all_queries, tx_status, prot_status, want_tx)
         else:
-            print("[validate] copies: no transcript of the run is annotated on "
+            print("[validate] placements: no transcript of the run is annotated on "
                   "another contig", file=sys.stderr)
 
     write_validation_metadata(
         os.path.join(out_dir, METADATA_FILE), results=args.results, run_meta=run_meta,
         ann=ann, notes=notes, structure_source=structure_source, args=args,
-        copies_checked=copies is not None, n_queries=len(queries),
+        placements_checked=placement_checks is not None, n_queries=len(queries),
         n_recovered=len(recovered), recovery=recovery, out_dir=out_dir,
         cli=list(sys.argv[1:] if argv is None else argv))
     print(f"[validate] tables written to {out_dir}", file=sys.stderr)

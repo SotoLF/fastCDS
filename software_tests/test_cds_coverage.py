@@ -138,8 +138,8 @@ def test_stop_in_mrna_rules():
     assert not fv._stop_in_mrna(G, g2t[:7] + [-1] + g2t[8:], G, 0, 5, 0, 0, fv.STANDARD_TABLE)
 
 
-def _copy_case(binary, tmp_path, after_cds):
-    """The copy's contig ends in the 3' UTR (an alt locus with part of the
+def _placement_case(binary, tmp_path, after_cds):
+    """The placement's contig ends in the 3' UTR (an alt locus with part of the
     gene): 15 mRNA bases past it."""
     cds = "ATG" + "".join(tv.CODONS[:9])
     region = "C" * 10 + cds + after_cds + "AAAAA"
@@ -160,25 +160,25 @@ def _copy_case(binary, tmp_path, after_cds):
     rna = tv.transcript_fasta(tmp_path, region, tid="NM_000011")
     fv.main(["--results", str(out), "--genome", str(fa), "--transcripts", str(rna)])
     tx = read_tsv(out / "validation_transcripts.tsv")[0]
-    c = read_tsv(out / "validation_transcripts_copies.tsv")[0]
-    return (tx["genome_vs_mrna"], tx["n_copies_matching_cds"],
+    c = read_tsv(out / "validation_transcripts_placements.tsv")[0]
+    return (tx["genome_vs_mrna"], tx["n_placements_matching_cds"],
             c["genome_vs_mrna"], c["mrna_unaligned_terminal_nt"])
 
 
-@pytest.mark.parametrize("after_cds,copy_status,matching", [
+@pytest.mark.parametrize("after_cds,placement_status,matching", [
     ("TAA" + "C" * 17, "utr_only", "1"),        # cut past a valid stop: 3' UTR
     ("C" * 20, "cds_unaligned", "0"),           # no stop: the end may be coding
 ])
-def test_copy_cut_in_the_3p_end(binary, tmp_path, after_cds, copy_status, matching):
-    assert _copy_case(binary, tmp_path, after_cds) == ("identical", matching, copy_status, "15")
+def test_placement_cut_in_the_3p_end(binary, tmp_path, after_cds, placement_status, matching):
+    assert _placement_case(binary, tmp_path, after_cds) == ("identical", matching, placement_status, "15")
 
 
-def test_copy_counts_follow_the_status():
+def test_placement_counts_follow_the_status():
     """Without cds_aligned: identical / utr_only count, cds_unaligned does not,
     nor a CDS difference."""
-    res = fv.CopyChecks({"T1": [(c, "chrP", "+") for c in ("A", "B", "C", "D", "E")]})
+    res = fv.PlacementChecks({"T1": [(c, "chrP", "+") for c in ("A", "B", "C", "D", "E")]})
     res.transcript = {c: {"genome_vs_mrna": s, "mrna_unaligned_terminal_nt": 9}
                       for c, s in zip("ABCDE", ("identical", "utr_only", "cds_unaligned",
                                                  "cds_substitution", "unalignable"))}
-    assert fv.copy_counts(res, "transcript") == {"T1": (5, 2, 1)}
+    assert fv.placement_counts(res, "transcript") == {"T1": (5, 2, 1)}
     assert not hasattr(res, "cds_aligned")

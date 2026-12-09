@@ -33,8 +33,8 @@ namespace utils {
     std::string error_code_to_string(ErrorCode code);
 
     // Drop a ".N" version (N numeric) but keep whatever follows it, so
-    // ENSP00000269305.4 -> ENSP00000269305 while suffixed copies stay
-    // distinct: NM_006883.2_1 -> NM_006883_1 (RefSeq PAR/alt-locus copy),
+    // ENSP00000269305.4 -> ENSP00000269305 while suffixed placements stay
+    // distinct: NM_006883.2_1 -> NM_006883_1 (RefSeq PAR/alt-locus placement),
     // ENST00000381192.10_PAR_Y -> ENST00000381192_PAR_Y (GENCODE).
     std::string strip_version(const std::string& id);
 

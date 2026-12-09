@@ -1,7 +1,7 @@
 """2.5.0: validate writes six tables. validation_summary.tsv merges the domain
 rows of --proteins (map_* columns) and of --transcripts / --alignments;
 validation_transcripts.tsv merges the protein and the transcript rows; the
-copies have the same columns. Every column is always present (NA when the
+placements have the same columns. Every column is always present (NA when the
 input that gives it was not passed), the values are those of the separate
 checks, the rows keep the input order (repeated input_ids included) and are
 written as each query is checked."""
@@ -19,7 +19,7 @@ from fastCDS import validate as fv  # noqa: E402
 import test_validate as tv  # noqa: E402
 
 # Two identical queries, one more with the same input_id and another range,
-# a structure-only query, and a domain past the protein of the copy case.
+# a structure-only query, and a domain past the protein of the placement case.
 QUERIES = ("NP_000010.1\t3\t6\tD\n"
            "NP_000010.1\t3\t6\tD\n"
            "NP_000010.1\t1\t2\tD\n"
@@ -34,7 +34,7 @@ MODES = {
 
 
 def case(binary, tmp_path):
-    out, fa, rna, pep, gtf = tv.copies_case(binary, tmp_path)
+    out, fa, rna, pep, gtf = tv.placements_case(binary, tmp_path)
     run_mapping(binary, tmp_path / "t.idx", QUERIES, out)
     return out, fa, rna, pep
 
@@ -50,7 +50,7 @@ def run(out, fa, rna, pep, mode, dest, *extra):
 
 
 def separate_checks(out, fa, rna, pep, mode):
-    """The rows of check_proteins and check_transcripts (no copies)."""
+    """The rows of check_proteins and check_transcripts (no placements)."""
     want_tx = "--transcripts" in MODES[mode]
     queries, has_utr = fv.read_run(str(out), want_tx)
     genome = fv.Genome(str(fa))
@@ -72,7 +72,7 @@ def separate_checks(out, fa, rna, pep, mode):
 @pytest.mark.parametrize("mode", list(MODES))
 def test_merged_tables_carry_the_separate_checks(binary, tmp_path, mode):
     out, fa, rna, pep = case(binary, tmp_path)
-    o = run(out, fa, rna, pep, mode, tmp_path / "v", "--no-copies")
+    o = run(out, fa, rna, pep, mode, tmp_path / "v", "--no-placements")
     summary = read_tsv(o / "validation_summary.tsv")
     tx = read_tsv(o / "validation_transcripts.tsv")
     p, d, t, a = separate_checks(out, fa, rna, pep, mode)
@@ -99,9 +99,9 @@ def test_merged_tables_carry_the_separate_checks(binary, tmp_path, mode):
         assert {r[h] for r in summary for h in rest} == {"NA"}
         # map's coordinates are there with --proteins alone
         assert [r["original_blocks"] for r in summary] == ["27-38", "27-38", "21-26", "42-50"]
-    for part, renamed in ((p, fv.PROTEIN_COPY_COLUMNS), (t, fv.TRANSCRIPT_COPY_COLUMNS)):
+    for part, renamed in ((p, fv.PROTEIN_PLACEMENT_COLUMNS), (t, fv.TRANSCRIPT_PLACEMENT_COLUMNS)):
         cols = [h for h in fv.VALIDATION_TRANSCRIPT_HEADER if h not in
-                fv.PROTEIN_COPY_COLUMNS and h not in fv.TRANSCRIPT_COPY_COLUMNS]
+                fv.PROTEIN_PLACEMENT_COLUMNS and h not in fv.TRANSCRIPT_PLACEMENT_COLUMNS]
         if part is None:
             continue
         assert len(part) == len(tx)
@@ -117,35 +117,35 @@ def test_merged_tables_carry_the_separate_checks(binary, tmp_path, mode):
     with_tx = mode != "proteins"
     assert ("validation_summary.bed" in files) == with_tx
     assert ("validation_differences.tsv" in files) == with_tx
-    assert not files & {"validation_summary_copies.tsv", "validation_transcripts_copies.tsv"}
+    assert not files & {"validation_summary_placements.tsv", "validation_transcripts_placements.tsv"}
 
 
 @pytest.mark.parametrize("mode", list(MODES))
-def test_copies_tables(binary, tmp_path, mode):
-    """The copies' rows have the columns of the run's tables; their values
-    are the copy's own checks (the --proteins domain check of the copy too)."""
+def test_placements_tables(binary, tmp_path, mode):
+    """The placements' rows have the columns of the run's tables; their values
+    are the placement's own checks (the --proteins domain check of the placement too)."""
     out, fa, rna, pep = case(binary, tmp_path)
     o = run(out, fa, rna, pep, mode, tmp_path / "v")
-    copies = read_tsv(o / "validation_transcripts_copies.tsv")
-    on_copy = read_tsv(o / "validation_summary_copies.tsv")
-    assert [(c["copy_of"], c["transcript_id"], c["chrom"]) for c in copies] == [
+    placements = read_tsv(o / "validation_transcripts_placements.tsv")
+    on_placement = read_tsv(o / "validation_summary_placements.tsv")
+    assert [(c["placement_of"], c["transcript_id"], c["chrom"]) for c in placements] == [
         ("NM_000010", "NM_000010_1", "chrP")]
-    c = copies[0]
+    c = placements[0]
     assert c["genome_vs_protein"] == ("NA" if mode == "transcripts" else "ok")
     assert c["genome_vs_mrna"] == ("NA" if mode == "proteins" else "identical")
-    assert {c[h] for h in fv.VALIDATION_TRANSCRIPT_HEADER if h.startswith("n_copies")} == {"NA"}
-    # map_copies maps each distinct query line once (as in 2.4.0): the
-    # repeated identical query has one row on the copy.
-    assert [(r["input_id"], r["aa_start"], r["chrom"]) for r in on_copy] == [
+    assert {c[h] for h in fv.VALIDATION_TRANSCRIPT_HEADER if h.startswith("n_placements")} == {"NA"}
+    # map_placements maps each distinct query line once (as in 2.4.0): the
+    # repeated identical query has one row on the placement.
+    assert [(r["input_id"], r["aa_start"], r["chrom"]) for r in on_placement] == [
         ("D", "3", "chrP"), ("D", "1", "chrP"), ("E", "8", "chrP")]
-    assert {r["map_vs_protein"] for r in on_copy} == ({"NA"} if mode == "transcripts" else {"ok"})
+    assert {r["map_vs_protein"] for r in on_placement} == ({"NA"} if mode == "transcripts" else {"ok"})
     if mode != "proteins":
-        assert [r["corrected_blocks"] for r in on_copy] == ["32-43", "26-31", "47-55"]
+        assert [r["corrected_blocks"] for r in on_placement] == ["32-43", "26-31", "47-55"]
     tx = read_tsv(o / "validation_transcripts.tsv")[0]
-    assert tx["n_copies"] == "1"
-    assert (tx["n_copies_matching_protein"], tx["n_copies_unchecked_protein"]) == (
+    assert tx["n_placements"] == "1"
+    assert (tx["n_placements_matching_protein"], tx["n_placements_unchecked_protein"]) == (
         ("NA", "NA") if mode == "transcripts" else ("1", "0"))
-    assert (tx["n_copies_matching_cds"], tx["n_copies_unchecked_cds"]) == (
+    assert (tx["n_placements_matching_cds"], tx["n_placements_unchecked_cds"]) == (
         ("NA", "NA") if mode == "proteins" else ("1", "0"))
 
 
@@ -154,7 +154,7 @@ def test_nothing_to_report(binary, tmp_path):
     and a protein missing from the FASTAs: rows with the reason."""
     out, fa, rna, pep = case(binary, tmp_path)
     run_mapping(binary, tmp_path / "t.idx", "NP_000010.1\n", out)
-    o = run(out, fa, rna, pep, "both", tmp_path / "v", "--no-copies")
+    o = run(out, fa, rna, pep, "both", tmp_path / "v", "--no-placements")
     assert read_tsv(o / "validation_summary.tsv") == []
     assert (o / "validation_summary.tsv").read_text().split("\n")[0].split("\t") == fv.SUMMARY_HEADER
     assert [r["genome_vs_mrna"] for r in read_tsv(o / "validation_transcripts.tsv")] == [
@@ -205,13 +205,13 @@ def test_rows_are_written_as_the_queries_are_checked(binary, tmp_path):
 
 
 def test_work_directory(binary, tmp_path):
-    """The map runs validate makes (structure, copies) go to validate_work/."""
+    """The map runs validate makes (structure, placements) go to validate_work/."""
     _, fa, rna, pep = case(binary, tmp_path)
     out = tmp_path / "span"
     run_mapping(binary, tmp_path / "t.idx", QUERIES, out, output_kind="span")
     fv.main(["--results", str(out), "--genome", str(fa), "--transcripts", str(rna),
              "--index", str(tmp_path / "t.idx"), "--out-dir", str(tmp_path / "v")])
     work = tmp_path / "v" / "validate_work"
-    assert sorted(p.name for p in work.iterdir()) == ["copies", "structure"]
+    assert sorted(p.name for p in work.iterdir()) == ["placements", "structure"]
     assert not [p for p in (tmp_path / "v").iterdir()
                 if p.name.startswith("validate_") and p.name != "validate_work"]

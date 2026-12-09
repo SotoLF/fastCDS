@@ -1,7 +1,7 @@
 """protein_id / transcript_id are written version-stripped in every row and
 file (as the index stores them), and a refused query carries the ids map had
 resolved before refusing it. The lookup itself is unchanged: versioned and
-unversioned queries resolve alike, and RefSeq copy suffixes (_1) are kept."""
+unversioned queries resolve alike, and RefSeq placement suffixes (_1) are kept."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ def gtf_text():
             rows.append(f'{chrom}\tRefSeq\tCDS\t{start}\t{start + 89}\t.\t+\t0\t{a} protein_id "{p}";')
     tx("chr1", "GA", "NM_000001.3", "NP_000001.2", 100)            # 30 aa
     tx("chr1", "GB", "NR_000002.1", None, 1000, cds=False)         # non-coding
-    tx("chrX", "GC", "NM_000003.2", "NP_000003.1", 2000)           # PAR copy pair
+    tx("chrX", "GC", "NM_000003.2", "NP_000003.1", 2000)           # PAR placement pair
     tx("chrY", "GC", "NM_000003.2_1", "NP_000003.1", 6000)
     return "\n".join(rows) + "\n"
 
@@ -37,7 +37,7 @@ def test_ids_are_version_stripped_everywhere(binary, tmp_path):
                 "NP_000001.2\t40\t50\tBEYOND\n"
                 "NP_999999.4\t1\t10\tNOT_FOUND\n"
                 "NR_000002.1\t1\t10\tNON_CODING\n"
-                "NM_000003.2_1\t1\t10\tY_COPY\n", tmp_path)
+                "NM_000003.2_1\t1\t10\tY_PLACEMENT\n", tmp_path)
     s = summary_by_id(tmp_path)
     # lookup unchanged: any version of the protein resolves to the same CDS
     for q in ("VERSIONED", "UNVERSIONED", "OTHER_VERSION"):
@@ -54,8 +54,8 @@ def test_ids_are_version_stripped_everywhere(binary, tmp_path):
     # non-coding transcript: no protein, the transcript it resolved to
     assert (s["NON_CODING"]["protein_id"], s["NON_CODING"]["transcript_id"],
             s["NON_CODING"]["map_incomplete_reason"]) == ("NA", "NR_000002", "no_CDS_for_protein")
-    # RefSeq copy suffix kept apart from the primary placement
-    assert (s["Y_COPY"]["transcript_id"], s["Y_COPY"]["chrom"]) == ("NM_000003_1", "chrY")
+    # RefSeq placement suffix kept apart from the primary placement
+    assert (s["Y_PLACEMENT"]["transcript_id"], s["Y_PLACEMENT"]["chrom"]) == ("NM_000003_1", "chrY")
     # unmapped_domains.tsv carries the same protein ids as the summary
     u = {r["input_id"]: r for r in read_tsv(tmp_path / "unmapped_domains.tsv")}
     assert set(u) == {"BEYOND", "NOT_FOUND", "NON_CODING"}

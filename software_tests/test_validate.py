@@ -606,7 +606,7 @@ def test_alignments_sam_minus_strand_and_fallbacks(binary, tmp_path):
     assert tx[0]["alignment_source"] == "internal:not_in_file"
 
 
-def test_refseq_copy_uses_the_sequence_of_its_accession(tmp_path):
+def test_refseq_placement_uses_the_sequence_of_its_accession(tmp_path):
     assert fv.base_transcript_id("NM_001372044_1") == "NM_001372044"
     assert fv.base_transcript_id("NM_001372044") == "NM_001372044"
     assert fv.base_transcript_id("ENST00000381192_PAR_Y") == "ENST00000381192_PAR_Y"
@@ -614,8 +614,8 @@ def test_refseq_copy_uses_the_sequence_of_its_accession(tmp_path):
     assert fv.resolve_transcript_id("NM_1_1", {"NM_1_1": "ACGT"}) == "NM_1_1"
 
 
-def test_refseq_copy_on_another_contig_is_aligned(binary, tmp_path):
-    """NM_x.2 on chrA and its copy NM_x.2_1 on a patch (chrB) share the
+def test_refseq_placement_on_another_contig_is_aligned(binary, tmp_path):
+    """NM_x.2 on chrA and its placement NM_x.2_1 on a patch (chrB) share the
     protein id and the mRNA (rna.fna has NM_x.2 only). Both are aligned,
     each with its own exon structure."""
     cds = "ATG" + "".join(CODONS[:9])                        # 30 nt
@@ -634,21 +634,21 @@ def test_refseq_copy_on_another_contig_is_aligned(binary, tmp_path):
     gtf.write_text("\n".join(lines) + "\n")
     out = tmp_path / "out"
     run_mapping(binary, index(binary, gtf, tmp_path),
-                "NP_000009.1\t2\t5\tPRIMARY\nNM_000009.2_1\t2\t5\tCOPY\n", out)
+                "NP_000009.1\t2\t5\tPRIMARY\nNM_000009.2_1\t2\t5\tPLACEMENT\n", out)
     rna = transcript_fasta(tmp_path, region, tid="NM_000009")
     tx, adj = run_tx(out, fa, rna)
     assert {(t["transcript_id"], t["chrom"], t["fasta_transcript_id"], t["genome_vs_mrna"]) for t in tx} == {
         ("NM_000009", "chrA", "NM_000009", "identical"),
         ("NM_000009_1", "chrB", "NM_000009", "identical")}
-    assert adj["COPY"]["corrected_blocks"] == "29-40"
+    assert adj["PLACEMENT"]["corrected_blocks"] == "29-40"
     assert adj["PRIMARY"]["corrected_blocks"] == "24-35"
 
 
-def copies_case(binary, tmp_path):
+def placements_case(binary, tmp_path):
     """NM_000010.1 on chrA, where the reference carries another allele in
-    codon 5 (GAT -> GAA, D5E), and its copy NM_000010.1_1 on a fix patch
+    codon 5 (GAT -> GAA, D5E), and its placement NM_000010.1_1 on a fix patch
     (chrP) that carries the mRNA's allele. The query names the protein, so
-    `map` places it on chrA (the first copy in the annotation)."""
+    `map` places it on chrA (the first placement in the annotation)."""
     cds = "ATG" + "".join(CODONS[:9])                        # MARKDCWKQE
     region = "C" * 10 + cds + "C" * 20                        # exon 11..70, CDS 21..50
     good = "C" * 10 + region + "C" * 130
@@ -671,63 +671,63 @@ def copies_case(binary, tmp_path):
     return out, fa, rna, pep, gtf
 
 
-def test_copies_on_other_contigs_are_checked(binary, tmp_path):
-    out, fa, rna, pep, _ = copies_case(binary, tmp_path)
+def test_other_placements_are_checked(binary, tmp_path):
+    out, fa, rna, pep, _ = placements_case(binary, tmp_path)
     fv.main(["--results", str(out), "--genome", str(fa), "--transcripts", str(rna),
              "--proteins", str(pep)])
     tx = read_tsv(out / "validation_transcripts.tsv")
-    assert [(t["transcript_id"], t["chrom"], t["genome_vs_mrna"], t["n_copies"],
-             t["n_copies_matching_cds"], t["n_copies_unchecked_cds"]) for t in tx] == [
+    assert [(t["transcript_id"], t["chrom"], t["genome_vs_mrna"], t["n_placements"],
+             t["n_placements_matching_cds"], t["n_placements_unchecked_cds"]) for t in tx] == [
         ("NM_000010", "chrA", "cds_substitution", "1", "1", "0")]
-    assert [(p["chrom"], p["genome_vs_protein"], p["n_copies"], p["n_copies_matching_protein"],
-             p["n_copies_unchecked_protein"]) for p in tx] == [("chrA", "substitution", "1", "1", "0")]
-    copies = read_tsv(out / "validation_transcripts_copies.tsv")
-    assert len(copies) == 1
-    c = copies[0]
-    # Each copy is a validation_transcripts row of its own, tied to the run's
-    # placement by copy_of.
-    assert (c["copy_of"], c["transcript_id"], c["chrom"], c["strand"]) == (
+    assert [(p["chrom"], p["genome_vs_protein"], p["n_placements"], p["n_placements_matching_protein"],
+             p["n_placements_unchecked_protein"]) for p in tx] == [("chrA", "substitution", "1", "1", "0")]
+    placements = read_tsv(out / "validation_transcripts_placements.tsv")
+    assert len(placements) == 1
+    c = placements[0]
+    # Each placement is a validation_transcripts row of its own, tied to the run's
+    # placement by placement_of.
+    assert (c["placement_of"], c["transcript_id"], c["chrom"], c["strand"]) == (
         "NM_000010", "NM_000010_1", "chrP", "+")
     assert (c["genome_vs_mrna"], c["genome_vs_protein"], c["mrna_vs_protein"]) == (
         "identical", "ok", "ok")
-    assert (c["n_copies"], c["n_copies_matching_cds"], c["n_copies_unchecked_protein"]) == (
+    assert (c["n_placements"], c["n_placements_matching_cds"], c["n_placements_unchecked_protein"]) == (
         "NA", "NA", "NA")
-    assert list(c) == fv.COPY_TRANSCRIPT_HEADER
+    assert list(c) == fv.PLACEMENT_TRANSCRIPT_HEADER
     # Residues 3-6: chrA 27-38 (genome encodes E5), chrP 32-43, nothing to correct.
     adj = {r["input_id"]: r for r in read_tsv(out / "validation_summary.tsv")}
     assert (adj["D"]["coordinate_status"], adj["D"]["corrected_blocks"]) == ("unchanged", "27-38")
-    on_copy = read_tsv(out / "validation_summary_copies.tsv")
+    on_placement = read_tsv(out / "validation_summary_placements.tsv")
     assert [(r["input_id"], r["chrom"], r["coordinate_status"], r["corrected_blocks"],
-             r["map_vs_protein"]) for r in on_copy] == [("D", "chrP", "unchanged", "32-43", "ok")]
+             r["map_vs_protein"]) for r in on_placement] == [("D", "chrP", "unchanged", "32-43", "ok")]
 
 
-def test_copy_on_a_contig_missing_from_the_genome(binary, tmp_path, capsys):
+def test_placement_on_a_contig_missing_from_the_genome(binary, tmp_path, capsys):
     """Index with the patch, genome FASTA without it (primary assembly)."""
-    out, fa, rna, pep, _ = copies_case(binary, tmp_path)
+    out, fa, rna, pep, _ = placements_case(binary, tmp_path)
     primary = tmp_path / "primary.fa"
     primary.write_text(fa.read_text().split(">chrP")[0])
     fv.main(["--results", str(out), "--genome", str(primary), "--transcripts", str(rna),
              "--proteins", str(pep), "--out-dir", str(tmp_path / "v")])
-    c = read_tsv(tmp_path / "v" / "validation_transcripts_copies.tsv")[0]
+    c = read_tsv(tmp_path / "v" / "validation_transcripts_placements.tsv")[0]
     assert (c["genome_vs_mrna"], c["genome_vs_protein"]) == (
         "contig_not_in_genome", "contig_not_in_genome")
     tx = read_tsv(tmp_path / "v" / "validation_transcripts.tsv")[0]
-    assert (tx["n_copies"], tx["n_copies_matching_cds"], tx["n_copies_unchecked_cds"]) == ("1", "0", "1")       # listed, not evaluable
-    assert (tx["n_copies_matching_protein"], tx["n_copies_unchecked_protein"]) == ("0", "1")
+    assert (tx["n_placements"], tx["n_placements_matching_cds"], tx["n_placements_unchecked_cds"]) == ("1", "0", "1")       # listed, not evaluable
+    assert (tx["n_placements_matching_protein"], tx["n_placements_unchecked_protein"]) == ("0", "1")
     assert "on contigs missing from the genome FASTA" in capsys.readouterr().err
 
 
-def test_no_copies_flag_and_annotation_listing(binary, tmp_path):
-    out, fa, rna, _, gtf = copies_case(binary, tmp_path)
+def test_no_placements_flag_and_annotation_listing(binary, tmp_path):
+    out, fa, rna, _, gtf = placements_case(binary, tmp_path)
     fv.main(["--results", str(out), "--genome", str(fa), "--transcripts", str(rna),
-             "--no-copies", "--out-dir", str(tmp_path / "v")])
-    assert not (tmp_path / "v" / "validation_transcripts_copies.tsv").exists()
-    assert not (tmp_path / "v" / "validation_summary_copies.tsv").exists()
+             "--no-placements", "--out-dir", str(tmp_path / "v")])
+    assert not (tmp_path / "v" / "validation_transcripts_placements.tsv").exists()
+    assert not (tmp_path / "v" / "validation_summary_placements.tsv").exists()
     tx = read_tsv(tmp_path / "v" / "validation_transcripts.tsv")[0]
-    assert (tx["n_copies"], tx["n_copies_matching_cds"], tx["n_copies_unchecked_cds"]) == ("NA", "NA", "NA")    # not checked
+    assert (tx["n_placements"], tx["n_placements_matching_cds"], tx["n_placements_unchecked_cds"]) == ("NA", "NA", "NA")    # not checked
     # No --proteins: the protein columns are NA.
-    assert (tx["genome_vs_protein"], tx["n_copies_matching_protein"],
-            tx["n_copies_unchecked_protein"]) == ("NA", "NA", "NA")
+    assert (tx["genome_vs_protein"], tx["n_placements_matching_protein"],
+            tx["n_placements_unchecked_protein"]) == ("NA", "NA", "NA")
     # The index and the GTF list the same placements.
     expected = {"NM_000010": ("chrA", "NM_000010.1"), "NM_000010_1": ("chrP", "NM_000010.1_1")}
     assert fv.annotation_transcripts(str(gtf)) == expected
@@ -735,16 +735,26 @@ def test_no_copies_flag_and_annotation_listing(binary, tmp_path):
     assert {k: v[0] for k, v in from_index.items()} == {k: v[0] for k, v in expected.items()}
 
 
-def test_copy_cut_by_the_end_of_its_contig_is_partial(binary, tmp_path):
-    """A copy whose contig ends inside the gene: what it covers matches the
-    mRNA, but the mRNA continues past the copy's last exon (an alt locus
+def test_no_copies_is_not_an_option(tmp_path, capsys):
+    """--no-copies was renamed --no-placements before 2.5.0 was tagged, with
+    no alias: argparse refuses it as an unknown option."""
+    with pytest.raises(SystemExit) as exc:
+        fv.main(["--results", str(tmp_path), "--genome", str(tmp_path / "g.fa"),
+                 "--no-copies"])
+    assert exc.value.code == 2
+    assert "unrecognized arguments: --no-copies" in capsys.readouterr().err
+
+
+def test_placement_cut_by_the_end_of_its_contig_is_partial(binary, tmp_path):
+    """A placement whose contig ends inside the gene: what it covers matches the
+    mRNA, but the mRNA continues past the placement's last exon (an alt locus
     that holds only part of the gene). v14/06: no protein frame and no
     annotated stop before the cut, so the end may be coding: cds_unaligned
-    (the `partial` copy status is gone)."""
+    (the `partial` placement status is gone)."""
     cds = "ATG" + "".join(CODONS[:9])
     region = "C" * 10 + cds + "C" * 20 + "AAAAA"             # mRNA with a poly(A) tail
     seq = "C" * 10 + region[:-5] + "C" * 130
-    cut = "C" * 10 + region[:45]                              # copy contig ends in the 3' UTR
+    cut = "C" * 10 + region[:45]                              # placement contig ends in the 3' UTR
     fa = tmp_path / "genome.fa"
     fa.write_text(f">chrA\n{seq}\n>chrP\n{cut}\n")
     lines = []
@@ -762,9 +772,9 @@ def test_copy_cut_by_the_end_of_its_contig_is_partial(binary, tmp_path):
     fv.main(["--results", str(out), "--genome", str(fa), "--transcripts", str(rna)])
     tx = read_tsv(out / "validation_transcripts.tsv")[0]
     assert (tx["genome_vs_mrna"], tx["mrna_unaligned_terminal_nt"]) == ("identical", "0")   # poly(A) only
-    c = read_tsv(out / "validation_transcripts_copies.tsv")[0]
+    c = read_tsv(out / "validation_transcripts_placements.tsv")[0]
     assert (c["genome_vs_mrna"], c["mrna_unaligned_terminal_nt"]) == ("cds_unaligned", "15")
-    assert (tx["n_copies"], tx["n_copies_matching_cds"], tx["n_copies_unchecked_cds"]) == ("1", "0", "0")       # neither matching nor unchecked
+    assert (tx["n_placements"], tx["n_placements_matching_cds"], tx["n_placements_unchecked_cds"]) == ("1", "0", "0")       # neither matching nor unchecked
 
 
 def test_substitutions_against_the_protein_keep_the_coordinate_colour(binary, tmp_path):
@@ -795,11 +805,11 @@ def test_substitutions_against_the_protein_keep_the_coordinate_colour(binary, tm
     assert adj["D_DOWN"]["coordinate_status"] == "adjusted"
 
 
-def test_copy_group():
-    assert fv.copy_group("NM_000010.1_1") == fv.copy_group("NM_000010.1") == "NM_000010"
-    assert fv.copy_group("ENST00000381192.10_PAR_Y") == "ENST00000381192"
-    assert fv.copy_group("ENST00000381192.10") == "ENST00000381192"
-    assert fv.copy_group("XM_000001.3") == "XM_000001"
+def test_placement_key():
+    assert fv.placement_key("NM_000010.1_1") == fv.placement_key("NM_000010.1") == "NM_000010"
+    assert fv.placement_key("ENST00000381192.10_PAR_Y") == "ENST00000381192"
+    assert fv.placement_key("ENST00000381192.10") == "ENST00000381192"
+    assert fv.placement_key("XM_000001.3") == "XM_000001"
 
 
 def test_minus1_frameshift_base_is_in_the_exon_once(tmp_path):
@@ -829,32 +839,32 @@ def test_validate_table_layout(binary, tmp_path):
     """Column names and order of the six tables (2.5.0): the domain rows of
     --proteins and --transcripts merged in validation_summary (map_ columns
     for the check at map's coordinates), the protein and transcript rows in
-    validation_transcripts, the copies with the same columns; the
+    validation_transcripts, the placements with the same columns; the
     intermediate map runs in validate_work/."""
-    out, fa, rna, pep, _ = copies_case(binary, tmp_path)
+    out, fa, rna, pep, _ = placements_case(binary, tmp_path)
     fv.main(["--results", str(out), "--genome", str(fa), "--transcripts", str(rna),
              "--proteins", str(pep)])
     head = lambda f: (out / f).read_text().split("\n", 1)[0].split("\t")
     for f, h in (("validation_summary.tsv", fv.SUMMARY_HEADER),
-                 ("validation_summary_copies.tsv", fv.SUMMARY_HEADER),
+                 ("validation_summary_placements.tsv", fv.SUMMARY_HEADER),
                  ("validation_transcripts.tsv", fv.VALIDATION_TRANSCRIPT_HEADER),
-                 ("validation_transcripts_copies.tsv", fv.COPY_TRANSCRIPT_HEADER),
+                 ("validation_transcripts_placements.tsv", fv.PLACEMENT_TRANSCRIPT_HEADER),
                  ("validation_differences.tsv", fv.DIFFERENCE_HEADER)):
         assert head(f) == h, f
     assert (out / "validation_summary.bed").exists()
     assert (len(fv.SUMMARY_HEADER), len(fv.VALIDATION_TRANSCRIPT_HEADER),
-            len(fv.COPY_TRANSCRIPT_HEADER)) == (24, 32, 33)
+            len(fv.PLACEMENT_TRANSCRIPT_HEADER)) == (24, 32, 33)
     gone = ("validation_proteins.tsv", "validation_domains.tsv", "adjusted_domains.tsv",
             "adjusted_domains.bed", "adjusted_domains_copies.tsv",
             "transcript_differences.tsv", "transcript_copies.tsv")
     assert not [f for f in gone if (out / f).exists()]
-    assert (out / "validate_work" / "copies").is_dir()
+    assert (out / "validate_work" / "placements").is_dir()
     assert not [p.name for p in out.iterdir() if p.name.startswith("validate_")
                 and p.name != "validate_work"]
     removed = {"status", "reference_id", "cds_start_phase", "reference_length_aa", "n_diff",
                "protein_status", "protein_first_diff", "fasta_id", "translation_vs_protein",
                "first_shifted_residue", "original_span", "corrected_span",
-               "genome_nt_diffs", "copy_status", "n_copies_unchecked", "diff_positions"}
+               "genome_nt_diffs", "copy_status", "n_placements_unchecked", "diff_positions"}
     assert not removed & set(fv.SUMMARY_HEADER)
     assert not (removed - {"diff_positions"}) & set(fv.VALIDATION_TRANSCRIPT_HEADER)
     assert "strand" in fv.DIFFERENCE_HEADER and "protein_id" not in fv.DIFFERENCE_HEADER
@@ -867,18 +877,18 @@ def test_validate_table_layout(binary, tmp_path):
         "27", "38", "27-38")
 
 
-def test_copy_counts_zero_and_cds_coverage():
-    """copy_counts: a run transcript without copies gives (0, 0, 0); an
-    identical / utr_only copy counts as matching the CDS, a cds_unaligned one
+def test_placement_counts_zero_and_cds_coverage():
+    """placement_counts: a run transcript without placements gives (0, 0, 0); an
+    identical / utr_only placement counts as matching the CDS, a cds_unaligned one
     (CDS not compared whole) does not (v14/06: no separate cds_aligned)."""
-    res = fv.CopyChecks({"T1": [("T1_1", "chrP", "+"), ("T1_2", "chrQ", "+"),
+    res = fv.PlacementChecks({"T1": [("T1_1", "chrP", "+"), ("T1_2", "chrQ", "+"),
                                 ("T1_3", "chrR", "+")]})
     row = lambda st: {"genome_vs_mrna": st, "mrna_unaligned_terminal_nt": 0}
     res.transcript = {"T1_1": row("identical"), "T1_2": row("cds_unaligned"), "T1_3": row("unalignable")}
     res.protein = {"T1_1": "ok", "T1_2": "ok"}
-    tx = fv.copy_counts(res, "transcript")
+    tx = fv.placement_counts(res, "transcript")
     assert tx == {"T1": (3, 1, 1)}                 # T1_2: CDS not compared whole
-    assert fv.copy_counts(res, "protein") == {"T1": (3, 2, 1)}   # T1_3: not_mapped
+    assert fv.placement_counts(res, "protein") == {"T1": (3, 2, 1)}   # T1_3: not_mapped
     assert fv._counts(tx, "T2") == (0, 0, 0) and fv._counts(None, "T1") == ("NA", "NA", "NA")
 
 

@@ -92,7 +92,7 @@ def test_protein_only_needs_no_structure(binary, tmp_path):
 
 def test_moved_annotation(binary, tmp_path, capsys):
     """The recorded annotation was moved: validate says so; a run with
-    isoform_structure.tsv still validates (copies not checked), a run without
+    isoform_structure.tsv still validates (placements not checked), a run without
     it needs --index."""
     c = case(binary, tmp_path)
     iso = map_run(binary, c, tmp_path / "iso", "isoform")
@@ -101,7 +101,7 @@ def test_moved_annotation(binary, tmp_path, capsys):
     shutil.move(c["idx"], moved)
     validate(c, iso, tmp_path / "v_iso")
     err = capsys.readouterr().err
-    assert "does not exist (moved or deleted)" in err and "copies: not checked" in err
+    assert "does not exist (moved or deleted)" in err and "placements: not checked" in err
     with pytest.raises(SystemExit, match="does not exist.*pass --index"):
         validate(c, cod, tmp_path / "v_cod")
     validate(c, cod, tmp_path / "v_cod2", "--index", moved)
@@ -232,16 +232,16 @@ def test_validation_metadata(binary, tmp_path):
     assert meta["inputs"]["genome"]["path"] == str(c["fa"])
     assert meta["inputs"]["alignments"] is None
     assert meta["options"]["short_gap_nt"] == fv.SHORT_GAP_NT
-    assert meta["copies_checked"] is True
+    assert meta["placements_checked"] is True
     assert meta["files"] == ["validation_summary.tsv", "validation_summary.bed",
                              "validation_transcripts.tsv", "validation_differences.tsv",
-                             "validation_summary_copies.tsv",
-                             "validation_transcripts_copies.tsv"]
+                             "validation_summary_placements.tsv",
+                             "validation_transcripts_placements.tsv"]
     # an isoform run with its annotation gone: structure from the run, no annotation
     iso = map_run(binary, c, tmp_path / "iso", "isoform")
     os.remove(c["idx"])
     validate(c, iso, tmp_path / "w", transcripts=False)
     meta = json.loads((tmp_path / "w" / fv.METADATA_FILE).read_text())
-    assert (meta["annotation"], meta["structure_source"], meta["copies_checked"]) == (
+    assert (meta["annotation"], meta["structure_source"], meta["placements_checked"]) == (
         None, "run:isoform_structure.tsv", False)
     assert "does not exist" in meta["annotation_notes"][0]

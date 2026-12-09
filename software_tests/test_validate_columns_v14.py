@@ -1,5 +1,5 @@
 """v14: map_displacement / map_offset_pattern are no longer computed nor
-written (validation_summary.tsv, validation_summary_copies.tsv); the protein-level
+written (validation_summary.tsv, validation_summary_placements.tsv); the protein-level
 statuses are ok / substitution / indel."""
 
 from __future__ import annotations
@@ -24,12 +24,12 @@ def test_columns_and_helpers_removed():
 
 
 def test_tables_without_the_columns(binary, tmp_path):
-    """Run and copies tables: no such column; the correction of an mRNA
+    """Run and placements tables: no such column; the correction of an mRNA
     indel (adjusted) is unchanged."""
-    out, fa, rna, pep, _ = tv.copies_case(binary, tmp_path)
+    out, fa, rna, pep, _ = tv.placements_case(binary, tmp_path)
     fv.main(["--results", str(out), "--genome", str(fa), "--transcripts", str(rna),
              "--proteins", str(pep)])
-    for t in ("validation_summary.tsv", "validation_summary_copies.tsv"):
+    for t in ("validation_summary.tsv", "validation_summary_placements.tsv"):
         header = (out / t).read_text().splitlines()[0].split("\t")
         assert header == fv.SUMMARY_HEADER and not GONE & set(header)
     run = read_tsv(out / "validation_summary.tsv")

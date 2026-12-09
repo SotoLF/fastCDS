@@ -296,17 +296,17 @@ def test_accepted_query_gives_the_structure_without_the_annotation(binary, tmp_p
 SUMMARY_NAME = fv.SUMMARY
 
 
-def copies_case(binary, tmp_path, copy_full):
+def placements_case(binary, tmp_path, placement_full):
     """NM_000010.1 on chrA with the short CDS of longer_protein (12 mRNA
-    bases the genome lacks; CDS 21-62) and its copy NM_000010.1_1 on chrP
-    (offset 5): with the whole CDS (copy_full; CDS 26-79, map accepts TAIL
+    bases the genome lacks; CDS 21-62) and its placement NM_000010.1_1 on chrP
+    (offset 5): with the whole CDS (placement_full; CDS 26-79, map accepts TAIL
     there), or with the same short CDS (CDS 26-67; map refuses TAIL there
     too). The BAM has the mRNA's record on each contig."""
     full = "ATG" + "".join(tv.CODONS[:17])
     short = full[:21] + full[33:]
     mrna = "C" * 10 + full + "C" * 20
     a = "C" * 20 + short + "C" * 20
-    p = "C" * 20 + (full if copy_full else short) + "C" * 20
+    p = "C" * 20 + (full if placement_full else short) + "C" * 20
     fa = tmp_path / "genome.fa"
     fa.write_text(f">chrA\n{a + 'C' * (400 - len(a))}\n>chrP\n"
                   f"{'GGGGG' + p + 'C' * (395 - len(p))}\n")
@@ -323,7 +323,7 @@ def copies_case(binary, tmp_path, copy_full):
     bam = tmp_path / "alns.bam"
     tv.write_bam(bam, [("chrA", 400), ("chrP", 400)], [
         ("NM_000010.1", 0, 0, 11, "31=12I41=", mrna),
-        ("NM_000010.1", 0, 1, 16, "84=" if copy_full else "31=12I41=", mrna)])
+        ("NM_000010.1", 0, 1, 16, "84=" if placement_full else "31=12I41=", mrna)])
     idx = tv.index(binary, gtf, tmp_path)
     out = tmp_path / "map"
     run_mapping(binary, idx, "NP_000010.1\t2\t5\tUP\nNP_000010.1\t15\t18\tTAIL\n", out)
@@ -331,7 +331,7 @@ def copies_case(binary, tmp_path, copy_full):
                 rna=tv.transcript_fasta(tmp_path, mrna, tid="NM_000010"))
 
 
-def run_copies(c, tmp_path, recover):
+def run_placements(c, tmp_path, recover):
     """recover: with the BAM (recovery automatic); off: without it."""
     pep = tv.protein_fasta(tmp_path, c["prot"], pid="NP_000010")
     o = tmp_path / ("on" if recover else "off")
@@ -340,55 +340,55 @@ def run_copies(c, tmp_path, recover):
              "--out-dir", str(o)]
             + (["--alignments", str(c["bam"])] if recover else []))
     main = {r["input_id"]: r for r in read_tsv(o / "validation_summary.tsv")}
-    copy = {r["input_id"]: r for r in read_tsv(o / "validation_summary_copies.tsv")}
-    return main, copy, read_tsv(o / "validation_transcripts_copies.tsv"), o
+    placement = {r["input_id"]: r for r in read_tsv(o / "validation_summary_placements.tsv")}
+    return main, placement, read_tsv(o / "validation_transcripts_placements.tsv"), o
 
 
-@pytest.mark.parametrize("copy_full", [True, False])
-def test_recovered_queries_on_copies(binary, tmp_path, copy_full):
-    c = copies_case(binary, tmp_path, copy_full)
-    main, copy, tc, o = run_copies(c, tmp_path, False)
-    assert set(main) == {"UP"} and set(copy) == {"UP"}
-    main, copy, tc, o = run_copies(c, tmp_path, True)
+@pytest.mark.parametrize("placement_full", [True, False])
+def test_recovered_queries_on_placements(binary, tmp_path, placement_full):
+    c = placements_case(binary, tmp_path, placement_full)
+    main, placement, tc, o = run_placements(c, tmp_path, False)
+    assert set(main) == {"UP"} and set(placement) == {"UP"}
+    main, placement, tc, o = run_placements(c, tmp_path, True)
     assert (main["TAIL"]["coordinate_status"], main["TAIL"]["chrom"],
             main["TAIL"]["corrected_blocks"]) == ("recovered", "chrA", "51-62")
-    t = copy["TAIL"]
+    t = placement["TAIL"]
     assert t["chrom"] == "chrP" and t["transcript_id"] == "NM_000010_1"
-    if copy_full:
-        # map places the query on the copy: checked as map's own placements
+    if placement_full:
+        # map places the query on the placement: checked as map's own placements
         assert (t["coordinate_status"], t["original_blocks"], t["corrected_blocks"]) == (
             "unchanged", "68-79", "68-79")
-        assert not (o / "validate_work" / "recover_copies_structure").exists()
+        assert not (o / "validate_work" / "recover_placements_structure").exists()
     else:
-        # refused on the copy too: recovered through the copy's record
+        # refused on the placement too: recovered through the placement's record
         assert (t["coordinate_status"], t["original_blocks"], t["corrected_blocks"]) == (
             "recovered", "NA", "56-67")
         assert t["validate_completeness"] == "complete"
     assert t["corrected_vs_protein"] == "ok"
-    assert [(r["copy_of"], r["transcript_id"], r["chrom"]) for r in tc] == [
+    assert [(r["placement_of"], r["transcript_id"], r["chrom"]) for r in tc] == [
         ("NM_000010", "NM_000010_1", "chrP")]
     # the BED keeps the run's placements only
     assert [l.split("\t")[0] for l in (o / "validation_summary.bed").read_text().splitlines()
             if "TAIL" in l] == ["chrA"]
 
 
-def test_refused_only_transcript_with_copies(binary, tmp_path):
+def test_refused_only_transcript_with_placements(binary, tmp_path):
     """No accepted query: both structures are mapped without residues."""
-    c = copies_case(binary, tmp_path, False)
+    c = placements_case(binary, tmp_path, False)
     run_mapping(binary, c["idx"], "NP_000010.1\t15\t18\tTAIL\n", c["out"])
-    main, copy, tc, o = run_copies(c, tmp_path, True)
+    main, placement, tc, o = run_placements(c, tmp_path, True)
     assert (main["TAIL"]["coordinate_status"], main["TAIL"]["corrected_blocks"]) == (
         "recovered", "51-62")
-    assert (copy["TAIL"]["coordinate_status"], copy["TAIL"]["corrected_blocks"]) == (
+    assert (placement["TAIL"]["coordinate_status"], placement["TAIL"]["corrected_blocks"]) == (
         "recovered", "56-67")
-    assert (o / "validate_work" / "recover_copies_structure").exists()
+    assert (o / "validate_work" / "recover_placements_structure").exists()
     tx = read_tsv(o / "validation_transcripts.tsv")
-    assert [(r["transcript_id"], r["n_copies"]) for r in tx] == [("NM_000010", "1")]
+    assert [(r["transcript_id"], r["n_placements"]) for r in tx] == [("NM_000010", "1")]
     assert [r["genome_vs_mrna"] for r in tc] == ["cds_indel"]
 
 
 # --------------------------------------------------------------------------- #
-# Protein rows of transcripts (and copies) with recovered queries only
+# Protein rows of transcripts (and placements) with recovered queries only
 # --------------------------------------------------------------------------- #
 
 @pytest.mark.parametrize("output", ["coding", "isoform", "span --bed12", "all"])
@@ -429,16 +429,16 @@ def test_protein_row_same_as_with_accepted_queries(binary, tmp_path):
         ("UP", True), ("TAIL", False), ("OVER", False), ("PAST", False)]
 
 
-def test_refused_only_transcript_copies_have_protein_status(binary, tmp_path):
-    c = copies_case(binary, tmp_path, False)
+def test_refused_only_transcript_placements_have_protein_status(binary, tmp_path):
+    c = placements_case(binary, tmp_path, False)
     run_mapping(binary, c["idx"], "NP_000010.1\t15\t18\tTAIL\n", c["out"])
-    _, _, tc, o = run_copies(c, tmp_path, True)
+    _, _, tc, o = run_placements(c, tmp_path, True)
     prot = read_tsv(o / "validation_transcripts.tsv")
-    assert [(p["transcript_id"], p["chrom"], p["genome_vs_protein"], p["n_copies"],
-             p["n_copies_matching_protein"], p["n_copies_unchecked_protein"]) for p in prot] == [
+    assert [(p["transcript_id"], p["chrom"], p["genome_vs_protein"], p["n_placements"],
+             p["n_placements_matching_protein"], p["n_placements_unchecked_protein"]) for p in prot] == [
         ("NM_000010", "chrA", "indel", "1", "0", "0")]
-    # the copy's annotated CDS is as short: indel too, checked (not not_mapped)
-    assert [(r["copy_of"], r["genome_vs_protein"]) for r in tc] == [("NM_000010", "indel")]
+    # the placement's annotated CDS is as short: indel too, checked (not not_mapped)
+    assert [(r["placement_of"], r["genome_vs_protein"]) for r in tc] == [("NM_000010", "indel")]
     assert [(r["input_id"], r["map_vs_protein"]) for r in read_tsv(o / "validation_summary.tsv")] \
         == [("TAIL", "NA")]
 
