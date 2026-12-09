@@ -79,6 +79,7 @@ import argparse
 import csv
 import dataclasses
 import gzip
+import io
 import json
 import mmap
 import os
@@ -88,6 +89,7 @@ import struct
 import subprocess
 import sys
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 
 SUMMARY = "domain_mapping_summary.tsv"
@@ -108,7 +110,7 @@ WORK_DIR = "validate_work"
 PLACEMENTS_WORK = "placements"
 
 SEGMENT_FILES = ("isoform_structure.tsv", "domain_cds_segments.tsv")
-EXONIC = {"five_prime_UTR", "CDS", "three_prime_UTR"}
+EXONIC = {"five_prime_UTR", "CDS", "three_prime_UTR", "frameshift_gap", "exon"}
 # Alignment, not structure: map writes every space between exon lines as an
 # intron; validate aligns the spaces shorter than this as part of the
 # transcript (as `gap` pieces), since the annotation often splits an exon
@@ -144,10 +146,39 @@ def map_refused(r: dict) -> bool:
 SUSPICIOUS_SHARE = 0.2
 
 _BASES = "TCAG"
-_STANDARD = "FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG"
-_VERT_MITO = "FFLLSSSSYY**CCWWLLLLPPPPHHQQRRRRIIMMTTTTNNKKSS**VVVVAAAADDEEGGGG"
+# Standard NCBI Genetic Codes (https://www.ncbi.nlm.nih.gov/Taxonomy/Utils/wprintgc.cgi)
+GENETIC_CODES: dict[int, str] = {
+    1:  "FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG",  # Standard
+    2:  "FFLLSSSSYY**CCWWLLLLPPPPHHQQRRRRIIMMTTTTNNKKSS**VVVVAAAADDEEGGGG",  # Vertebrate Mitochondrial
+    3:  "FFLLSSSSYY**CCWWTTTTPPPPHHQQRRRRIIMMTTTTNNKKSSRRVVVVAAAADDEEGGGG",  # Yeast Mitochondrial
+    4:  "FFLLSSSSYY**CCWWLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG",  # Mold/Protozoan/Coelenterate Mito
+    5:  "FFLLSSSSYY**CCWWLLLLPPPPHHQQRRRRIIMMTTTTNNKKSSSSVVVVAAAADDEEGGGG",  # Invertebrate Mitochondrial
+    6:  "FFLLSSSSYYQQCC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG",  # Ciliate/Dasycladacean/Hexamita
+    9:  "FFLLSSSSYY**CCWWLLLLPPPPHHQQRRRRIIIMTTTTNNNKSSSSVVVVAAAADDEEGGGG",  # Echinoderm/Flatworm Mito
+    10: "FFLLSSSSYY**CCCWLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG",  # Euplotid Nuclear
+    11: "FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG",  # Bacterial/Archaeal/Plant Plastid
+    12: "FFLLSSSSYY**CC*WLLLSPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG",  # Alternative Yeast Nuclear
+    13: "FFLLSSSSYY**CCWWLLLLPPPPHHQQRRRRIIMMTTTTNNKKSSGGVVVVAAAADDEEGGGG",  # Ascidian Mitochondrial
+    14: "FFLLSSSSYYY*CCWWLLLLPPPPHHQQRRRRIIIMTTTTNNNKSSSSVVVVAAAADDEEGGGG",  # Alternative Flatworm Mito
+    16: "FFLLSSSSYY*LCC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG",  # Chlorophycean Mitochondrial
+    21: "FFLLSSSSYY**CCWWLLLLPPPPHHQQRRRRIIMMTTTTNNNKSSSSVVVVAAAADDEEGGGG",  # Trematode Mitochondrial
+    22: "FFLLSS*SYY*LCC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG",  # Scenedesmus obliquus Mito
+    23: "FF*LSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG",  # Thraustochytrium Mito
+    24: "FFLLSSSSYY**CCWWLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSSKVVVVAAAADDEEGGGG",  # Rhabdopleuridae Mito
+    25: "FFLLSSSSYY**CCGWLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG",  # Candidate Division SR1
+    26: "FFLLSSSSYY**CC*WLLLAPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG",  # Pachysolen tannophilus
+    27: "FFLLSSSSYYQQCCWWLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG",  # Karyorelict Nuclear
+    28: "FFLLSSSSYYQQCCWWLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG",  # Condylostoma Nuclear
+    29: "FFLLSSSSYYYYCC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG",  # Mesodinium Nuclear
+    30: "FFLLSSSSYYEECC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG",  # Peritrich Nuclear
+    31: "FFLLSSSSYYEECCWWLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG",  # Blastocrithidia Nuclear
+    33: "FFLLSSSSYYY*CCWWLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSSKVVVVAAAADDEEGGGG",  # Cephalodiscidae Mito
+}
+_STANDARD = GENETIC_CODES[1]
+_VERT_MITO = GENETIC_CODES[2]
 # Ensembl/UCSC names plus the RefSeq accessions of the human and mouse mtDNA.
 MITO_CONTIGS = {"MT", "chrM", "M", "chrMT", "NC_012920.1", "NC_005089.1"}
+_EXTRA_MITO_CONTIGS: set[str] = set()
 _VERSION = re.compile(r"\.\d+")
 
 ID_KINDS = [
@@ -165,8 +196,17 @@ def _codon_table(aas: str) -> dict[str, str]:
     return dict(zip(codons, aas))
 
 
+def get_codon_table(code_id: int) -> dict[str, str]:
+    if code_id not in GENETIC_CODES:
+        valid = ", ".join(str(k) for k in sorted(GENETIC_CODES))
+        raise ValueError(f"unsupported NCBI genetic code {code_id}; supported: {valid}")
+    return _codon_table(GENETIC_CODES[code_id])
+
+
 STANDARD_TABLE = _codon_table(_STANDARD)
 MITO_TABLE = _codon_table(_VERT_MITO)
+_ACTIVE_TABLE = STANDARD_TABLE
+_ACTIVE_MITO_TABLE = MITO_TABLE
 _COMPLEMENT = str.maketrans("ACGTN", "TGCAN")
 
 
@@ -669,7 +709,8 @@ def find_binary() -> str | None:
     return None
 
 
-def regenerate_structure(results: str, annotation: str, out_dir: str) -> str:
+def regenerate_structure(results: str, annotation: str, out_dir: str,
+                         threads: int = 1) -> str:
     """Re-map the queries of `results` with --output isoform into
     out_dir/validate_work/structure and return that directory."""
     binary = find_binary()
@@ -687,16 +728,15 @@ def regenerate_structure(results: str, annotation: str, out_dir: str) -> str:
             fields = [qid]
             if r["aa_start"] != "NA":
                 fields += [r["aa_start"], r["aa_end"]]
-                # The query's name: column domain_id in runs written before it
-                # was dropped from the summary, input_id (which carries it)
-                # since; either way the regenerated run keeps the same input_id.
                 name = r["domain_id"] if "domain_id" in r else r["input_id"]
                 if name != "NA":
                     fields.append(name)
             out.write("\t".join(fields) + "\n")
-    proc = subprocess.run([binary, "map", *map_annotation_args(annotation), "--bed", bed,
-                           "--out-dir", work, "--output", "isoform"],
-                          capture_output=True, text=True)
+    cmd = [binary, "map", *map_annotation_args(annotation), "--bed", bed,
+           "--out-dir", work, "--output", "isoform"]
+    if threads > 1:
+        cmd += ["--threads", str(threads)]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         raise SystemExit(f"regenerating the structure failed:\n{proc.stderr}")
     print(f"[validate] regenerated transcript structure in {work}", file=sys.stderr)
@@ -801,15 +841,15 @@ def resolve_annotation(explicit: str | None, results: str
 RECOVERABLE_REASON = "domain_beyond_protein_length"
 
 
-def recovery_state(proteins, alignments, results: str) -> dict:
+def recovery_state(proteins, alignments, results: str,
+                   allow_internal: bool = False, transcripts=None) -> dict:
     """Whether the queries map refused with domain_beyond_protein_length are
     recovered (recover_beyond_length): always with --proteins and
-    --alignments, the inputs recovery needs (the protein, whose length the
-    range is checked against, and the records that place the mRNA; the
-    internal alignment is never used). Otherwise it is off and says so when
-    the run has such queries. The dict goes to validation_metadata.json
-    (`recovery`), with the query counts."""
-    if proteins and alignments:
+    --alignments, or with --proteins, --transcripts and
+    --allow-internal-recovery. Otherwise it is off and says so when the run
+    has such queries. The dict goes to validation_metadata.json (`recovery`),
+    with the query counts."""
+    if proteins and (alignments or (allow_internal and transcripts)):
         # the counts are filled in by recover_beyond_length
         return {"active": True, "inactive_because": None, "refused_beyond_length": 0,
                 "recovered": 0, "not_recovered_no_structure": 0}
@@ -828,7 +868,7 @@ def recovery_state(proteins, alignments, results: str) -> dict:
 def recover_beyond_length(results: str, queries: list[Query], annotation: str | None,
                           out_dir: str, work_name: str = "recover_structure",
                           label: str = "", query_ids: dict[str, str] | None = None,
-                          counts: dict | None = None) -> list[Query]:
+                          counts: dict | None = None, threads: int = 1) -> list[Query]:
     """Queries of `results` map refused with domain_beyond_protein_length, as
     Query objects carrying their transcript's structure (no row in the domain),
     for check_transcripts to place through the --alignments record (recovery:
@@ -883,9 +923,12 @@ def recover_beyond_length(results: str, queries: list[Query], annotation: str | 
                     ids[r["protein_id"] if r["protein_id"] != "NA" else r["transcript_id"]] = None
         with open(os.path.join(work, "queries.bed"), "w") as out:
             out.write("\n".join(ids) + "\n")
-        proc = subprocess.run([binary, "map", *map_annotation_args(annotation), "--bed",
-                               os.path.join(work, "queries.bed"), "--out-dir", work,
-                               "--output", "isoform"], capture_output=True, text=True)
+        cmd = [binary, "map", *map_annotation_args(annotation), "--bed",
+               os.path.join(work, "queries.bed"), "--out-dir", work,
+               "--output", "isoform"]
+        if threads > 1:
+            cmd += ["--threads", str(threads)]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode != 0:
             raise SystemExit(f"recovery{label}: reading the structure failed:\n{proc.stderr}")
         for q in read_run(work, True)[0]:
@@ -963,9 +1006,32 @@ def annotation_transcripts(path: str) -> dict[str, tuple[str, str]]:
                 off += 2 + k + _INTERVAL_FIXED
             return contig, off
 
-        # magic, version, has-tags flag; since index v5 also the CDS
-        # incompleteness vocabulary byte
-        off = 10 if u32(buf, 4)[0] >= 5 else 9
+        version = u32(buf, 4)[0]
+        if version == 6:
+            # v6 compact layout: chrom table + deduplicated transcripts table
+            # (no interval scan needed to list transcript -> contig!).
+            off = 10
+            n_chroms = u32(buf, off)[0]
+            off += 4
+            chroms = []
+            for _ in range(n_chroms):
+                c, off = text(off)
+                chroms.append(c)
+            n_tx = u32(buf, off)[0]
+            off += 4
+            for _ in range(n_tx):
+                tid, off = text(off)
+                for _ in range(3):                # protein_id, gene_id, gene_name
+                    off += 2 + u16(buf, off)[0]
+                cid = u32(buf, off)[0]
+                off += 4 + 1 + 1 + 1 + 4 + 4 + 4  # chrom_id, strand, f1, f2, cds_nt, ex_cnt, cds_cnt
+                if tid and cid < len(chroms):
+                    out[strip_version(tid)] = (chroms[cid], tid)
+            return out
+
+        # v3-v5 layout: magic, version, has-tags flag; since index v5 also the
+        # CDS incompleteness vocabulary byte
+        off = 10 if version >= 5 else 9
         n = u32(buf, off)[0]
         off += 4
         for _ in range(n):                    # section 1: proteins
@@ -1009,7 +1075,7 @@ def find_placements(queries: list[Query], placed: dict[str, tuple[str, str]]
 
 
 def map_placements(queries: list[Query], placements: dict[str, list[tuple[str, str, str]]],
-                   annotation: str, out_dir: str) -> list[Query] | None:
+                   annotation: str, out_dir: str, threads: int = 1) -> list[Query] | None:
     """Map every query of a transcript with other placements onto each of
     them (same residues, same input_id) in out_dir/validate_work/placements,
     and read it back."""
@@ -1027,9 +1093,11 @@ def map_placements(queries: list[Query], placements: dict[str, list[tuple[str, s
                          f"{raw}\t{q.aa_start}\t{q.aa_end}\t{q.input_id}")
     with open(bed, "w") as out:
         out.write("\n".join(dict.fromkeys(lines)) + "\n")
-    proc = subprocess.run([binary, "map", *map_annotation_args(annotation), "--bed", bed,
-                           "--out-dir", work, "--output", "isoform"],
-                          capture_output=True, text=True)
+    cmd = [binary, "map", *map_annotation_args(annotation), "--bed", bed,
+           "--out-dir", work, "--output", "isoform"]
+    if threads > 1:
+        cmd += ["--threads", str(threads)]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0 or not os.path.exists(os.path.join(work, SUMMARY)):
         warn("mapping the other placements failed; placements not checked\n"
              + proc.stderr.strip()[-500:])
@@ -1052,21 +1120,23 @@ class Comparison:
     window: tuple[int, int] | None   # residues of the reference affected
 
 
-def _differences(obs: str, ref: str, first: int
+def _differences(obs: str, ref: str, first: int, nt: str | None = None
                  ) -> tuple[list[tuple[int, str, str]], set[str]]:
     """Residue differences, minus the ones translation alone can't settle:
-    X on either side, Sec/Pyl read through a stop codon, and a non-ATG start
-    codon that the protein records as M."""
+    X on either side, Sec/Pyl read through their specific stop codon (TGA for
+    Sec, TAG for Pyl when `nt` is provided), and a non-ATG start codon that
+    the protein records as M."""
     diffs, notes = [], set()
     for i, (o, r) in enumerate(zip(obs, ref)):
         if o == r:
             continue
         pos = first + i
+        codon = nt[3 * i:3 * i + 3] if nt is not None and 3 * i + 3 <= len(nt) else None
         if o == "X" or r == "X":
             notes.add("ambiguous_residue")
-        elif r == "U" and o == "*":
+        elif r == "U" and o == "*" and (codon is None or codon == "TGA"):
             notes.add("selenocysteine")
-        elif r == "O" and o == "*":
+        elif r == "O" and o == "*" and (codon is None or codon == "TAG"):
             notes.add("pyrrolysine")
         elif pos == 1 and r == "M":
             notes.add("non_ATG_start")
@@ -1075,12 +1145,12 @@ def _differences(obs: str, ref: str, first: int
     return diffs, notes
 
 
-def compare(obs: str, ref: str, first: int = 1) -> Comparison:
+def compare(obs: str, ref: str, first: int = 1, nt: str | None = None) -> Comparison:
     """Compare a translation with the reference residues it should encode.
 
     `first` is the residue number of obs[0] / ref[0] in the full protein.
     """
-    diffs, notes = _differences(obs, ref, first)
+    diffs, notes = _differences(obs, ref, first, nt=nt)
     if len(obs) == len(ref):
         if not diffs:
             return Comparison("ok", [], notes, None)
@@ -1168,8 +1238,9 @@ def _translate_cds(nt: str, lead: int, ref_len: int, table: dict[str, str]) -> s
 
 
 def _table(q: Query, contig: str | None) -> dict[str, str]:
-    mito = q.chrom in MITO_CONTIGS or contig in MITO_CONTIGS
-    return MITO_TABLE if mito else STANDARD_TABLE
+    mito = (q.chrom in MITO_CONTIGS or contig in MITO_CONTIGS
+            or q.chrom in _EXTRA_MITO_CONTIGS or contig in _EXTRA_MITO_CONTIGS)
+    return _ACTIVE_MITO_TABLE if mito else _ACTIVE_TABLE
 
 
 def _check_protein(q: Query, ref: str, genome: Genome, contig: str
@@ -1177,14 +1248,20 @@ def _check_protein(q: Query, ref: str, genome: Genome, contig: str
     table = _table(q, contig)
     nt = _cds_bases(genome, contig, q.strand, _protein_pieces(q.rows))
     lead = _lead(q.cds_start_phase)
+    seq = "N" * lead + nt
     obs = _translate_cds(nt, lead, len(ref), table)
-    cmp = compare(obs, ref)
+    cmp = compare(obs, ref, nt=seq)
+    # Recognize 1-2 nt poly(A)-completed stop codons (T+AA or TA+A -> TAA;
+    # common in mammalian mtDNA and nuclear cases like NM_001424184.1).
+    tail = seq[len(seq) - len(seq) % 3:]
+    if cmp.status == "ok" and tail in ("T", "TA") and table.get(tail + "A" * (3 - len(tail))) == "*":
+        cmp.notes.add("polyA_stop_codon")
     if cmp.status != "ok":
         # Runs from fastCDS < 2.4 ignored the first-CDS frame. If another
         # codon grid fits, say which.
         for alt in (0, 1, 2):
             if alt != lead and compare(_translate_cds(nt, alt, len(ref), table),
-                                       ref).status == "ok":
+                                       ref, nt="N" * alt + nt).status == "ok":
                 cmp.notes.add(f"fits_with_codon_lead_{alt}")
                 break
     return cmp, len(obs)
@@ -1200,7 +1277,7 @@ def _check_domain(q: Query, ref: str, genome: Genome, contig: str) -> Comparison
         # Domain runs past the annotated CDS ('partial' in the summary):
         # compare the part that was mapped.
         expected = expected[:len(obs)]
-    return compare(obs, expected, q.aa_start)
+    return compare(obs, expected, q.aa_start, nt=nt)
 
 
 def _notes(notes: set[str]) -> str:
@@ -1342,18 +1419,32 @@ class Event:
 
 def _resync(G: str, T: str, gi: int, tj: int) -> tuple[int, int] | None:
     """Smallest (a, b) such that G[gi+a:] and T[tj+b:] agree on ANCHOR bases,
-    by total shift a + b; equal shifts (substitutions) win ties."""
+    by total shift a + b; equal shifts (substitutions) win ties, followed by
+    frame-preserving (3n) indels."""
     best = None
+    best_sum = 0
+    lenG, lenT = len(G), len(T)
+    tfind = T.find
     a = 0
-    while a <= MAX_SHIFT and gi + a + ANCHOR <= len(G):
-        if best is not None and a > sum(best):
+    while a <= MAX_SHIFT and gi + a + ANCHOR <= lenG:
+        if best is not None and a > best_sum:
             break
-        reach = MAX_SHIFT if best is None else sum(best) - a
-        pos = T.find(G[gi + a:gi + a + ANCHOR], tj, min(len(T), tj + reach + ANCHOR))
+        reach = MAX_SHIFT if best is None else best_sum - a
+        end = tj + reach + ANCHOR
+        if end > lenT:
+            end = lenT
+        pos = tfind(G[gi + a:gi + a + ANCHOR], tj, end)
         if pos >= 0:
             b = pos - tj
-            if best is None or a + b < sum(best) or (a + b == sum(best) and a == b):
-                best = (a, b)
+            s = a + b
+            if best is None or s < best_sum:
+                best, best_sum = (a, b), s
+            elif s == best_sum:
+                # Prefer pure substitution (a == b), then in-frame indel (3n).
+                if a == b:
+                    best = (a, b)
+                elif best[0] != best[1] and (a - b) % 3 == 0 and (best[0] - best[1]) % 3 != 0:
+                    best = (a, b)
         a += 1
     return best
 
@@ -1370,51 +1461,66 @@ def _window_ops(gs: str, ts: str, scoring=SCORING, t_end_free: bool = False) -> 
     gs and the start of ts, up to the end column that scores best (the
     first one on ties); the rest of ts is left out of the ops."""
     match, mismatch, gopen, gext = scoring
+    gopen_ext = gopen + gext
     n, m = len(gs), len(ts)
     W = m + 1
     NEG = float("-inf")
-    # For every cell, the state each of the three matrices came from
-    # (0 M, 1 D, 2 I); scores are kept one row at a time.
     tb_m = bytearray((n + 1) * W)
     tb_d = bytearray((n + 1) * W)
     tb_i = bytearray((n + 1) * W)
-    M, D, I = [NEG] * W, [NEG] * W, [NEG] * W
+    M = [NEG] * W
+    D = [NEG] * W
+    I = [NEG] * W
     M[0] = 0
     for j in range(1, W):
         I[j] = gopen + gext * j
         tb_i[j] = 2 if j > 1 else 0
-    for i in range(1, n + 1):
+    ts_enum = tuple(enumerate(ts, 1))
+    for i, gb in enumerate(gs, 1):
         row = i * W
         pM, pD, pI = M, D, I
-        M, D, I = [NEG] * W, [NEG] * W, [NEG] * W
+        M = [NEG] * W
+        D = [NEG] * W
+        I = [NEG] * W
         D[0] = gopen + gext * i
         tb_d[row] = 1 if i > 1 else 0
-        gb = gs[i - 1]
-        for j in range(1, W):
-            # Each choice prefers a gap state when scores tie (gaps 3').
-            a, b, c = pM[j - 1], pD[j - 1], pI[j - 1]
+        m_prev = M[0]
+        d_prev = D[0]
+        i_prev = I[0]
+        for j, tb in ts_enum:
+            jm1 = j - 1
+            idx = row + j
+            a, b, c = pM[jm1], pD[jm1], pI[jm1]
             if b >= a and b >= c:
                 best, src = b, 1
             elif c >= a:
                 best, src = c, 2
             else:
                 best, src = a, 0
-            M[j] = best + (match if gb == ts[j - 1] else mismatch)
-            tb_m[row + j] = src
-            a, b, c = pD[j] + gext, pM[j] + gopen + gext, pI[j] + gopen + gext
+            m_cur = best + (match if gb == tb else mismatch)
+            M[j] = m_cur
+            tb_m[idx] = src
+
+            a, b, c = pD[j] + gext, pM[j] + gopen_ext, pI[j] + gopen_ext
             if a >= b and a >= c:
-                D[j], tb_d[row + j] = a, 1
+                d_cur, src_d = a, 1
             elif c >= b:
-                D[j], tb_d[row + j] = c, 2
+                d_cur, src_d = c, 2
             else:
-                D[j], tb_d[row + j] = b, 0
-            a, b, c = I[j - 1] + gext, M[j - 1] + gopen + gext, D[j - 1] + gopen + gext
+                d_cur, src_d = b, 0
+            D[j] = d_cur
+            tb_d[idx] = src_d
+
+            a, b, c = i_prev + gext, m_prev + gopen_ext, d_prev + gopen_ext
             if a >= b and a >= c:
-                I[j], tb_i[row + j] = a, 2
+                i_cur, src_i = a, 2
             elif c >= b:
-                I[j], tb_i[row + j] = c, 1
+                i_cur, src_i = c, 1
             else:
-                I[j], tb_i[row + j] = b, 0
+                i_cur, src_i = b, 0
+            I[j] = i_cur
+            tb_i[idx] = src_i
+            m_prev, d_prev, i_prev = m_cur, d_cur, i_cur
     if t_end_free:
         m = max(range(W), key=lambda j: max(M[j], D[j], I[j]))   # first best column
     end = (M[m], D[m], I[m])
@@ -1608,6 +1714,13 @@ def align(G: str, T: str, gi: int = 0, tj: int = 0, scoring=None
             tj += step[1]
     while gi < nG and tj < nT:
         g0, t0 = gi, tj
+        # Skip long identical runs at C speed before single-base finish.
+        while gi + 256 <= nG and tj + 256 <= nT and G[gi:gi + 256] == T[tj:tj + 256]:
+            gi += 256
+            tj += 256
+        while gi + 32 <= nG and tj + 32 <= nT and G[gi:gi + 32] == T[tj:tj + 32]:
+            gi += 32
+            tj += 32
         while gi < nG and tj < nT and G[gi] == T[tj]:
             gi += 1
             tj += 1
@@ -1656,41 +1769,74 @@ _SEQ_CODES = "=ACMGRSVTWYHKDBN"
 _SEQ_PAIRS = [a + b for a in _SEQ_CODES for b in _SEQ_CODES]
 
 
-def _bam_records(fh, keep, with_seq: bool = True):
+_BAM_I32 = struct.Struct("<i").unpack
+_BAM_REC_HDR = struct.Struct("<iiBBHHHi").unpack_from
+_BYTES_DIGITS = frozenset(b"0123456789")
+
+
+def _strip_version_bytes(raw: bytes) -> bytes:
+    dot = raw.find(b".")
+    if dot < 0:
+        return raw
+    end = dot + 1
+    n = len(raw)
+    while end < n and 48 <= raw[end] <= 57:
+        end += 1
+    if end == dot + 1:
+        return raw
+    return raw[:dot] + raw[end:]
+
+
+def _bam_records(fh, keep, with_seq: bool = True, skip_flags: int = 0,
+                 wanted_bytes: set[bytes] | None = None):
     """(name, flag, contig, pos, cigar, seq) of every BAM record whose name
     keep() accepts. The stream is read from the start, after the magic;
     BGZF is plain gzip, so neither an index nor a library is needed."""
+    fh_read = fh.read
+
     def read(n: int) -> bytes:
-        b = fh.read(n)
+        b = fh_read(n)
         if len(b) != n:
             raise SystemExit("truncated BAM file")
         return b
 
-    l_text, = struct.unpack("<i", read(4))
+    l_text, = _BAM_I32(read(4))
     read(l_text)
-    n_ref, = struct.unpack("<i", read(4))
+    n_ref, = _BAM_I32(read(4))
     refs = []
     for _ in range(n_ref):
-        l_name, = struct.unpack("<i", read(4))
+        l_name, = _BAM_I32(read(4))
         refs.append(read(l_name).rstrip(b"\0").decode())
         read(4)
+    unpack_hdr = _BAM_REC_HDR
+    unpack_from = struct.unpack_from
+    cigar_ops = CIGAR_OPS
+    seq_pairs_get = _SEQ_PAIRS.__getitem__
     while True:
-        head = fh.read(4)
+        head = fh_read(4)
         if len(head) < 4:
             return
-        size, = struct.unpack("<i", head)
+        size, = _BAM_I32(head)
         rec = read(size)
-        ref_id, pos, l_name, _, _, n_cig, flag, l_seq = struct.unpack_from("<iiBBHHHi", rec)
-        name = rec[32:32 + l_name - 1].decode()
-        if not keep(name):
+        ref_id, pos, l_name, _, _, n_cig, flag, l_seq = unpack_hdr(rec)
+        if skip_flags and (flag & skip_flags):
             continue
+        raw_name = rec[32:32 + l_name - 1]
+        if wanted_bytes is not None:
+            if _strip_version_bytes(raw_name) not in wanted_bytes:
+                continue
+            name = raw_name.decode()
+        else:
+            name = raw_name.decode()
+            if not keep(name):
+                continue
         off = 32 + l_name
-        cigar = [(CIGAR_OPS[v & 15], v >> 4)
-                 for v in struct.unpack_from(f"<{n_cig}I", rec, off)]
+        cigar = [(cigar_ops[v & 15], v >> 4)
+                 for v in unpack_from(f"<{n_cig}I", rec, off)]
         seq = "*"
         if with_seq and l_seq:
             off += 4 * n_cig
-            seq = "".join(map(_SEQ_PAIRS.__getitem__,
+            seq = "".join(map(seq_pairs_get,
                               rec[off:off + (l_seq + 1) // 2]))[:l_seq]
         yield name, flag, refs[ref_id] if ref_id >= 0 else "*", pos + 1, cigar, seq
 
@@ -1706,7 +1852,8 @@ def _sam_records(fh, keep):
         yield f[0], int(f[1]), f[2], int(f[3]), cigar, f[9]
 
 
-def alignment_records(path: str, keep=lambda name: True, with_seq: bool = True):
+def alignment_records(path: str, keep=lambda name: True, with_seq: bool = True,
+                      skip_flags: int = 0, wanted_bytes: set[bytes] | None = None):
     """Records of a BAM, SAM or gzipped SAM file (detected from the content)."""
     with open(path, "rb") as fh:
         magic = fh.read(4)
@@ -1714,9 +1861,11 @@ def alignment_records(path: str, keep=lambda name: True, with_seq: bool = True):
         raise SystemExit(f"{path}: CRAM is not supported; convert it with "
                          "`samtools view -b`")
     if magic[:2] == b"\x1f\x8b":
-        with gzip.open(path, "rb") as fh:
+        with gzip.open(path, "rb") as raw_fh:
+            fh = io.BufferedReader(raw_fh, buffer_size=1 << 20)
             if fh.read(4) == b"BAM\x01":
-                yield from _bam_records(fh, keep, with_seq)
+                yield from _bam_records(fh, keep, with_seq, skip_flags=skip_flags,
+                                        wanted_bytes=wanted_bytes)
                 return
         with gzip.open(path, "rt") as fh:
             yield from _sam_records(fh, keep)
@@ -1734,9 +1883,11 @@ def read_alignments(paths: list[str], wanted: set[str],
     version must not be used); otherwise the sequences come from SEQ."""
     out: dict[str, list[Alignment]] = {}
     seqs: dict[str, str] = {}
+    wanted_bytes = {w.encode() for w in wanted}
     for path in paths:
         for name, flag, contig, pos, cigar, seq in alignment_records(
-                path, lambda x: strip_version(x) in wanted):
+                path, lambda x: strip_version(x) in wanted,
+                skip_flags=0x804, wanted_bytes=wanted_bytes):
             if flag & 0x804 or not cigar or contig == "*":   # unmapped, supplementary
                 continue
             key = strip_version(name)
@@ -1775,76 +1926,140 @@ def pick_alignment(q: Query, records: list[Alignment] | None, genome: Genome,
     return best
 
 
-def _from_alignment(aln: Alignment, G: str, gpos: list[int], T: str
+def _runs_from_gpos(gpos: list[int]) -> list[tuple[int, int, int, bool]]:
+    """Fallback run extractor when _from_alignment is called without precomputed runs."""
+    n = len(gpos)
+    if n == 0:
+        return []
+    is_minus = n > 1 and gpos[1] < gpos[0]
+    step = -1 if is_minus else 1
+    runs: list[tuple[int, int, int, bool]] = []
+    i = 0
+    while i < n:
+        j = i + 1
+        while j < n and gpos[j] == gpos[j - 1] + step:
+            j += 1
+        if is_minus:
+            runs.append((gpos[j - 1], gpos[i], i, True))
+        else:
+            runs.append((gpos[i], gpos[j - 1], i, False))
+        i = j
+    if is_minus:
+        runs.reverse()
+    return runs
+
+
+def _from_alignment(aln: Alignment, G: str, gpos: list[int], T: str,
+                    runs: list[tuple[int, int, int, bool]] | None = None
                     ) -> tuple[list[tuple[int, int, int]], list[Event]] | str:
     """Blocks and events of an --alignments record in the coordinates of the
     spliced annotated sequence G (transcript orientation), or why the record
-    cannot stand in for validate's own alignment."""
+    cannot stand in for validate's own alignment.
+
+    Operates at block/interval granularity in O(#exons + #CIGAR_ops) rather
+    than iterating base-by-base."""
     if aln.query_length != len(T):
         return "length_differs"
     if aln.seq_ok is False:
         return "sequence_differs"
-    g_of = {p: i for i, p in enumerate(gpos)}
-    first, last = min(gpos), max(gpos)
+    if not gpos:
+        return "low_coverage"
+    if runs is None:
+        runs = _runs_from_gpos(gpos)
+
     L = len(T)
-    pairs: list[tuple[int, int]] = []
-    stray = 0
+    n_runs = len(runs)
+    ri = 0
+    raw_blocks: list[tuple[int, int, int]] = []
+    total_aligned = 0
     p, q = aln.pos, 0
+    aln_rev = aln.reverse
     for op, n in aln.cigar:
         if op in "M=X":
-            for k in range(n):
-                g = g_of.get(p + k)
-                if g is not None:
-                    pairs.append((g, L - 1 - q - k if aln.reverse else q + k))
+            end = p + n - 1
+            while ri < n_runs and runs[ri][1] < p:
+                ri += 1
+            matched = 0
+            k = ri
+            while k < n_runs and runs[k][0] <= end:
+                rs, re_, g0_run, is_minus = runs[k]
+                ov_s = p if p > rs else rs
+                ov_e = end if end < re_ else re_
+                ov_len = ov_e - ov_s + 1
+                matched += ov_len
+                if aln_rev != is_minus:
+                    if ov_len > 1:
+                        return "not_colinear"
+                    g_s = g0_run + (re_ - ov_s if is_minus else ov_s - rs)
+                    q_off = q + (ov_s - p)
+                    t_s = (L - 1 - q_off) if aln_rev else q_off
+                    raw_blocks.append((g_s, t_s, 1))
+                elif not aln_rev:
+                    raw_blocks.append((g0_run + (ov_s - rs), q + (ov_s - p), ov_len))
                 else:
-                    stray += 1          # aligned where the annotation has no exon
+                    raw_blocks.append((g0_run + (re_ - ov_e), L - 1 - (q + (ov_e - p)), ov_len))
+                if re_ <= end:
+                    k += 1
+                else:
+                    break
+            ri = k
+            if matched != n:
+                return "exon_mismatch"
+            total_aligned += matched
             p += n
             q += n
         elif op in "ISH":
             q += n
         elif op in "DN":
             p += n
-    if stray:
-        return "exon_mismatch"
-    if len(pairs) < 0.8 * min(len(G), len(T)):
-        return "low_coverage"
-    pairs.sort()
-    if any(t2 <= t1 for (_, t1), (_, t2) in zip(pairs, pairs[1:])):
-        return "not_colinear"
 
+    if total_aligned < 0.8 * min(len(G), L):
+        return "low_coverage"
+    if not raw_blocks:
+        return "low_coverage"
+    raw_blocks.sort()
+
+    # Merge contiguous (g, t) blocks, verify colinearity, and record indels.
     blocks: list[tuple[int, int, int]] = []
     events: list[Event] = []
-    g0, t0 = pairs[0]
-    if g0:                                  # annotated bases before the alignment starts
+    g0, t0, n0 = raw_blocks[0]
+    if g0:
         events.append(Event("del", 0, t0, g0))
-    # Transcript bases before the first aligned base (a soft clip, an mRNA 5'
-    # end the annotation does not cover) are not an event: they are counted in
-    # mrna_unaligned_terminal_nt, as those after the last aligned base.
-    bg, bt, bn = g0, t0, 0
-    sub = None
-    prev_g, prev_t = g0 - 1, t0 - 1
-    for g, t in pairs:
-        dg, dt = g - prev_g - 1, t - prev_t - 1
-        if dg or dt:
-            if bn:
-                blocks.append((bg, bt, bn))
-            bg, bt, bn = g, t, 0
-            if dg:                          # genome only, then transcript only
-                events.append(Event("del", prev_g + 1, prev_t + 1, dg))
+    bg, bt, bn = g0, t0, n0
+    for g, t, length in raw_blocks[1:]:
+        prev_g_end = bg + bn
+        prev_t_end = bt + bn
+        if g < prev_g_end or t < prev_t_end:
+            return "not_colinear"
+        dg = g - prev_g_end
+        dt = t - prev_t_end
+        if dg == 0 and dt == 0:
+            bn += length
+        else:
+            blocks.append((bg, bt, bn))
+            if dg:
+                events.append(Event("del", prev_g_end, prev_t_end, dg))
             if dt:
-                events.append(Event("ins", g, prev_t + 1, dt))
-        diff = G[g] != T[t]
-        if sub is not None and (not diff or dg or dt):
-            events.append(Event("sub", sub[0], sub[1], prev_g - sub[0] + 1))
-            sub = None
-        if diff and sub is None:
-            sub = (g, t)
-        bn += 1
-        prev_g, prev_t = g, t
-    if sub is not None:
-        events.append(Event("sub", sub[0], sub[1], prev_g - sub[0] + 1))
-    if bn:
-        blocks.append((bg, bt, bn))
+                events.append(Event("ins", g, prev_t_end, dt))
+            bg, bt, bn = g, t, length
+    blocks.append((bg, bt, bn))
+
+    # Detect substitutions per block, skipping identical blocks at C speed.
+    for bg, bt, bn in blocks:
+        if G[bg:bg + bn] == T[bt:bt + bn]:
+            continue
+        gs = G[bg:bg + bn]
+        ts = T[bt:bt + bn]
+        sub_start = None
+        for idx in range(bn):
+            if gs[idx] != ts[idx]:
+                if sub_start is None:
+                    sub_start = idx
+            elif sub_start is not None:
+                events.append(Event("sub", bg + sub_start, bt + sub_start, idx - sub_start))
+                sub_start = None
+        if sub_start is not None:
+            events.append(Event("sub", bg + sub_start, bt + sub_start, bn - sub_start))
     events.sort(key=lambda e: (e.g, e.t))
     return blocks, events
 
@@ -2008,6 +2223,29 @@ def _coding_positions(q: Query) -> list[int]:
     return out
 
 
+def _spliced_runs(pieces, strand: str) -> list[tuple[int, int, int, bool]]:
+    """Contiguous genomic intervals (gen_start, gen_end, g_idx_start, is_minus)
+    matching _spliced(), sorted ascending by gen_start."""
+    is_minus = strand == "-"
+    runs: list[tuple[int, int, int, bool]] = []
+    g_off = 0
+    last_pos: int | None = None
+    for s, e, _ in pieces:
+        if last_pos is not None:
+            if not is_minus and s <= last_pos:
+                s = last_pos + 1
+            elif is_minus and e >= last_pos:
+                e = last_pos - 1
+        if s > e:
+            continue
+        runs.append((s, e, g_off, is_minus))
+        g_off += e - s + 1
+        last_pos = s if is_minus else e
+    if is_minus:
+        runs.reverse()
+    return runs
+
+
 def align_transcript(q: Query, genome: Genome, contig: str, T: str,
                      aln: Alignment | str | None = None,
                      scoring=None) -> TxAlignment:
@@ -2019,16 +2257,18 @@ def align_transcript(q: Query, genome: Genome, contig: str, T: str,
         raise ValueError(f"{q.transcript_id}: no exon structure (read the run's "
                          "isoform_structure.tsv)")
     introns = _record_introns(aln, q) if isinstance(aln, Alignment) else frozenset()
-    G, gpos, cds_first, cds_last = _spliced(q, genome, contig, _pieces(q, introns))
+    pieces = _pieces(q, introns)
+    G, gpos, cds_first, cds_last = _spliced(q, genome, contig, pieces)
     fixed = None
     source = "internal"
     if isinstance(aln, Alignment):
-        fixed = _from_alignment(aln, G, gpos, T)
+        fixed = _from_alignment(aln, G, gpos, T, runs=_spliced_runs(pieces, q.strand))
         if isinstance(fixed, str) and introns:
             # The record is not usable: the 30-nt heuristic, as without it.
             introns = frozenset()
-            G, gpos, cds_first, cds_last = _spliced(q, genome, contig, _pieces(q))
-            fixed = _from_alignment(aln, G, gpos, T)
+            pieces = _pieces(q)
+            G, gpos, cds_first, cds_last = _spliced(q, genome, contig, pieces)
+            fixed = _from_alignment(aln, G, gpos, T, runs=_spliced_runs(pieces, q.strand))
         if isinstance(fixed, str):
             source, fixed = "internal:" + fixed, None
         else:
@@ -2038,6 +2278,11 @@ def align_transcript(q: Query, genome: Genome, contig: str, T: str,
 
     if fixed is not None:
         blocks, events = fixed
+        # Fast path for concordant BAM alignments: skip g2t / g_index / diff work.
+        if (not events and len(blocks) == 1
+                and blocks[0] == (0, 0, len(G)) and len(G) == len(T)):
+            return TxAlignment("identical", [], cds_first, cds_last, cds_first,
+                               source=source, record_introns=introns, cds_unaligned_nt=0)
         start_offset = None
     else:
         if G == T:
@@ -2051,7 +2296,7 @@ def align_transcript(q: Query, genome: Genome, contig: str, T: str,
                   if not (e.kind == "ins" and (e.t == 0 or e.t + e.n == len(T)))]
         if sum(n for _, _, n in blocks) < 0.8 * min(len(G), len(T)):
             return TxAlignment("unalignable", source=source)
-        gap_pos = {p for s, e, kind in _pieces(q, introns) if kind == "gap"
+        gap_pos = {p for s, e, kind in pieces if kind == "gap"
                    for p in range(s, e + 1)}
         if gap_pos:
             _snap_deletions_to_gaps(G, blocks, events,
@@ -2061,8 +2306,7 @@ def align_transcript(q: Query, genome: Genome, contig: str, T: str,
 
     g2t = [-1] * len(G)
     for g0, t0, n in blocks:
-        for i in range(n):
-            g2t[g0 + i] = t0 + i
+        g2t[g0:g0 + n] = range(t0, t0 + n)
     if g2t[cds_first] >= 0:
         cds_t = g2t[cds_first]
     elif start_offset is not None:
@@ -2314,16 +2558,19 @@ def _annotated_split(e: Event, cds_first: int, cds_last: int, cds_t: int,
     return e.n, "CDS"
 
 
-def _protein_frame(q: Query, tx: TxAlignment, ref: str | None) -> tuple[int, int] | None:
+def _protein_frame(q: Query, tx: TxAlignment, ref: str | None,
+                   allow_internal: bool = False) -> tuple[int, int] | None:
     """The protein's CDS in the mRNA, [start, end) (stop codon excluded, as
     in the CDS lines of the GTF), when the numbering is verified (start =
     cds_t - lead) or shifted to one position that the renumbering uses (an
-    --alignments record); None otherwise: the annotated frame is kept."""
+    --alignments record, or internal alignment with --allow-internal-recovery);
+    None otherwise: the annotated frame is kept."""
     if ref is None or tx.status not in ("identical", "aligned") or tx.cds_t < 0:
         return None
     if tx.numbering_ok is True:
         start = tx.cds_t - _lead(q.cds_start_phase)
-    elif tx.numbering_ok is False and tx.protein_start is not None and tx.source == "file":
+    elif tx.numbering_ok is False and tx.protein_start is not None \
+            and (tx.source == "file" or allow_internal):
         start = tx.protein_start
     else:
         return None
@@ -2428,14 +2675,21 @@ def _fmt_blocks(blocks: list[tuple[int, int]]) -> str:
     return ",".join(f"{a}-{b}" for a, b in blocks) or "NA"
 
 
-def _protein_matches(obs: str, ref: str) -> bool:
+def _protein_matches(obs: str, ref: str, nt: str | None = None) -> bool:
     """obs (a translation) encodes ref residue by residue: the first residue may
-    differ (non-AUG starts), X on either side and Sec/Pyl read as a stop pass."""
+    differ (non-AUG starts), X on either side and Sec/Pyl read through TGA/TAG
+    pass."""
     if len(obs) < len(ref):
         return False
     for i, (x, y) in enumerate(zip(obs, ref)):
-        if i == 0 or x == y or "X" in (x, y) or (y in "UO" and x == "*"):
+        if i == 0 or x == y or "X" in (x, y):
             continue
+        if x == "*":
+            codon = nt[3 * i:3 * i + 3] if nt is not None and 3 * i + 3 <= len(nt) else None
+            if y == "U" and (codon is None or codon == "TGA"):
+                continue
+            if y == "O" and (codon is None or codon == "TAG"):
+                continue
         return False
     return True
 
@@ -2453,8 +2707,10 @@ def _protein_starts(T: str, ref: str, table: dict[str, str]) -> list[int]:
         k = tr.find(seed)
         while k >= 0:
             o = fr + 3 * (k - 1)
-            if o >= 0 and _protein_matches(translate(T[o:o + 3 * len(ref)], table), ref):
-                out.append(o)
+            if o >= 0:
+                sub = T[o:o + 3 * len(ref)]
+                if _protein_matches(translate(sub, table), ref, nt=sub):
+                    out.append(o)
             k = tr.find(seed, k + 1)
     return sorted(out)
 
@@ -2475,10 +2731,12 @@ def check_numbering(q: Query, tx: TxAlignment, T: str, ref: str | None,
     if ref is None or tx.status not in ("identical", "aligned") or tx.cds_t < 0:
         return
     e = tx.cds_t - _lead(q.cds_start_phase)
-    if e >= 0 and _protein_matches(translate(T[e:e + 3 * len(ref)], table), ref):
-        tx.numbering_ok = True
-        tx.protein_encoded_at = e
-        return
+    if e >= 0:
+        sub = T[e:e + 3 * len(ref)]
+        if _protein_matches(translate(sub, table), ref, nt=sub):
+            tx.numbering_ok = True
+            tx.protein_encoded_at = e
+            return
     # Wrong only when the mRNA demonstrably encodes the whole protein elsewhere;
     # if it encodes it nowhere (mRNA differences, programmed frameshifts), the
     # numbering stays unchecked (None) and nothing is discarded. The position
@@ -2499,8 +2757,7 @@ def _mrna_to_genome(q: Query, genome: Genome, contig: str, tx: TxAlignment,
     out = [(-1, "-")] * len(T)
     blocks = tx.blocks if tx.status == "aligned" else [(0, 0, min(len(G), len(T)))]
     for g0, t0, n in blocks:
-        for i in range(n):
-            out[t0 + i] = (gpos[g0 + i], G[g0 + i])
+        out[t0:t0 + n] = zip(gpos[g0:g0 + n], G[g0:g0 + n])
     return out
 
 
@@ -2694,25 +2951,13 @@ def _bed_rgb(coordinate_status: str, vs_protein: str) -> str:
 
 
 def recover_domain(q: Query, tx: TxAlignment, T: str, contig: str | None,
-                   ref: str | None, genome: Genome) -> dict:
+                   ref: str | None, genome: Genome,
+                   allow_internal: bool = False) -> dict:
     """adjust_domain for a query map refused with domain_beyond_protein_length
     (q.recovered; no row in the domain, so nothing of map's to keep). Placed
-    only through an --alignments record and with the protein, whose length
-    the range is checked against:
-      no_reference         the protein is not in --proteins
-      requires_alignments  the transcript has no usable --alignments record
-                           (alignment_source internal / internal:<reason>):
-                           validate's own alignment is not used here
-      beyond_protein       residues past the end of the protein: all of them
-                           (unmapped), or the tail of the range (the rest is
-                           placed; the tail is unresolved, completeness at
-                           most partial)
-    With a verified numbering (numbering_ok True), residues past the annotated
-    CDS are read in the mRNA through the record (adjust_domain `beyond`);
-    with a shifted one, the renumbering applies; with an unchecked one
-    (numbering_ok None), only the annotated CDS is read.
-    coordinate_status recovered when some base is placed, no_coordinates
-    otherwise."""
+    only through an --alignments record (or internal alignment when
+    allow_internal=True) and with the protein, whose length the range is
+    checked against."""
     every = list(range(q.aa_start, q.aa_end + 1))
     none = {"corrected_blocks": [], "coordinate_status": "no_coordinates",
             "genome_nt_diffs": "NA", "absent_in_genome_nt": "NA", "ambiguous_repeat": "NA",
@@ -2720,17 +2965,13 @@ def recover_domain(q: Query, tx: TxAlignment, T: str, contig: str | None,
             "vs_protein": NOT_COMPARED if ref is not None else "NA"}
     if ref is None:
         return {**none, "incomplete_reason": "no_reference"}
-    if tx.source != "file":
+    if tx.source != "file" and not allow_internal:
         return {**none, "incomplete_reason": "requires_alignments"}
     if q.aa_start > len(ref):
         return {**none, "incomplete_reason": "beyond_protein"}
     inside = q if q.aa_end <= len(ref) else dataclasses.replace(q, aa_end=len(ref))
     beyond = None
     if tx.numbering_ok is True and tx.cds_t >= 0 and contig is not None:
-        # Verified numbering: the mRNA encodes the whole protein from the
-        # annotated start, so residues past the annotated CDS are read there,
-        # through the --alignments record (bases it places in the exons the
-        # annotation calls 3' UTR; the rest stay unplaced).
         if tx.t2g_beyond is None:
             tx.t2g_beyond = _mrna_to_genome(q, genome, contig, tx, T)
         beyond = (tx.cds_t - _lead(q.cds_start_phase), tx.t2g_beyond)
@@ -2754,18 +2995,48 @@ def resolve_transcript_id(tid: str, available) -> str:
     return tid if tid in available else base_transcript_id(tid)
 
 
+_PRECOMPUTE_CTX: tuple | None = None
+
+
+def _precompute_tx_batch(batch: list[Query]) -> list[tuple[str, TxAlignment]]:
+    genome, transcripts, tx_map, proteins, protein_map, alignments, scoring, allow_internal = _PRECOMPUTE_CTX
+    out: list[tuple[str, TxAlignment]] = []
+    for q in batch:
+        tid = resolve_transcript_id((tx_map or {}).get(q.transcript_id, q.transcript_id), transcripts)
+        contig = genome.resolve(q.chrom)
+        T = transcripts.get(tid, "")
+        if contig is None:
+            tx = TxAlignment("contig_not_in_genome", source="NA")
+        elif not T:
+            tx = TxAlignment("no_transcript", source="NA")
+        elif not q.rows:
+            tx = TxAlignment("unalignable", source="NA")
+        elif not q.exons:
+            raise ValueError(f"{q.transcript_id}: no exon structure; the transcript "
+                             "checks need the run's isoform_structure.tsv")
+        else:
+            aln = None
+            if alignments is not None:
+                aln = pick_alignment(q, alignments.get(tid) or alignments.get(
+                    base_transcript_id(tid)), genome, contig)
+            try:
+                tx = align_transcript(q, genome, contig, T, aln, scoring)
+            except (IndexError, ValueError):
+                tx = TxAlignment("unalignable", source="NA")
+            if proteins is not None:
+                check_numbering(q, tx, T, proteins.get(
+                    (protein_map or {}).get(q.protein_id, q.protein_id)), _table(q, contig))
+                if tx.numbering_ok is False and tx.protein_start is not None \
+                        and (tx.source == "file" or allow_internal):
+                    tx.t2g = _mrna_to_genome(q, genome, contig, tx, T)
+        out.append((q.transcript_id, tx))
+    return out
+
+
 class TranscriptCheck:
     """The --transcripts / --alignments checks, one query at a time
     (check_queries). With `alignments`, each transcript's record on the
-    run's contig replaces validate's alignment.
-
-    step(q) gives (transcript row, adjusted row, BED line, difference rows):
-    the transcript row (a dict) and its differences with the first query of
-    each transcript_id, the adjusted row (a dict) with each query that has a
-    range, and the BED line with each one that has corrected coordinates
-    ("" when none is placed); None / [] otherwise. The alignment is
-    cached per transcript_id; row(q) rebuilds the transcript row of a
-    transcript already aligned."""
+    run's contig replaces validate's alignment."""
 
     def __init__(self, genome: Genome, transcripts: dict[str, str],
                  tx_map: dict[str, str] | None, proteins: dict[str, str] | None,
@@ -2773,12 +3044,45 @@ class TranscriptCheck:
                  alignments: dict[str, list[Alignment]] | None = None, scoring=None,
                  sources: Counter | None = None,
                  placement_counts: dict[str, tuple[int, int, int]] | None = None,
-                 statuses: dict[str, str] | None = None):
+                 statuses: dict[str, str] | None = None,
+                 allow_internal_recovery: bool = False):
         self.genome, self.transcripts, self.tx_map = genome, transcripts, tx_map
         self.proteins, self.protein_map, self.max_positions = proteins, protein_map, max_positions
         self.alignments, self.scoring, self.sources = alignments, scoring, sources
         self.placement_counts, self.statuses = placement_counts, statuses
+        self.allow_internal_recovery = allow_internal_recovery
         self.done: dict[str, TxAlignment] = {}
+        self._precomputed: dict[str, TxAlignment] = {}
+
+    def precompute(self, queries: list[Query], threads: int) -> None:
+        """Align unique transcripts in parallel across `threads` worker
+        processes (POSIX fork) before the sequential output pass."""
+        if threads <= 1 or os.name != "posix":
+            return
+        unique: list[Query] = []
+        seen: set[str] = set()
+        for q in queries:
+            if q.transcript_id not in seen and q.transcript_id not in self.done:
+                seen.add(q.transcript_id)
+                unique.append(q)
+        if len(unique) < 64:
+            return
+        import multiprocessing
+        global _PRECOMPUTE_CTX
+        n_workers = min(threads, len(unique))
+        chunk_sz = max(1, (len(unique) + n_workers * 4 - 1) // (n_workers * 4))
+        batches = [unique[i:i + chunk_sz] for i in range(0, len(unique), chunk_sz)]
+        _PRECOMPUTE_CTX = (self.genome, self.transcripts, self.tx_map, self.proteins,
+                           self.protein_map, self.alignments, self.scoring,
+                           self.allow_internal_recovery)
+        try:
+            ctx = multiprocessing.get_context("fork")
+            with ctx.Pool(processes=n_workers) as pool:
+                for res_batch in pool.map(_precompute_tx_batch, batches):
+                    for tid, tx in res_batch:
+                        self._precomputed[tid] = tx
+        finally:
+            _PRECOMPUTE_CTX = None
 
     def _where(self, q: Query):
         tid = resolve_transcript_id((self.tx_map or {}).get(q.transcript_id, q.transcript_id),
@@ -2789,7 +3093,8 @@ class TranscriptCheck:
         """The transcript row of q's transcript, already aligned by step()."""
         tid, contig, T = self._where(q)
         row = _transcript_row(q, tid, self.done[q.transcript_id], T, self.genome, contig,
-                              self.proteins, self.protein_map)
+                              self.proteins, self.protein_map,
+                              allow_internal=self.allow_internal_recovery)
         row.update(zip(("n_placements", "n_placements_matching_cds", "n_placements_unchecked"),
                        _counts(self.placement_counts, q.transcript_id)))
         return row
@@ -2802,40 +3107,38 @@ class TranscriptCheck:
         tx_row = None
         diff_rows: list = []
         if q.transcript_id not in done:
-            if contig is None:
-                tx = TxAlignment("contig_not_in_genome", source="NA")
-            elif not T:
-                tx = TxAlignment("no_transcript", source="NA")
-            elif not q.rows:
-                tx = TxAlignment("unalignable", source="NA")
-            elif not q.exons:
-                # read_run(prefer_utr=False) or a run without isoform_structure.tsv:
-                # the mRNA is aligned to the whole transcript only
-                raise ValueError(f"{q.transcript_id}: no exon structure; the transcript "
-                                 "checks need the run's isoform_structure.tsv")
-            else:
-                aln = None
-                if alignments is not None:
-                    aln = pick_alignment(q, alignments.get(tid) or alignments.get(
-                        base_transcript_id(tid)), genome, contig)
-                try:
-                    tx = align_transcript(q, genome, contig, T, aln, scoring)
-                except (IndexError, ValueError):
+            tx = self._precomputed.pop(q.transcript_id, None)
+            if tx is None:
+                if contig is None:
+                    tx = TxAlignment("contig_not_in_genome", source="NA")
+                elif not T:
+                    tx = TxAlignment("no_transcript", source="NA")
+                elif not q.rows:
                     tx = TxAlignment("unalignable", source="NA")
-                if proteins is not None:
-                    check_numbering(q, tx, T, proteins.get(
-                        (protein_map or {}).get(q.protein_id, q.protein_id)), _table(q, contig))
-                    # Shifted numbering at one unambiguous position: renumber
-                    # through the --alignments record. validate's own
-                    # alignment keeps the conservative discard.
-                    if tx.numbering_ok is False and tx.protein_start is not None \
-                            and tx.source == "file":
-                        tx.t2g = _mrna_to_genome(q, genome, contig, tx, T)
+                elif not q.exons:
+                    raise ValueError(f"{q.transcript_id}: no exon structure; the transcript "
+                                     "checks need the run's isoform_structure.tsv")
+                else:
+                    aln = None
+                    if alignments is not None:
+                        aln = pick_alignment(q, alignments.get(tid) or alignments.get(
+                            base_transcript_id(tid)), genome, contig)
+                    try:
+                        tx = align_transcript(q, genome, contig, T, aln, scoring)
+                    except (IndexError, ValueError):
+                        tx = TxAlignment("unalignable", source="NA")
+                    if proteins is not None:
+                        check_numbering(q, tx, T, proteins.get(
+                            (protein_map or {}).get(q.protein_id, q.protein_id)), _table(q, contig))
+                        if tx.numbering_ok is False and tx.protein_start is not None \
+                                and (tx.source == "file" or self.allow_internal_recovery):
+                            tx.t2g = _mrna_to_genome(q, genome, contig, tx, T)
             done[q.transcript_id] = tx
             if sources is not None:
                 sources[tx.source] += 1
             frame = _protein_frame(q, tx, proteins.get((protein_map or {}).get(
-                q.protein_id, q.protein_id)) if proteins is not None else None)
+                q.protein_id, q.protein_id)) if proteins is not None else None,
+                allow_internal=self.allow_internal_recovery)
             for d in tx.differences:
                 diff_rows.append(_reframe_row(d, frame) if frame else d)
             tx.differences = []
@@ -2853,9 +3156,6 @@ class TranscriptCheck:
                if proteins is not None else None)
         if tx.status not in ("identical", "aligned"):
             original = _original_blocks(q)
-            # No corrected coordinates: the transcript could not be aligned
-            # (unalignable) or checked (no_transcript, contig_not_in_genome);
-            # with the protein, nothing could be compared with it.
             why = "internal_unaligned" if tx.status == "unalignable" else tx.status
             vs = NOT_COMPARED if ref is not None else "NA"
             return tx_row, {
@@ -2871,8 +3171,8 @@ class TranscriptCheck:
                 "unresolved_aa_positions": _ranges(range(q.aa_start, q.aa_end + 1))}, \
                 None, diff_rows
         if q.recovered:
-            # No map coordinates to compare with: original_blocks is NA.
-            r = recover_domain(q, tx, T, contig, ref, genome)
+            r = recover_domain(q, tx, T, contig, ref, genome,
+                               allow_internal=self.allow_internal_recovery)
         else:
             r = adjust_domain(q, tx, T, contig, ref, genome)
         cb = r["corrected_blocks"]
@@ -2943,7 +3243,8 @@ def _bed12(q: Query, blocks: list[tuple[int, int]], rgb: str) -> str:
 def _transcript_row(q: Query, tid: str, tx: TxAlignment, T: str,
                     genome: Genome, contig: str | None,
                     proteins: dict[str, str] | None,
-                    protein_map: dict[str, str] | None) -> dict:
+                    protein_map: dict[str, str] | None,
+                    allow_internal: bool = False) -> dict:
     """validation_transcripts.tsv columns of one transcript, but the
     n_placements* counts."""
     row = {"transcript_id": q.transcript_id, "protein_id": q.protein_id,
@@ -2960,7 +3261,7 @@ def _transcript_row(q: Query, tid: str, tx: TxAlignment, T: str,
     lead_ = _lead(q.cds_start_phase)
     ref_ = (proteins.get((protein_map or {}).get(q.protein_id, q.protein_id))
             if proteins is not None else None)
-    frame = _protein_frame(q, tx, ref_)
+    frame = _protein_frame(q, tx, ref_, allow_internal=allow_internal)
     if frame:
         split = [(e, _frame_split(e.kind, e.t, e.n, frame)[0]) for e in tx.events]
         in_cds = [e for e, c in split if c > 0]
@@ -2975,9 +3276,6 @@ def _transcript_row(q: Query, tid: str, tx: TxAlignment, T: str,
     cds_subs = sum(coding_nt[id(e)] for e in in_cds if e.kind == "sub")
     cds_indels = [e for e in in_cds if e.kind != "sub"]
     unaligned = _cds_unaligned(tx, T, frame)
-    # A difference found in the CDS is reported whatever the coverage;
-    # identical / utr_only say there is none, so they need the whole reference
-    # CDS compared (and identical the whole mRNA that was evaluated).
     if cds_indels:
         status = "cds_indel"
     elif cds_subs:
@@ -2994,31 +3292,21 @@ def _transcript_row(q: Query, tid: str, tx: TxAlignment, T: str,
     vs_protein = "NA"
     if proteins is not None:
         ref = proteins.get((protein_map or {}).get(q.protein_id, q.protein_id))
+        table = _table(q, contig)
         if ref is not None and tx.protein_encoded_at is not None:
-            # The mRNA encodes the whole protein (check_numbering): compare it
-            # there, whatever the annotated CDS (truncated, or numbering the
-            # residues differently), the alignment or its coverage.
             s = tx.protein_encoded_at
-            obs = _translate_cds(T[s:s + 3 * len(ref)], 0, len(ref), _table(q, None))
-            vs_protein = compare(obs, ref).status
+            sub = T[s:s + 3 * len(ref)]
+            obs = _translate_cds(sub, 0, len(ref), table)
+            vs_protein = compare(obs, ref, nt=sub).status
         elif ref is not None:
-            # The mRNA does not encode the whole protein in one frame (a
-            # difference from the protein, or a programmed frameshift the
-            # annotated CDS models): read the mRNA's annotated CDS.
             if tx.cds_unaligned_nt and tx.cds_t >= 0:
-                # Part of the CDS is not aligned: its mRNA bases exist but have
-                # no place in cds_bases (they would read N, translate to X and
-                # be ignored by compare()). Translate the mRNA itself, from
-                # the start of its annotated CDS.
                 coding = T[tx.cds_t:tx.cds_t + 3 * len(ref) - lead]
             elif tx.cds_bases is not None:
                 coding = "".join(T[t] if t >= 0 else "N" for _, t, _ in tx.cds_bases)
             else:
-                # No coding differences: the annotated CDS read from the genome
-                # is the mRNA's coding sequence, programmed frameshifts included.
                 coding = _cds_bases(genome, contig, q.strand, _protein_pieces(q.rows))
-            obs = _translate_cds(coding, lead, len(ref), _table(q, None))
-            vs_protein = compare(obs, ref).status
+            obs = _translate_cds(coding, lead, len(ref), table)
+            vs_protein = compare(obs, ref, nt="N" * lead + coding).status
     return {**row, "genome_vs_mrna": status, "mrna_vs_protein": vs_protein,
             "alignment_source": tx.source,
             "cds_substituted_nt": cds_subs, "cds_indels": len(cds_indels),
@@ -3262,19 +3550,16 @@ def check_placements(queries: list[Query], found: dict[str, list[tuple[str, str,
                      proteins: dict[str, str] | None, protein_map: dict[str, str] | None,
                      transcripts: dict[str, str] | None, tx_map: dict[str, str] | None,
                      alignments, scoring, max_positions: int,
-                     recover: bool = False, summary_rows=None) -> PlacementChecks | None:
+                     recover: bool = False, summary_rows=None,
+                     threads: int = 1,
+                     allow_internal_recovery: bool = False) -> PlacementChecks | None:
     """Map the queries of the run's transcripts onto each of their other
     placements (list_placements) and check them as the run's own placements
-    are checked. `queries` may include recovered ones (recover_beyond_length):
-    they are mapped onto the other placements too, and with `recover` the
-    queries map refuses there with domain_beyond_protein_length are
-    recovered on that placement as on the run's. Their validation_summary
-    rows go to `summary_rows` as they are produced; their
-    validation_transcripts rows are kept (res.rows, one per placement)."""
+    are checked."""
     res = PlacementChecks(found)
     if not res.placements:
         return res
-    cq = map_placements(queries, res.placements, annotation, out_dir)
+    cq = map_placements(queries, res.placements, annotation, out_dir, threads=threads)
     if cq is None:
         return None
     rec: list[Query] = []
@@ -3282,10 +3567,9 @@ def check_placements(queries: list[Query], found: dict[str, list[tuple[str, str,
         rec = recover_beyond_length(
             os.path.join(out_dir, WORK_DIR, PLACEMENTS_WORK), cq, annotation, out_dir,
             "recover_placements_structure", " (other placements)",
-            {c: raw for cs in res.placements.values() for c, _, raw in cs})
+            {c: raw for cs in res.placements.values() for c, _, raw in cs},
+            threads=threads)
     res.where = {q.transcript_id: (q.chrom, q.strand) for q in cq + rec}
-    # A placement's protein is the protein of the run's transcript it places,
-    # whatever its own id (GENCODE PAR placements carry a _PAR_Y suffix).
     owner = {c: t for t, cs in res.placements.items() for c, _, _ in cs}
     run_pid = {q.transcript_id: q.protein_id for q in queries}
     pmap = dict(protein_map or {})
@@ -3305,7 +3589,10 @@ def check_placements(queries: list[Query], found: dict[str, list[tuple[str, str,
                     if t in tx_map:
                         cmap.setdefault(c, tx_map[t])
         tcheck = TranscriptCheck(genome, transcripts, cmap, proteins, protein_map,
-                                 max_positions, alignments, scoring)
+                                 max_positions, alignments, scoring,
+                                 allow_internal_recovery=allow_internal_recovery)
+        if threads > 1:
+            tcheck.precompute(cq + rec, threads)
     rows: list[list] = []
     check_queries(cq + rec, pcheck, tcheck, rows,
                   [] if summary_rows is None else summary_rows)
@@ -3722,19 +4009,57 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out-dir", help="Where to write the tables. Default: --results.")
     p.add_argument("--max-positions", type=int, default=20,
                    help="Differences listed per row (default 20).")
+    p.add_argument("--threads", type=int, default=1,
+                   help="Worker processes for transcript alignment and auxiliary "
+                        "fastCDS map calls (default 1).")
+    p.add_argument("--genetic-code", type=int, default=1,
+                   help="NCBI genetic code ID for nuclear transcripts (default 1: Standard).")
+    p.add_argument("--mito-genetic-code", type=int, default=2,
+                   help="NCBI genetic code ID for mitochondrial contigs "
+                        "(default 2: Vertebrate Mitochondrial).")
+    p.add_argument("--mito-contig", action="append", default=[],
+                   help="Additional contig name(s) that use --mito-genetic-code (repeatable).")
+    p.add_argument("--allow-internal-recovery", action="store_true",
+                   help="Allow recovering domain_beyond_protein_length queries and "
+                        "renumbering shifted-start transcripts using validate's own "
+                        "internal alignment when --alignments is not given (requires "
+                        "a unique full-protein ORF match in the mRNA).")
     args = p.parse_args(argv)
     if not (args.proteins or args.transcripts or args.alignments):
         p.error("give --proteins and/or --transcripts / --alignments")
     if args.recover_beyond_length:
         p.error("--recover-beyond-length was removed in 2.5.0: recovery is automatic "
                 "with --proteins and --alignments")
+    if args.threads < 1:
+        p.error("--threads must be >= 1")
     try:
         scoring = tuple(float(x) for x in args.align_scoring.split(","))
         if len(scoring) != 4:
             raise ValueError
     except ValueError:
         p.error("--align-scoring takes four numbers: match,mismatch,gap_open,gap_extend")
+    try:
+        nuc_table = get_codon_table(args.genetic_code)
+        mito_table = get_codon_table(args.mito_genetic_code)
+    except ValueError as exc:
+        p.error(str(exc))
 
+    global _ACTIVE_TABLE, _ACTIVE_MITO_TABLE, _EXTRA_MITO_CONTIGS
+    prev_nuc, prev_mito, prev_extra = _ACTIVE_TABLE, _ACTIVE_MITO_TABLE, _EXTRA_MITO_CONTIGS
+    _ACTIVE_TABLE = nuc_table
+    _ACTIVE_MITO_TABLE = mito_table
+    _EXTRA_MITO_CONTIGS = set(args.mito_contig or ())
+    try:
+        return _run_validate(args, p, scoring, argv)
+    finally:
+        _ACTIVE_TABLE = prev_nuc
+        _ACTIVE_MITO_TABLE = prev_mito
+        _EXTRA_MITO_CONTIGS = prev_extra
+
+
+def _run_validate(args, p, scoring, argv) -> int:
+    threads = args.threads
+    allow_internal = bool(args.allow_internal_recovery)
     out_dir = args.out_dir or args.results
     os.makedirs(out_dir, exist_ok=True)
     if args.index and args.gtf:
@@ -3747,9 +4072,6 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"[validate] the run's annotation is not known: {note}", file=sys.stderr)
 
-    # The structure: the mRNA is aligned to the whole transcript, so the
-    # transcript checks need isoform_structure.tsv (the run's, or regenerated
-    # from the annotation); --proteins alone needs the CDS rows of either table.
     run_dir = args.results
     want_tx = bool(args.transcripts or args.alignments)
     seg = segment_file(run_dir, want_tx)
@@ -3761,21 +4083,19 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit(f"{run_dir} has no {need} and the run's annotation is not "
                              f"known{why}; pass --index (or --gtf) so the structure can be "
                              "regenerated")
-        run_dir = regenerate_structure(args.results, annotation, out_dir)
+        run_dir = regenerate_structure(args.results, annotation, out_dir, threads=threads)
         structure_source = f"{WORK_DIR}/structure"
     queries, has_utr = read_run(run_dir, want_tx)
     if want_tx and not has_utr:
         raise SystemExit(f"{run_dir}: no isoform_structure.tsv to align the transcripts to")
-    recovery = recovery_state(args.proteins, args.alignments, args.results)
+    recovery = recovery_state(args.proteins, args.alignments, args.results,
+                              allow_internal=allow_internal, transcripts=args.transcripts)
     recovered: list[Query] = []
     if recovery["active"]:
         recovered = recover_beyond_length(args.results, queries, annotation, out_dir,
-                                          counts=recovery)
+                                          counts=recovery, threads=threads)
     if not queries and not recovered:
         raise SystemExit("the run has no mapped queries to check")
-    # map's accepted queries and the recovered ones: transcripts and their
-    # other placements, protein rows (a transcript with recovered queries only has
-    # one too); the map_* check of validation_summary, map's queries only.
     all_queries = queries + recovered
 
     aliases = read_chrom_aliases(args.chrom_alias) if args.chrom_alias else None
@@ -3784,7 +4104,6 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[validate] {len(queries)} mapped queries, {len(genome.index)} contigs",
           file=sys.stderr)
 
-    # Other placements of the run's transcripts (other contigs), from the annotation.
     found = None
     if args.no_placements:
         pass
@@ -3829,9 +4148,6 @@ def main(argv: list[str] | None = None) -> int:
         label = "transcript" if args.transcripts else "transcript (from --alignments)"
         check_ids(label, needed, set(transcripts), sample, "--transcript-id-map")
 
-    # The other placements' summary rows are written as they are checked;
-    # their transcript rows are kept (one per placement) for the counts and
-    # the table.
     placement_checks = None
     placement_summary = None
     if found is not None:
@@ -3840,16 +4156,14 @@ def main(argv: list[str] | None = None) -> int:
         placement_checks = check_placements(
             all_queries, found, annotation, out_dir, genome, proteins, protein_map,
             transcripts, tx_map, alignments, scoring, args.max_positions,
-            recovery["active"], placement_summary)
+            recovery["active"], placement_summary,
+            threads=threads, allow_internal_recovery=allow_internal)
         placement_summary.close()
         if placement_checks is None:
-            os.remove(placement_summary.path)   # placements not checked
+            os.remove(placement_summary.path)
     tx_status: dict[str, str] = {}
     prot_status: dict[str, str] = {}
 
-    # One pass over the queries: validation_summary.tsv and
-    # validation_transcripts.tsv merge the --proteins and the --transcripts
-    # checks of each query; the BED and the differences need transcripts.
     pcheck = tcheck = None
     sources: Counter = Counter()
     if args.proteins:
@@ -3861,7 +4175,10 @@ def main(argv: list[str] | None = None) -> int:
         tcheck = TranscriptCheck(genome, transcripts, tx_map, proteins, protein_map,
                                  args.max_positions, alignments, scoring, sources,
                                  placement_counts(placement_checks, "transcript")
-                                 if placement_checks is not None else None, tx_status)
+                                 if placement_checks is not None else None, tx_status,
+                                 allow_internal_recovery=allow_internal)
+        if threads > 1:
+            tcheck.precompute(all_queries, threads)
     trows = TableSink(os.path.join(out_dir, TRANSCRIPTS_FILE), VALIDATION_TRANSCRIPT_HEADER,
                       ("genome_vs_protein", "genome_vs_mrna"))
     srows = TableSink(os.path.join(out_dir, SUMMARY_FILE), SUMMARY_HEADER,

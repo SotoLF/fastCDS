@@ -2,49 +2,117 @@
 #include "output_writer.hpp"
 #include "utils.hpp"
 #include <algorithm>
+#include <charconv>
 #include <cstdio>
+#include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
-#include <system_error>
+#include <iomanip>
 #include <sstream>
 #include <sys/stat.h>
-#include <ctime>
-#include <iomanip>
+#include <system_error>
 #include <vector>
 
 #ifdef USE_OPENMP
 #include <omp.h>
 #endif
 
+namespace output {
+
+// Fast buffered writer: formats rows into a 1 MiB in-memory buffer using
+// std::to_chars (avoiding locale-locked std::ostream overhead) and flushes
+// large contiguous blocks to disk.
+class FastWriter {
+public:
+    static constexpr size_t kFlushThreshold = 1 << 20; // 1 MiB
+
+    explicit FastWriter(const std::string& path) : path_(path) {
+        buf_.reserve(kFlushThreshold + 4096);
+        file_.open(path, std::ios::binary);
+    }
+
+    ~FastWriter() {
+        if (file_.is_open()) {
+            flush();
+            file_.close();
+        }
+    }
+
+    bool is_open() const { return file_.is_open(); }
+    const std::string& path() const { return path_; }
+
+    inline void flush() {
+        if (!buf_.empty() && file_.is_open()) {
+            file_.write(buf_.data(), static_cast<std::streamsize>(buf_.size()));
+            buf_.clear();
+        }
+    }
+
+    inline void maybe_flush() {
+        if (buf_.size() >= kFlushThreshold) flush();
+    }
+
+    inline void put(char c) { buf_.push_back(c); }
+    inline void str(const char* s) { buf_.append(s); }
+    inline void str(const std::string& s) { buf_.append(s); }
+    inline void str_or_na(const std::string& s) {
+        if (s.empty()) buf_.append("NA", 2);
+        else buf_.append(s);
+    }
+
+    inline void u32(uint32_t v) {
+        char tmp[16];
+        auto [ptr, ec] = std::to_chars(tmp, tmp + sizeof(tmp), v);
+        buf_.append(tmp, static_cast<size_t>(ptr - tmp));
+    }
+
+    inline void u32_or_na(uint32_t v) {
+        if (v == 0) buf_.append("NA", 2);
+        else u32(v);
+    }
+
+    inline void u64(size_t v) {
+        char tmp[32];
+        auto [ptr, ec] = std::to_chars(tmp, tmp + sizeof(tmp), v);
+        buf_.append(tmp, static_cast<size_t>(ptr - tmp));
+    }
+
+    inline void i64(long long v) {
+        char tmp[32];
+        auto [ptr, ec] = std::to_chars(tmp, tmp + sizeof(tmp), v);
+        buf_.append(tmp, static_cast<size_t>(ptr - tmp));
+    }
+
+    inline void dbl4(double v) {
+        char tmp[32];
+        int n = std::snprintf(tmp, sizeof(tmp), "%.4f", v);
+        if (n > 0) buf_.append(tmp, static_cast<size_t>(n));
+    }
+
+    ErrorCode close_checked() {
+        flush();
+        file_.close();
+        if (file_.fail()) {
+            std::cerr << "Error: could not write " << path_
+                      << " completely (disk full or I/O error)" << std::endl;
+            return ErrorCode::WRITE_ERROR;
+        }
+        std::cerr << "Wrote " << path_ << std::endl;
+        return ErrorCode::SUCCESS;
+    }
+
+private:
+    std::string path_;
+    std::ofstream file_;
+    std::string buf_;
+};
+
+} // namespace output
+
 namespace {
 
-// Stock ofstreams use a ~8 KB stdio buffer, which means a million-row TSV
-// hits write() ~hundreds of thousands of times. Bumping to 1 MiB cuts the
-// syscall count by ~100×; on NVMe SSDs that's a noticeable wall-time win
-// because each write() also entails a memcpy through the libc buffer.
-//
-// `pubsetbuf` must be called before the file is opened — that's why we
-// can't just do `std::ofstream f(path)` and tweak after.
-constexpr std::streamsize kWriteBufferBytes = 1 << 20;  // 1 MiB
-
-class BufferedOfstream : public std::ofstream {
-public:
-    explicit BufferedOfstream(const std::string& path)
-        : buf_(kWriteBufferBytes) {
-        rdbuf()->pubsetbuf(buf_.data(), static_cast<std::streamsize>(buf_.size()));
-        open(path);
-    }
-
-    // Without this, ~ofstream() runs AFTER buf_ destructs (derived members
-    // first, then base) — by then the filebuf is pointing at freed memory
-    // and the implicit flush writes garbage / nothing. Force the flush
-    // here while buf_ is still alive.
-    ~BufferedOfstream() override {
-        if (is_open()) close();
-    }
-private:
-    std::vector<char> buf_;
-};
+using output::FastWriter;
 
 bool ensure_dir(const std::string& dir) {
     struct stat st;
@@ -56,32 +124,6 @@ std::string join(const std::string& dir, const std::string& name) {
     if (dir.empty()) return name;
     if (dir.back() == '/') return dir + name;
     return dir + "/" + name;
-}
-
-// Close an output and check it was written whole: a failed write (disk full,
-// I/O error) leaves the stream failed, and close() fails if its final flush
-// does. "Wrote" is printed only for a complete file.
-ErrorCode close_checked(std::ofstream& f, const std::string& path) {
-    f.close();
-    if (f.fail()) {
-        std::cerr << "Error: could not write " << path
-                  << " completely (disk full or I/O error)" << std::endl;
-        return ErrorCode::WRITE_ERROR;
-    }
-    std::cerr << "Wrote " << path << std::endl;
-    return ErrorCode::SUCCESS;
-}
-
-void w_int_or_na(std::ostream& f, uint32_t v) {
-    if (v == 0) f << "NA"; else f << v;
-}
-
-void w_str_or_na(std::ostream& f, const std::string& s) {
-    if (s.empty()) f << "NA"; else f << s;
-}
-
-void w_double(std::ostream& f, double v) {
-    f << std::fixed << std::setprecision(4) << v;
 }
 
 std::string iso8601_now() {
@@ -97,7 +139,7 @@ std::string iso8601_now() {
     return buf;
 }
 
-std::string output_kind_to_string(OutputKind k) {
+const char* output_kind_to_cstr(OutputKind k) {
     switch (k) {
         case OutputKind::CODING:  return "coding";
         case OutputKind::INTRONS: return "introns";
@@ -108,24 +150,41 @@ std::string output_kind_to_string(OutputKind k) {
     return "unknown";
 }
 
-std::string bed_name(const DomainResult& r) {
-    std::ostringstream oss;
-    // Prefer the resolved protein id (set in summary) so ENST queries still
-    // get a meaningful name; fall back to the raw input.
+inline void write_bed_name(FastWriter& f, const DomainResult& r) {
     const std::string& pid = r.summary.protein_id.empty()
         ? r.domain.protein_id : r.summary.protein_id;
-    oss << pid;
-    if (!r.domain.domain_id.empty()) oss << "_" << r.domain.domain_id;
-    if (r.domain.has_domain()) oss << "_" << r.domain.start << "-" << r.domain.end;
-    else oss << "_no_domain";
-    return oss.str();
+    f.str(pid);
+    if (!r.domain.domain_id.empty()) { f.put('_'); f.str(r.domain.domain_id); }
+    if (r.domain.has_domain()) {
+        f.put('_'); f.u32(r.domain.start); f.put('-'); f.u32(r.domain.end);
+    } else {
+        f.str("_no_domain");
+    }
+}
+
+inline const char* plot_feature_cstr(PlotFeatureType t) {
+    switch (t) {
+        case PlotFeatureType::FIVE_PRIME_UTR:  return "five_prime_UTR";
+        case PlotFeatureType::CDS:             return "CDS";
+        case PlotFeatureType::THREE_PRIME_UTR: return "three_prime_UTR";
+        case PlotFeatureType::INTRON:          return "intron";
+        case PlotFeatureType::FRAMESHIFT_GAP:  return "frameshift_gap";
+        case PlotFeatureType::EXON:            return "exon";
+    }
+    return "unknown";
+}
+
+inline const char* overlap_kind_cstr(DomainOverlapKind k) {
+    switch (k) {
+        case DomainOverlapKind::NO:                         return "no";
+        case DomainOverlapKind::CODING_OVERLAP:             return "coding_overlap";
+        case DomainOverlapKind::INSIDE_DOMAIN_GENOMIC_SPAN: return "inside_domain_genomic_span";
+    }
+    return "no";
 }
 
 // ----- Headers ----------------------------------------------------------- //
 
-// One row per query, in reading order: the query and what it resolved to;
-// the requested range and how much of it map projected; where; the annotated
-// CDS of the transcript; the domain's exon / intron architecture.
 const char* kSummaryHeader =
 "input_id\tinput_id_type\tprotein_id\ttranscript_id\tgene_id\tgene_name\tchrom\tstrand\t"
 "aa_start\taa_end\trequested_length_nt\tmapped_length_nt\tmap_completeness\tmap_incomplete_reason\t"
@@ -134,7 +193,6 @@ const char* kSummaryHeader =
 "is_mane_select\tis_ensembl_canonical\t"
 "is_single_cds_segment\tn_introns_spanned\tspanned_intron_nt\tfraction_domain_in_largest_cds_segment\n";
 
-// Header + columns shared by isoform_structure.tsv, domain_cds_segments.tsv, domain_introns.tsv.
 const char* kFeatureTsvHeader =
 "input_id\tprotein_id\ttranscript_id\tgene_id\tgene_name\tchrom\tstrand\t"
 "is_mane_select\tis_ensembl_canonical\t"
@@ -145,9 +203,6 @@ const char* kFeatureTsvHeader =
 "overlaps_domain\tfraction_of_domain_in_cds_segment\tfraction_of_cds_segment_in_domain\t"
 "plot_group\n";
 
-// domain_span_with_introns.tsv: the rows of domain_span_with_introns.bed with
-// the query's identity and requested range, 1-based inclusive. The span's
-// metrics (lengths, segments, introns) are in the summary.
 const char* kSpanTsvHeader =
 "input_id\tprotein_id\ttranscript_id\tgene_id\tgene_name\tchrom\tstrand\t"
 "aa_start\taa_end\tspan_genomic_start\tspan_genomic_end\n";
@@ -156,239 +211,251 @@ const char* kUnmappedHeader =
 "input_id\tprotein_id\taa_start\taa_end\tdomain_id\treason\n";
 
 // ----- Per-result append helpers ----------------------------------------- //
-// Each helper writes the rows produced by ONE DomainResult to the given
-// stream. They are shared by both the one-shot write_all() path and the
-// streaming StreamingWriter so that the on-disk format stays identical.
 
-void append_summary_row(std::ostream& f, const DomainResult& r) {
+void append_summary_row(FastWriter& f, const DomainResult& r) {
     const bool range = r.domain.has_domain();
     if (!r.mapped) {
-        // Refused query: what map had resolved before refusing it (ids
-        // version stripped, as in every other row and in unmapped_domains.tsv;
-        // see DomainResult::refused_known); NA for the rest.
         const auto& k = r.summary;
         const bool cds = r.refused_known >= 2;
-        f << r.domain.input_id << "\t";
-        w_str_or_na(f, r.refused_known >= 1 ? k.input_id_type : std::string());
-        f << "\t"; w_str_or_na(f, r.unmapped.protein_id);
-        f << "\t"; w_str_or_na(f, r.unmapped.transcript_id);
+        f.str(r.domain.input_id); f.put('\t');
+        f.str_or_na(r.refused_known >= 1 ? k.input_id_type : std::string());
+        f.put('\t'); f.str_or_na(r.unmapped.protein_id);
+        f.put('\t'); f.str_or_na(r.unmapped.transcript_id);
         if (cds) {
-            f << "\t"; w_str_or_na(f, k.gene_id);
-            f << "\t"; w_str_or_na(f, k.gene_name);
-            f << "\t" << k.chrom << "\t" << k.strand << "\t";
+            f.put('\t'); f.str_or_na(k.gene_id);
+            f.put('\t'); f.str_or_na(k.gene_name);
+            f.put('\t'); f.str(k.chrom); f.put('\t'); f.put(k.strand); f.put('\t');
         } else {
-            f << "\tNA\tNA\tNA\tNA\t";
+            f.str("\tNA\tNA\tNA\tNA\t");
         }
         if (range) {
-            f << r.domain.start << "\t" << r.domain.end
-              << "\t" << ((r.domain.end - r.domain.start + 1) * 3) << "\t0";
+            f.u32(r.domain.start); f.put('\t'); f.u32(r.domain.end);
+            f.put('\t'); f.u32((r.domain.end - r.domain.start + 1) * 3);
+            f.str("\t0");
         } else {
-            f << "NA\tNA\tNA\tNA";
+            f.str("NA\tNA\tNA\tNA");
         }
-        f << "\tunmapped\t" << r.unmapped.reason
-          << "\tNA\tNA\t0";                                  // coordinates, segments
-        if (cds) {                                             // CDS of the GTF
-            f << "\t" << k.protein_length_aa
-              << "\t" << static_cast<int>(k.cds_start_phase)
-              << "\t"; w_str_or_na(f, k.cds_incomplete);
-            f << "\t" << (k.cds_length_mismatch ? "true" : "false")
-              << "\t" << static_cast<int>(k.cds_nt_remainder)
-              << "\t" << tribool_to_string(k.is_mane_select)
-              << "\t" << tribool_to_string(k.is_ensembl_canonical);
+        f.str("\tunmapped\t"); f.str(r.unmapped.reason);
+        f.str("\tNA\tNA\t0");
+        if (cds) {
+            f.put('\t'); f.u32(k.protein_length_aa);
+            f.put('\t'); f.u32(k.cds_start_phase);
+            f.put('\t'); f.str_or_na(k.cds_incomplete);
+            f.put('\t'); f.str(k.cds_length_mismatch ? "true" : "false");
+            f.put('\t'); f.u32(k.cds_nt_remainder);
+            f.put('\t'); f.str(tribool_to_string(k.is_mane_select));
+            f.put('\t'); f.str(tribool_to_string(k.is_ensembl_canonical));
         } else {
-            f << "\tNA\tNA\tNA\tNA\tNA\tNA\tNA";
+            f.str("\tNA\tNA\tNA\tNA\tNA\tNA\tNA");
         }
-        f << "\tNA\tNA\tNA\tNA\n";                           // architecture
+        f.str("\tNA\tNA\tNA\tNA\n");
+        f.maybe_flush();
         return;
     }
+
     const auto& s = r.summary;
-    f << s.input_id << "\t";
-    w_str_or_na(f, s.input_id_type);
-    f << "\t"; w_str_or_na(f, s.protein_id);
-    f << "\t" << s.transcript_id << "\t";
-    w_str_or_na(f, s.gene_id);
-    f << "\t"; w_str_or_na(f, s.gene_name);
-    f << "\t" << s.chrom << "\t" << s.strand << "\t";
-    // requested range and its projection. map_completeness /
-    // map_incomplete_reason come from fully_mapped: complete, partial (range
-    // clipped by the annotated CDS: past its end, or on the partial first
-    // codon), structure_only (no aa range).
+    f.str(s.input_id); f.put('\t');
+    f.str_or_na(s.input_id_type); f.put('\t');
+    f.str_or_na(s.protein_id); f.put('\t');
+    f.str(s.transcript_id); f.put('\t');
+    f.str_or_na(s.gene_id); f.put('\t');
+    f.str_or_na(s.gene_name); f.put('\t');
+    f.str(s.chrom); f.put('\t'); f.put(s.strand); f.put('\t');
+
     if (s.no_domain_mode) {
-        f << "NA\tNA\tNA\tNA\tstructure_only\t-\tNA\tNA\tNA";
+        f.str("NA\tNA\tNA\tNA\tstructure_only\t-\tNA\tNA\tNA");
     } else {
-        f << s.aa_start << "\t" << s.aa_end
-          << "\t" << s.domain_length_nt << "\t" << s.mapped_length_nt
-          << "\t" << (s.fully_mapped ? "complete\t-" : "partial\tgtf_incomplete")
-          << "\t" << s.domain_genomic_start << "\t" << s.domain_genomic_end
-          << "\t" << s.n_coding_segments;
+        f.u32(s.aa_start); f.put('\t'); f.u32(s.aa_end); f.put('\t');
+        f.u32(s.domain_length_nt); f.put('\t'); f.u32(s.mapped_length_nt); f.put('\t');
+        f.str(s.fully_mapped ? "complete\t-" : "partial\tgtf_incomplete"); f.put('\t');
+        f.u32(s.domain_genomic_start); f.put('\t'); f.u32(s.domain_genomic_end); f.put('\t');
+        f.u32(s.n_coding_segments);
     }
-    // the annotated CDS of the transcript
-    f << "\t" << s.protein_length_aa
-      << "\t" << static_cast<int>(s.cds_start_phase)
-      << "\t"; w_str_or_na(f, s.cds_incomplete);
-    f << "\t" << (s.cds_length_mismatch ? "true" : "false")
-      << "\t" << static_cast<int>(s.cds_nt_remainder)
-      << "\t" << tribool_to_string(s.is_mane_select)
-      << "\t" << tribool_to_string(s.is_ensembl_canonical);
-    // the domain's architecture. NA for no-domain queries (nothing to count).
+
+    f.put('\t'); f.u32(s.protein_length_aa);
+    f.put('\t'); f.u32(s.cds_start_phase);
+    f.put('\t'); f.str_or_na(s.cds_incomplete);
+    f.put('\t'); f.str(s.cds_length_mismatch ? "true" : "false");
+    f.put('\t'); f.u32(s.cds_nt_remainder);
+    f.put('\t'); f.str(tribool_to_string(s.is_mane_select));
+    f.put('\t'); f.str(tribool_to_string(s.is_ensembl_canonical));
+
     if (s.no_domain_mode) {
-        f << "\tNA\tNA\tNA\tNA";
+        f.str("\tNA\tNA\tNA\tNA\n");
     } else {
-        f << "\t" << (s.is_single_cds_segment ? "true" : "false")
-          << "\t" << s.n_introns_spanned
-          << "\t" << s.intron_burden_nt
-          << "\t"; w_double(f, s.fraction_domain_in_largest_cds_segment);
+        f.put('\t'); f.str(s.is_single_cds_segment ? "true" : "false");
+        f.put('\t'); f.u32(s.n_introns_spanned);
+        f.put('\t'); f.u32(s.intron_burden_nt);
+        f.put('\t'); f.dbl4(s.fraction_domain_in_largest_cds_segment);
+        f.put('\n');
     }
-    f << "\n";
+    f.maybe_flush();
 }
 
-void write_feature_tsv_row(std::ostream& f, const IsoformSegmentRow& s) {
-    f << s.input_id << "\t";
-    w_str_or_na(f, s.protein_id); f << "\t";
-    w_str_or_na(f, s.transcript_id); f << "\t";
-    w_str_or_na(f, s.gene_id); f << "\t";
-    w_str_or_na(f, s.gene_name); f << "\t";
-    f << s.chrom << "\t" << s.strand << "\t"
-      << tribool_to_string(s.is_mane_select) << "\t"
-      << tribool_to_string(s.is_ensembl_canonical) << "\t"
-      << plot_feature_to_string(s.feature_type) << "\t"
-      << s.feature_id << "\t"
-      << s.feature_part << "\t";
-    w_int_or_na(f, s.exon_number); f << "\t"
-      << s.feature_genomic_start << "\t" << s.feature_genomic_end << "\t"
-      << s.feature_length_nt << "\t"
-      << s.feature_order_genomic << "\t" << s.feature_order_transcript << "\t";
+void write_feature_tsv_row(FastWriter& f, const IsoformSegmentRow& s) {
+    f.str(s.input_id); f.put('\t');
+    f.str_or_na(s.protein_id); f.put('\t');
+    f.str_or_na(s.transcript_id); f.put('\t');
+    f.str_or_na(s.gene_id); f.put('\t');
+    f.str_or_na(s.gene_name); f.put('\t');
+    f.str(s.chrom); f.put('\t'); f.put(s.strand); f.put('\t');
+    f.str(tribool_to_string(s.is_mane_select)); f.put('\t');
+    f.str(tribool_to_string(s.is_ensembl_canonical)); f.put('\t');
+    f.str(plot_feature_cstr(s.feature_type)); f.put('\t');
+    f.str(s.feature_id); f.put('\t');
+    f.u32(s.feature_part); f.put('\t');
+    f.u32_or_na(s.exon_number); f.put('\t');
+    f.u32(s.feature_genomic_start); f.put('\t');
+    f.u32(s.feature_genomic_end); f.put('\t');
+    f.u32(s.feature_length_nt); f.put('\t');
+    f.u32(s.feature_order_genomic); f.put('\t');
+    f.u32(s.feature_order_transcript); f.put('\t');
     if (s.has_cds_coords) {
-        f << s.cds_nt_start << "\t" << s.cds_nt_end << "\t"
-          << s.aa_start_encoded << "\t" << s.aa_end_encoded;
+        f.u32(s.cds_nt_start); f.put('\t');
+        f.u32(s.cds_nt_end); f.put('\t');
+        f.u32(s.aa_start_encoded); f.put('\t');
+        f.u32(s.aa_end_encoded);
     } else {
-        f << "NA\tNA\tNA\tNA";
+        f.str("NA\tNA\tNA\tNA");
     }
-    f << "\t";
-    if (s.no_domain_mode) f << "NA";
-    else f << overlap_kind_to_string(s.overlap);
-    f << "\t";
+    f.put('\t');
+    if (s.no_domain_mode) f.str("NA");
+    else f.str(overlap_kind_cstr(s.overlap));
+    f.put('\t');
     if (!s.no_domain_mode && s.has_overlap_coords) {
-        w_double(f, s.fraction_of_domain_in_cds_segment); f << "\t";
-        w_double(f, s.fraction_of_cds_segment_in_domain);
+        f.dbl4(s.fraction_of_domain_in_cds_segment); f.put('\t');
+        f.dbl4(s.fraction_of_cds_segment_in_domain);
     } else {
-        f << "NA\tNA";
+        f.str("NA\tNA");
     }
-    f << "\t" << s.plot_group << "\n";
+    f.put('\t'); f.str(s.plot_group); f.put('\n');
+    f.maybe_flush();
 }
 
-void append_isoform_rows(std::ostream& f, const DomainResult& r) {
+void append_isoform_rows(FastWriter& f, const DomainResult& r) {
     if (!r.mapped) return;
     for (const auto& s : r.isoform_segments) write_feature_tsv_row(f, s);
 }
 
-void append_coding_rows(std::ostream& f, const DomainResult& r) {
+void append_coding_rows(FastWriter& f, const DomainResult& r) {
     if (!r.mapped) return;
     for (const auto& s : r.isoform_segments) {
         if (s.feature_type == PlotFeatureType::CDS) write_feature_tsv_row(f, s);
     }
 }
 
-void append_introns_rows(std::ostream& f, const DomainResult& r) {
+void append_introns_rows(FastWriter& f, const DomainResult& r) {
     if (!r.mapped) return;
     for (const auto& s : r.isoform_segments) {
         if (s.feature_type == PlotFeatureType::INTRON) write_feature_tsv_row(f, s);
     }
 }
 
-void append_coding_bed_rows(std::ostream& f, const DomainResult& r) {
+void append_coding_bed_rows(FastWriter& f, const DomainResult& r) {
     if (!r.mapped || r.no_domain_mode) return;
-    std::string name = bed_name(r);
     for (const auto& s : r.isoform_segments) {
         if (s.feature_type != PlotFeatureType::CDS) continue;
         if (s.overlap != DomainOverlapKind::CODING_OVERLAP) continue;
-        f << s.chrom << "\t" << (s.feature_genomic_start - 1) << "\t" << s.feature_genomic_end
-          << "\t" << name << "\t0\t" << s.strand << "\n";
+        f.str(s.chrom); f.put('\t');
+        f.u32(s.feature_genomic_start - 1); f.put('\t');
+        f.u32(s.feature_genomic_end); f.put('\t');
+        write_bed_name(f, r);
+        f.str("\t0\t"); f.put(s.strand); f.put('\n');
+        f.maybe_flush();
     }
 }
 
-void append_introns_bed_rows(std::ostream& f, const DomainResult& r) {
+void append_introns_bed_rows(FastWriter& f, const DomainResult& r) {
     if (!r.mapped || r.no_domain_mode) return;
-    std::string name = bed_name(r);
     for (const auto& s : r.isoform_segments) {
         if (s.feature_type != PlotFeatureType::INTRON) continue;
         if (s.overlap != DomainOverlapKind::INSIDE_DOMAIN_GENOMIC_SPAN) continue;
-        f << s.chrom << "\t" << (s.feature_genomic_start - 1) << "\t" << s.feature_genomic_end
-          << "\t" << name << "\t0\t" << s.strand << "\n";
+        f.str(s.chrom); f.put('\t');
+        f.u32(s.feature_genomic_start - 1); f.put('\t');
+        f.u32(s.feature_genomic_end); f.put('\t');
+        write_bed_name(f, r);
+        f.str("\t0\t"); f.put(s.strand); f.put('\n');
+        f.maybe_flush();
     }
 }
 
-void append_span_bed_row(std::ostream& f, const DomainResult& r) {
+void append_span_bed_row(FastWriter& f, const DomainResult& r) {
     if (!r.mapped || !r.has_span) return;
-    std::string name = bed_name(r);
     const auto& s = r.span;
-    f << s.chrom << "\t" << (s.genomic_start - 1) << "\t" << s.genomic_end
-      << "\t" << name << "\t0\t" << s.strand << "\n";
+    f.str(s.chrom); f.put('\t');
+    f.u32(s.genomic_start - 1); f.put('\t');
+    f.u32(s.genomic_end); f.put('\t');
+    write_bed_name(f, r);
+    f.str("\t0\t"); f.put(s.strand); f.put('\n');
+    f.maybe_flush();
 }
 
-void append_span_tsv_row(std::ostream& f, const DomainResult& r) {
+void append_span_tsv_row(FastWriter& f, const DomainResult& r) {
     if (!r.mapped || !r.has_span) return;
     const auto& s = r.summary;
-    f << s.input_id << "\t";
-    w_str_or_na(f, s.protein_id);
-    f << "\t" << s.transcript_id << "\t";
-    w_str_or_na(f, s.gene_id);
-    f << "\t"; w_str_or_na(f, s.gene_name);
-    f << "\t" << r.span.chrom << "\t" << r.span.strand << "\t";
-    if (s.no_domain_mode) f << "NA\tNA";
-    else f << s.aa_start << "\t" << s.aa_end;
-    f << "\t" << r.span.genomic_start << "\t" << r.span.genomic_end << "\n";
+    f.str(s.input_id); f.put('\t');
+    f.str_or_na(s.protein_id); f.put('\t');
+    f.str(s.transcript_id); f.put('\t');
+    f.str_or_na(s.gene_id); f.put('\t');
+    f.str_or_na(s.gene_name); f.put('\t');
+    f.str(r.span.chrom); f.put('\t'); f.put(r.span.strand); f.put('\t');
+    if (s.no_domain_mode) f.str("NA\tNA");
+    else { f.u32(s.aa_start); f.put('\t'); f.u32(s.aa_end); }
+    f.put('\t'); f.u32(r.span.genomic_start);
+    f.put('\t'); f.u32(r.span.genomic_end); f.put('\n');
+    f.maybe_flush();
 }
 
-// isoform_structure.bed: the transcript of every mapped query (structure-only
-// ones included) as one BED12 row: blocks are the exons (the 5'UTR / CDS /
-// 3'UTR rows of isoform_structure.tsv, adjacent and overlapping pieces
-// joined), introns the gaps between them, thickStart..thickEnd the CDS.
-void append_isoform_bed_row(std::ostream& f, const DomainResult& r) {
+void append_isoform_bed_row(FastWriter& f, const DomainResult& r) {
     if (!r.mapped) return;
     std::vector<std::pair<uint32_t, uint32_t>> blocks;
+    blocks.reserve(r.isoform_segments.size());
     uint32_t cds_lo = 0, cds_hi = 0;
-    std::string chrom;
+    const std::string* chrom = nullptr;
     char strand = '.';
     for (const auto& s : r.isoform_segments) {
         if (s.feature_type == PlotFeatureType::INTRON) continue;
         blocks.emplace_back(s.feature_genomic_start, s.feature_genomic_end);
-        chrom = s.chrom;
+        chrom = &s.chrom;
         strand = s.strand;
         if (s.feature_type == PlotFeatureType::CDS) {
             if (cds_lo == 0 || s.feature_genomic_start < cds_lo) cds_lo = s.feature_genomic_start;
             if (s.feature_genomic_end > cds_hi) cds_hi = s.feature_genomic_end;
         }
     }
-    if (blocks.empty()) return;
+    if (blocks.empty() || !chrom) return;
     std::sort(blocks.begin(), blocks.end());
     std::vector<std::pair<uint32_t, uint32_t>> merged;
+    merged.reserve(blocks.size());
     for (const auto& b : blocks) {
         if (!merged.empty() && b.first <= merged.back().second + 1)
             merged.back().second = std::max(merged.back().second, b.second);
         else
             merged.push_back(b);
     }
-    const uint32_t start = merged.front().first - 1;   // 0-based
-    const uint32_t end = merged.back().second;          // half-open
+    const uint32_t start = merged.front().first - 1;
+    const uint32_t end = merged.back().second;
     const uint32_t thick_start = cds_lo ? cds_lo - 1 : start;
     const uint32_t thick_end = cds_lo ? cds_hi : start;
-    f << chrom << "\t" << start << "\t" << end << "\t" << bed_name(r) << "\t0\t"
-      << strand << "\t" << thick_start << "\t" << thick_end << "\t0,0,255\t"
-      << merged.size() << "\t";
+    f.str(*chrom); f.put('\t'); f.u32(start); f.put('\t'); f.u32(end); f.put('\t');
+    write_bed_name(f, r);
+    f.str("\t0\t"); f.put(strand); f.put('\t');
+    f.u32(thick_start); f.put('\t'); f.u32(thick_end);
+    f.str("\t0,0,255\t"); f.u64(merged.size()); f.put('\t');
     for (size_t i = 0; i < merged.size(); ++i) {
-        if (i) f << ",";
-        f << (merged[i].second - merged[i].first + 1);
+        if (i) f.put(',');
+        f.u32(merged[i].second - merged[i].first + 1);
     }
-    f << ",\t";
+    f.str(",\t");
     for (size_t i = 0; i < merged.size(); ++i) {
-        if (i) f << ",";
-        f << (merged[i].first - 1 - start);
+        if (i) f.put(',');
+        f.u32(merged[i].first - 1 - start);
     }
-    f << ",\n";
+    f.str(",\n");
+    f.maybe_flush();
 }
 
-void append_bed12_row(std::ostream& f, const DomainResult& r) {
+void append_bed12_row(FastWriter& f, const DomainResult& r) {
     if (!r.mapped || r.no_domain_mode || !r.has_span) return;
     std::vector<std::pair<uint32_t, uint32_t>> blocks;
     for (const auto& s : r.isoform_segments) {
@@ -400,11 +467,8 @@ void append_bed12_row(std::ostream& f, const DomainResult& r) {
     }
     if (blocks.empty()) return;
     std::sort(blocks.begin(), blocks.end());
-    // BED12 blocks must not overlap: coding_overlap rows of two CDS lines that
-    // share a genome base (a -1 programmed frameshift, PEG10) give two blocks
-    // over that base. Merge overlapping blocks only (adjacent ones stay apart);
-    // the coding rows in domain_cds_segments keep both.
     std::vector<std::pair<uint32_t, uint32_t>> merged;
+    merged.reserve(blocks.size());
     for (const auto& b : blocks) {
         if (!merged.empty() && b.first <= merged.back().second)
             merged.back().second = std::max(merged.back().second, b.second);
@@ -413,222 +477,179 @@ void append_bed12_row(std::ostream& f, const DomainResult& r) {
     }
     blocks.swap(merged);
 
-    uint32_t chrom_start = r.span.genomic_start - 1; // 0-based
-    uint32_t chrom_end   = r.span.genomic_end;       // half-open
-    std::string name = bed_name(r);
-    f << r.span.chrom << "\t" << chrom_start << "\t" << chrom_end << "\t"
-      << name << "\t0\t" << r.span.strand << "\t"
-      << chrom_start << "\t" << chrom_end << "\t"
-      << "255,0,0\t" << blocks.size() << "\t";
+    uint32_t chrom_start = r.span.genomic_start - 1;
+    uint32_t chrom_end   = r.span.genomic_end;
+    f.str(r.span.chrom); f.put('\t'); f.u32(chrom_start); f.put('\t'); f.u32(chrom_end); f.put('\t');
+    write_bed_name(f, r);
+    f.str("\t0\t"); f.put(r.span.strand); f.put('\t');
+    f.u32(chrom_start); f.put('\t'); f.u32(chrom_end);
+    f.str("\t255,0,0\t"); f.u64(blocks.size()); f.put('\t');
     for (size_t i = 0; i < blocks.size(); ++i) {
-        if (i) f << ",";
-        f << (blocks[i].second - blocks[i].first + 1);
+        if (i) f.put(',');
+        f.u32(blocks[i].second - blocks[i].first + 1);
     }
-    f << ",\t";
+    f.str(",\t");
     for (size_t i = 0; i < blocks.size(); ++i) {
-        if (i) f << ",";
-        f << (blocks[i].first - 1 - chrom_start);
+        if (i) f.put(',');
+        f.u32(blocks[i].first - 1 - chrom_start);
     }
-    f << ",\n";
+    f.str(",\n");
+    f.maybe_flush();
 }
 
-void append_unmapped_row(std::ostream& f, const DomainResult& r) {
+void append_unmapped_row(FastWriter& f, const DomainResult& r) {
     if (r.mapped) return;
     const auto& u = r.unmapped;
-    f << u.input_id << "\t";
-    w_str_or_na(f, u.protein_id);     // NA (not empty) for a non-coding transcript
-    f << "\t";
-    if (r.domain.has_domain()) f << u.aa_start << "\t" << u.aa_end;
-    else f << "NA\tNA";
-    f << "\t";
-    w_str_or_na(f, u.domain_id);
-    f << "\t" << u.reason << "\n";
+    f.str(u.input_id); f.put('\t');
+    f.str_or_na(u.protein_id); f.put('\t');
+    if (r.domain.has_domain()) { f.u32(u.aa_start); f.put('\t'); f.u32(u.aa_end); }
+    else f.str("NA\tNA");
+    f.put('\t');
+    f.str_or_na(u.domain_id); f.put('\t');
+    f.str(u.reason); f.put('\n');
+    f.maybe_flush();
 }
 
-void write_metadata_file(std::ostream& f,
+void write_metadata_file(FastWriter& f,
                          OutputKind kind, bool bed12,
                          size_t total, size_t mapped,
                          size_t unmapped, size_t no_domain,
                          const output::RunInfo& info) {
     using output::json_string;
-    f << "{\n";
-    f << "  \"tool\": \"fastCDS\",\n";
-    f << "  \"version\": \"" << FASTCDS_VERSION << "\",\n";
-    f << "  \"command\": \"map\",\n";
-    f << "  \"timestamp_utc\": \"" << iso8601_now() << "\",\n";
-    f << "  \"output_kind\": \"" << output_kind_to_string(kind) << "\",\n";
-    f << "  \"bed12\": " << (bed12 ? "true" : "false") << ",\n";
-    f << "  \"annotation_source\": " << json_string(info.annotation_source) << ",\n";
-    f << "  \"annotation_kind\": " << json_string(info.annotation_kind) << ",\n";
-    f << "  \"annotation_size_bytes\": ";
-    if (info.annotation_size_bytes >= 0) f << info.annotation_size_bytes; else f << "null";
-    f << ",\n";
-    f << "  \"index_format_version\": ";
-    if (info.index_format_version > 0) f << info.index_format_version; else f << "null";
-    f << ",\n";
-    f << "  \"coordinate_conventions\": {\n";
-    f << "    \"bed\": \"0-based half-open\",\n";
-    f << "    \"tsv\": \"1-based inclusive (genomic and CDS nt)\",\n";
-    f << "    \"aa\": \"1-based inclusive\"\n";
-    f << "  },\n";
-    f << "  \"query_counts\": { \"total\": " << total
-      << ", \"mapped\": " << mapped
-      << ", \"unmapped\": " << unmapped
-      << ", \"no_domain_mode\": " << no_domain << " },\n";
-    f << "  \"cli\": [";
+    f.str("{\n");
+    f.str("  \"tool\": \"fastCDS\",\n");
+    f.str("  \"version\": \""); f.str(FASTCDS_VERSION); f.str("\",\n");
+    f.str("  \"command\": \"map\",\n");
+    f.str("  \"timestamp_utc\": \""); f.str(iso8601_now()); f.str("\",\n");
+    f.str("  \"output_kind\": \""); f.str(output_kind_to_cstr(kind)); f.str("\",\n");
+    f.str("  \"bed12\": "); f.str(bed12 ? "true" : "false"); f.str(",\n");
+    f.str("  \"annotation_source\": "); f.str(json_string(info.annotation_source)); f.str(",\n");
+    f.str("  \"annotation_kind\": "); f.str(json_string(info.annotation_kind)); f.str(",\n");
+    f.str("  \"annotation_size_bytes\": ");
+    if (info.annotation_size_bytes >= 0) f.i64(info.annotation_size_bytes); else f.str("null");
+    f.str(",\n");
+    f.str("  \"index_format_version\": ");
+    if (info.index_format_version > 0) f.u32(info.index_format_version); else f.str("null");
+    f.str(",\n");
+    f.str("  \"coordinate_conventions\": {\n");
+    f.str("    \"bed\": \"0-based half-open\",\n");
+    f.str("    \"tsv\": \"1-based inclusive (genomic and CDS nt)\",\n");
+    f.str("    \"aa\": \"1-based inclusive\"\n");
+    f.str("  },\n");
+    f.str("  \"query_counts\": { \"total\": "); f.u64(total);
+    f.str(", \"mapped\": "); f.u64(mapped);
+    f.str(", \"unmapped\": "); f.u64(unmapped);
+    f.str(", \"no_domain_mode\": "); f.u64(no_domain); f.str(" },\n");
+    f.str("  \"cli\": [");
     for (size_t i = 0; i < info.cli.size(); ++i) {
-        if (i) f << ", ";
-        f << json_string(info.cli[i]);
+        if (i) f.str(", ");
+        f.str(json_string(info.cli[i]));
     }
-    f << "]\n";
-    f << "}\n";
+    f.str("]\n");
+    f.str("}\n");
 }
 
-// ----- One-shot writers (delegate to the per-result helpers) ------------- //
-// Each writer is a simple sequential loop. The caller's `parallel sections`
-// in write_all() runs the 7+ files concurrently on different threads, which
-// is where the speedup actually comes from at scale.
-//
-// (An earlier per-thread-buffer experiment was reverted: when called from
-// inside `parallel sections`, OpenMP nested parallelism is off by default,
-// so the inner parallel collapsed to single-threaded and added overhead
-// without gain. See git history for the failed prototype.)
+// ----- One-shot writers -------------------------------------------------- //
 
 ErrorCode write_summary(const std::string& path, const std::vector<DomainResult>& results) {
-    BufferedOfstream f(path);
-    if (!f.is_open()) {
-        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
-        return ErrorCode::FILE_NOT_FOUND;
-    }
-    f << kSummaryHeader;
+    FastWriter f(path);
+    if (!f.is_open()) { std::cerr << "Error: cannot open " << path << " for writing" << std::endl; return ErrorCode::FILE_NOT_FOUND; }
+    f.str(kSummaryHeader);
     for (const auto& r : results) append_summary_row(f, r);
-    return close_checked(f, path);
+    return f.close_checked();
 }
 
 ErrorCode write_isoform_tsv(const std::string& path, const std::vector<DomainResult>& results) {
-    BufferedOfstream f(path);
-    if (!f.is_open()) {
-        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
-        return ErrorCode::FILE_NOT_FOUND;
-    }
-    f << kFeatureTsvHeader;
+    FastWriter f(path);
+    if (!f.is_open()) { std::cerr << "Error: cannot open " << path << " for writing" << std::endl; return ErrorCode::FILE_NOT_FOUND; }
+    f.str(kFeatureTsvHeader);
     for (const auto& r : results) append_isoform_rows(f, r);
-    return close_checked(f, path);
+    return f.close_checked();
 }
 
 ErrorCode write_coding_tsv(const std::string& path, const std::vector<DomainResult>& results) {
-    BufferedOfstream f(path);
-    if (!f.is_open()) {
-        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
-        return ErrorCode::FILE_NOT_FOUND;
-    }
-    f << kFeatureTsvHeader;
+    FastWriter f(path);
+    if (!f.is_open()) { std::cerr << "Error: cannot open " << path << " for writing" << std::endl; return ErrorCode::FILE_NOT_FOUND; }
+    f.str(kFeatureTsvHeader);
     for (const auto& r : results) append_coding_rows(f, r);
-    return close_checked(f, path);
+    return f.close_checked();
 }
 
 ErrorCode write_introns_tsv(const std::string& path, const std::vector<DomainResult>& results) {
-    BufferedOfstream f(path);
-    if (!f.is_open()) {
-        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
-        return ErrorCode::FILE_NOT_FOUND;
-    }
-    f << kFeatureTsvHeader;
+    FastWriter f(path);
+    if (!f.is_open()) { std::cerr << "Error: cannot open " << path << " for writing" << std::endl; return ErrorCode::FILE_NOT_FOUND; }
+    f.str(kFeatureTsvHeader);
     for (const auto& r : results) append_introns_rows(f, r);
-    return close_checked(f, path);
+    return f.close_checked();
 }
 
 ErrorCode write_coding_bed(const std::string& path, const std::vector<DomainResult>& results) {
-    BufferedOfstream f(path);
-    if (!f.is_open()) {
-        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
-        return ErrorCode::FILE_NOT_FOUND;
-    }
+    FastWriter f(path);
+    if (!f.is_open()) { std::cerr << "Error: cannot open " << path << " for writing" << std::endl; return ErrorCode::FILE_NOT_FOUND; }
     for (const auto& r : results) append_coding_bed_rows(f, r);
-    return close_checked(f, path);
+    return f.close_checked();
 }
 
 ErrorCode write_introns_bed(const std::string& path, const std::vector<DomainResult>& results) {
-    BufferedOfstream f(path);
-    if (!f.is_open()) {
-        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
-        return ErrorCode::FILE_NOT_FOUND;
-    }
+    FastWriter f(path);
+    if (!f.is_open()) { std::cerr << "Error: cannot open " << path << " for writing" << std::endl; return ErrorCode::FILE_NOT_FOUND; }
     for (const auto& r : results) append_introns_bed_rows(f, r);
-    return close_checked(f, path);
+    return f.close_checked();
 }
 
 ErrorCode write_bed12(const std::string& path, const std::vector<DomainResult>& results) {
-    BufferedOfstream f(path);
-    if (!f.is_open()) {
-        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
-        return ErrorCode::FILE_NOT_FOUND;
-    }
+    FastWriter f(path);
+    if (!f.is_open()) { std::cerr << "Error: cannot open " << path << " for writing" << std::endl; return ErrorCode::FILE_NOT_FOUND; }
     for (const auto& r : results) append_bed12_row(f, r);
-    return close_checked(f, path);
+    return f.close_checked();
 }
 
 ErrorCode write_span_tsv(const std::string& path, const std::vector<DomainResult>& results) {
-    BufferedOfstream f(path);
-    if (!f.is_open()) {
-        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
-        return ErrorCode::FILE_NOT_FOUND;
-    }
-    f << kSpanTsvHeader;
+    FastWriter f(path);
+    if (!f.is_open()) { std::cerr << "Error: cannot open " << path << " for writing" << std::endl; return ErrorCode::FILE_NOT_FOUND; }
+    f.str(kSpanTsvHeader);
     for (const auto& r : results) append_span_tsv_row(f, r);
-    return close_checked(f, path);
+    return f.close_checked();
 }
 
 ErrorCode write_isoform_bed(const std::string& path, const std::vector<DomainResult>& results) {
-    BufferedOfstream f(path);
-    if (!f.is_open()) {
-        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
-        return ErrorCode::FILE_NOT_FOUND;
-    }
+    FastWriter f(path);
+    if (!f.is_open()) { std::cerr << "Error: cannot open " << path << " for writing" << std::endl; return ErrorCode::FILE_NOT_FOUND; }
     for (const auto& r : results) append_isoform_bed_row(f, r);
-    return close_checked(f, path);
+    return f.close_checked();
 }
 
 ErrorCode write_span_bed(const std::string& path, const std::vector<DomainResult>& results) {
-    BufferedOfstream f(path);
-    if (!f.is_open()) {
-        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
-        return ErrorCode::FILE_NOT_FOUND;
-    }
+    FastWriter f(path);
+    if (!f.is_open()) { std::cerr << "Error: cannot open " << path << " for writing" << std::endl; return ErrorCode::FILE_NOT_FOUND; }
     for (const auto& r : results) append_span_bed_row(f, r);
-    return close_checked(f, path);
+    return f.close_checked();
 }
 
 ErrorCode write_unmapped(const std::string& path, const std::vector<DomainResult>& results) {
     bool any = false;
     for (const auto& r : results) if (!r.mapped) { any = true; break; }
     if (!any) return ErrorCode::SUCCESS;
-    BufferedOfstream f(path);
-    if (!f.is_open()) {
-        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
-        return ErrorCode::FILE_NOT_FOUND;
-    }
-    f << kUnmappedHeader;
+    FastWriter f(path);
+    if (!f.is_open()) { std::cerr << "Error: cannot open " << path << " for writing" << std::endl; return ErrorCode::FILE_NOT_FOUND; }
+    f.str(kUnmappedHeader);
     for (const auto& r : results) append_unmapped_row(f, r);
-    return close_checked(f, path);
+    return f.close_checked();
 }
 
 ErrorCode write_metadata(const std::string& path,
                          OutputKind kind, bool bed12,
                          const std::vector<DomainResult>& results,
                          const output::RunInfo& info) {
-    BufferedOfstream f(path);
-    if (!f.is_open()) {
-        std::cerr << "Error: cannot open " << path << " for writing" << std::endl;
-        return ErrorCode::FILE_NOT_FOUND;
-    }
+    FastWriter f(path);
+    if (!f.is_open()) { std::cerr << "Error: cannot open " << path << " for writing" << std::endl; return ErrorCode::FILE_NOT_FOUND; }
     size_t mapped = 0, unmapped = 0, no_domain = 0;
     for (const auto& r : results) {
         if (r.mapped) ++mapped; else ++unmapped;
         if (r.no_domain_mode) ++no_domain;
     }
     write_metadata_file(f, kind, bed12, results.size(), mapped, unmapped, no_domain, info);
-    return close_checked(f, path);
+    return f.close_checked();
 }
 
 } // namespace
@@ -680,9 +701,6 @@ ErrorCode write_all(const std::string& out_dir,
         return ErrorCode::FILE_NOT_FOUND;
     }
 
-    // Each output file is an independent pass over results_, so write them
-    // concurrently when OpenMP is available. When OMP is off, sections
-    // collapse to sequential execution.
     ErrorCode rc_summary    = ErrorCode::SUCCESS;
     ErrorCode rc_coding_tsv = ErrorCode::SUCCESS;
     ErrorCode rc_coding_bed = ErrorCode::SUCCESS;
@@ -798,13 +816,14 @@ ErrorCode StreamingWriter::open() {
         return ErrorCode::FILE_NOT_FOUND;
     }
 
-    auto open_with_header = [&](std::ofstream& s, const char* name, const char* header) {
-        s.open(join(out_dir_, name));
-        if (!s.is_open()) {
-            std::cerr << "Error: cannot open " << join(out_dir_, name) << " for writing" << std::endl;
+    auto open_with_header = [&](std::unique_ptr<FastWriter>& s, const char* name, const char* header) {
+        std::string p = join(out_dir_, name);
+        s = std::make_unique<FastWriter>(p);
+        if (!s->is_open()) {
+            std::cerr << "Error: cannot open " << p << " for writing" << std::endl;
             return false;
         }
-        if (header) s << header;
+        if (header) s->str(header);
         return true;
     };
 
@@ -846,84 +865,147 @@ ErrorCode StreamingWriter::open() {
 
 void StreamingWriter::ensure_unmapped_stream() {
     if (unmapped_) return;
-    unmapped_ = std::make_unique<std::ofstream>(join(out_dir_, "unmapped_domains.tsv"));
+    unmapped_ = std::make_unique<FastWriter>(join(out_dir_, "unmapped_domains.tsv"));
     if (unmapped_->is_open()) {
-        *unmapped_ << kUnmappedHeader;
+        unmapped_->str(kUnmappedHeader);
     }
 }
 
 void StreamingWriter::append(const std::vector<DomainResult>& chunk) {
+    bool has_unmapped = false;
     for (const auto& r : chunk) {
         ++total_;
-        if (r.mapped) ++mapped_; else ++n_unmapped_;
+        if (r.mapped) ++mapped_;
+        else { ++n_unmapped_; has_unmapped = true; }
         if (r.no_domain_mode) ++no_domain_;
+    }
+    if (has_unmapped) ensure_unmapped_stream();
 
-        append_summary_row(summary_, r);
+    const bool want_coding  = (kind_ == OutputKind::CODING  || kind_ == OutputKind::ALL);
+    const bool want_introns = (kind_ == OutputKind::INTRONS || kind_ == OutputKind::ALL);
+    const bool want_span    = (kind_ == OutputKind::SPAN    || kind_ == OutputKind::ALL);
+    const bool want_isoform = (kind_ == OutputKind::ISOFORM || kind_ == OutputKind::ALL);
+    const bool want_bed12   = (kind_ == OutputKind::ALL || also_bed12_);
 
-        if (kind_ == OutputKind::CODING || kind_ == OutputKind::ALL) {
-            append_coding_rows(coding_tsv_, r);
-            append_coding_bed_rows(coding_bed_, r);
+    // Write each open stream concurrently across OpenMP sections (Bug 4 fix).
+#ifdef USE_OPENMP
+    #pragma omp parallel sections
+#endif
+    {
+#ifdef USE_OPENMP
+        #pragma omp section
+#endif
+        for (const auto& r : chunk) append_summary_row(*summary_, r);
+
+#ifdef USE_OPENMP
+        #pragma omp section
+#endif
+        if (want_coding) {
+            for (const auto& r : chunk) append_coding_rows(*coding_tsv_, r);
         }
-        if (kind_ == OutputKind::INTRONS || kind_ == OutputKind::ALL) {
-            append_introns_rows(introns_tsv_, r);
-            append_introns_bed_rows(introns_bed_, r);
+
+#ifdef USE_OPENMP
+        #pragma omp section
+#endif
+        if (want_coding) {
+            for (const auto& r : chunk) append_coding_bed_rows(*coding_bed_, r);
         }
-        if (kind_ == OutputKind::SPAN || kind_ == OutputKind::ALL) {
-            append_span_bed_row(span_bed_, r);
-            append_span_tsv_row(span_tsv_, r);
+
+#ifdef USE_OPENMP
+        #pragma omp section
+#endif
+        if (want_introns) {
+            for (const auto& r : chunk) append_introns_rows(*introns_tsv_, r);
         }
-        if (kind_ == OutputKind::ISOFORM || kind_ == OutputKind::ALL) {
-            append_isoform_rows(isoform_tsv_, r);
-            append_isoform_bed_row(isoform_bed_, r);
+
+#ifdef USE_OPENMP
+        #pragma omp section
+#endif
+        if (want_introns) {
+            for (const auto& r : chunk) append_introns_bed_rows(*introns_bed_, r);
         }
-        if (kind_ == OutputKind::ALL || also_bed12_) {
-            append_bed12_row(bed12_, r);
+
+#ifdef USE_OPENMP
+        #pragma omp section
+#endif
+        if (want_span) {
+            for (const auto& r : chunk) append_span_bed_row(*span_bed_, r);
         }
-        if (!r.mapped) {
-            ensure_unmapped_stream();
-            append_unmapped_row(*unmapped_, r);
+
+#ifdef USE_OPENMP
+        #pragma omp section
+#endif
+        if (want_span) {
+            for (const auto& r : chunk) append_span_tsv_row(*span_tsv_, r);
+        }
+
+#ifdef USE_OPENMP
+        #pragma omp section
+#endif
+        if (want_isoform) {
+            for (const auto& r : chunk) append_isoform_rows(*isoform_tsv_, r);
+        }
+
+#ifdef USE_OPENMP
+        #pragma omp section
+#endif
+        if (want_isoform) {
+            for (const auto& r : chunk) append_isoform_bed_row(*isoform_bed_, r);
+        }
+
+#ifdef USE_OPENMP
+        #pragma omp section
+#endif
+        if (want_bed12) {
+            for (const auto& r : chunk) append_bed12_row(*bed12_, r);
+        }
+
+#ifdef USE_OPENMP
+        #pragma omp section
+#endif
+        if (has_unmapped && unmapped_ && unmapped_->is_open()) {
+            for (const auto& r : chunk) {
+                if (!r.mapped) append_unmapped_row(*unmapped_, r);
+            }
         }
     }
 }
 
 ErrorCode StreamingWriter::finalize(const RunInfo& info) {
     ErrorCode rc = ErrorCode::SUCCESS;
-    auto close_and_log = [&](std::ofstream& s, const char* name) {
-        if (s.is_open()) {
-            ErrorCode r = close_checked(s, join(out_dir_, name));
-            if (r != ErrorCode::SUCCESS) rc = r;
+    auto close_one = [&](std::unique_ptr<FastWriter>& s) {
+        if (s) {
+            if (!s->is_open()) {
+                std::cerr << "Error: cannot open " << s->path() << " for writing" << std::endl;
+                rc = ErrorCode::WRITE_ERROR;
+            } else {
+                ErrorCode r = s->close_checked();
+                if (r != ErrorCode::SUCCESS) rc = r;
+            }
         }
     };
-    close_and_log(summary_,     "domain_mapping_summary.tsv");
-    close_and_log(coding_tsv_,  "domain_cds_segments.tsv");
-    close_and_log(coding_bed_,  "domain_cds_segments.bed");
-    close_and_log(introns_tsv_, "domain_introns.tsv");
-    close_and_log(introns_bed_, "domain_introns.bed");
-    close_and_log(span_bed_,    "domain_span_with_introns.bed");
-    close_and_log(span_tsv_,    "domain_span_with_introns.tsv");
-    close_and_log(isoform_tsv_, "isoform_structure.tsv");
-    close_and_log(isoform_bed_, "isoform_structure.bed");
-    close_and_log(bed12_,       "domain_blocks.bed");
-    if (unmapped_) {
-        if (!unmapped_->is_open()) {
-            std::cerr << "Error: cannot open " << join(out_dir_, "unmapped_domains.tsv")
-                      << " for writing" << std::endl;
-            rc = ErrorCode::WRITE_ERROR;
-        } else {
-            close_and_log(*unmapped_, "unmapped_domains.tsv");
-        }
-    }
+    close_one(summary_);
+    close_one(coding_tsv_);
+    close_one(coding_bed_);
+    close_one(introns_tsv_);
+    close_one(introns_bed_);
+    close_one(span_bed_);
+    close_one(span_tsv_);
+    close_one(isoform_tsv_);
+    close_one(isoform_bed_);
+    close_one(bed12_);
+    close_one(unmapped_);
 
     {
         std::string mpath = join(out_dir_, "run_metadata.json");
-        std::ofstream m(mpath);
+        FastWriter m(mpath);
         if (!m.is_open()) {
             std::cerr << "Error: cannot open " << mpath << " for writing" << std::endl;
             return ErrorCode::FILE_NOT_FOUND;
         }
         write_metadata_file(m, kind_, kind_ == OutputKind::ALL || also_bed12_,
                             total_, mapped_, n_unmapped_, no_domain_, info);
-        ErrorCode r = close_checked(m, mpath);
+        ErrorCode r = m.close_checked();
         if (r != ErrorCode::SUCCESS) rc = r;
     }
     return rc;

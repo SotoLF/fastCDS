@@ -17,35 +17,20 @@ struct RunInfo {
     std::vector<std::string> cli;           // argv
 };
 
-// Absolute, lexically normalised form of `path` (symbolic links are kept).
 std::string absolute_path(const std::string& path);
-// Size of the file at `path`, or -1.
 long long file_size_or_unknown(const std::string& path);
-// `s` as a JSON string literal, quotes included.
 std::string json_string(const std::string& s);
 
-// Writes the requested set of files into out_dir based on output_kind.
-// Always writes domain_mapping_summary.tsv, run_metadata.json and
-// unmapped_domains.tsv (the latter only if there are unmapped rows).
 ErrorCode write_all(const std::string& out_dir,
                     OutputKind kind,
                     const std::vector<DomainResult>& results,
                     const RunInfo& info,
                     bool also_bed12 = false);
 
-// Streaming writer: opens the requested set of files once with headers, then
-// appends per-chunk rows so the caller can free each chunk's results before
-// processing the next one. Use this to bound peak RAM at O(batch_size).
-//
-// Lifecycle:
-//   1) open()           - create out_dir, open streams, write headers.
-//   2) append(chunk)... - one call per chunk; rows are written, then chunk
-//                         can be destroyed. Aggregates query counts.
-//   3) finalize(...)    - close streams; write run_metadata.json with the
-//                         accumulated counts.
-//
-// The unmapped_domains.tsv file is opened lazily on the first unmapped row
-// (matching the non-streaming path: no file if no unmapped queries).
+// Forward-declared buffered fast text writer (1 MiB in-memory buffer +
+// std::to_chars formatting) shared by write_all and StreamingWriter.
+class FastWriter;
+
 class StreamingWriter {
 public:
     StreamingWriter(std::string out_dir, OutputKind kind, bool also_bed12 = false);
@@ -70,17 +55,17 @@ private:
     OutputKind kind_;
     bool also_bed12_ = false;
 
-    std::ofstream summary_;
-    std::ofstream isoform_tsv_;
-    std::ofstream coding_tsv_;
-    std::ofstream introns_tsv_;
-    std::ofstream coding_bed_;
-    std::ofstream introns_bed_;
-    std::ofstream span_bed_;
-    std::ofstream span_tsv_;
-    std::ofstream isoform_bed_;
-    std::ofstream bed12_;
-    std::unique_ptr<std::ofstream> unmapped_;
+    std::unique_ptr<FastWriter> summary_;
+    std::unique_ptr<FastWriter> isoform_tsv_;
+    std::unique_ptr<FastWriter> coding_tsv_;
+    std::unique_ptr<FastWriter> introns_tsv_;
+    std::unique_ptr<FastWriter> coding_bed_;
+    std::unique_ptr<FastWriter> introns_bed_;
+    std::unique_ptr<FastWriter> span_bed_;
+    std::unique_ptr<FastWriter> span_tsv_;
+    std::unique_ptr<FastWriter> isoform_bed_;
+    std::unique_ptr<FastWriter> bed12_;
+    std::unique_ptr<FastWriter> unmapped_;
 
     size_t total_ = 0;
     size_t mapped_ = 0;

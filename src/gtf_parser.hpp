@@ -2,7 +2,9 @@
 #define GTF_PARSER_HPP
 
 #include "common.hpp"
+#include <string_view>
 
+// Legacy/public interval struct retained for compatibility where needed.
 struct GenomicInterval {
     std::string chromosome;
     uint32_t start;
@@ -14,7 +16,7 @@ struct GenomicInterval {
     std::string transcript_id;
     std::string gene_id;
     std::string gene_name;
-    uint32_t exon_number; // 0 if not set; populated for exon/CDS via GTF attribute when present
+    uint32_t exon_number;
 
     GenomicInterval() : start(0), end(0), strand('+'), phase(0),
                        feature_type(FeatureType::EXON), priority(FeaturePriority::EXON),
@@ -49,6 +51,23 @@ struct GenomicInterval {
     }
 };
 
+// Compact 16-byte POD interval stored in flat CSR pools (exon_pool_ / cds_pool_).
+struct CompactInterval {
+    uint32_t start = 0;
+    uint32_t end = 0;
+    uint32_t exon_number = 0;
+    uint8_t phase = 0;
+    uint8_t feature_type = 0; // 1 = EXON, 2 = CDS
+    uint16_t reserved = 0;
+
+    bool operator<(const CompactInterval& o) const {
+        if (start != o.start) return start < o.start;
+        if (end != o.end) return end < o.end;
+        return feature_type < o.feature_type;
+    }
+};
+static_assert(sizeof(CompactInterval) == 16, "CompactInterval must be 16 bytes");
+
 struct GeneStructure {
     std::string gene_id;
     std::string chromosome;
@@ -59,35 +78,36 @@ struct GeneStructure {
     GeneStructure() : strand('+') {}
 };
 
-struct GTFRecord {
-    std::string chromosome;
-    std::string source;
-    std::string feature;
-    uint32_t start;
-    uint32_t end;
-    std::string score;
-    char strand;
-    uint8_t phase;
-    std::string attributes;
-
-    GTFRecord() : start(0), end(0), strand('+'), phase(0) {}
-};
-
-// Per-transcript MANE/canonical flags. We track these at the transcript level
-// because GENCODE emits the tags as `tag "MANE_Select"` and `tag
-// "Ensembl_canonical"` and they propagate to every child feature of the
-// transcript, so we can pick them up off exon/CDS lines without adding the
-// `transcript` feature to is_relevant_feature.
+// Per-transcript MANE/canonical, CDS-completeness, and biological exception flags.
 struct TranscriptFlags {
     bool is_mane_select = false;
     bool is_ensembl_canonical = false;
     bool cds_start_nf = false;
     bool cds_end_nf = false;
-    // RefSeq: `partial "true"` on a CDS line (the CDS is incomplete, the GTF
-    // does not say where), and which codon lines the GTF has (index v5).
+    // RefSeq: `partial "true"` on a CDS line, plus start_codon/stop_codon lines.
     bool cds_partial = false;
     bool has_start_codon = false;
     bool has_stop_codon = false;
+    // v6 biological exception flags parsed from GENCODE/RefSeq GTF or GFF3.
+    bool has_selenocysteine = false;
+    bool has_ribosomal_slippage = false;
+    bool has_rna_editing = false;
+    bool has_transl_except = false;
+};
+
+struct TranscriptRecord {
+    std::string transcript_id;
+    std::string protein_id;
+    std::string gene_id;
+    std::string gene_name;
+    uint32_t chrom_id = 0;
+    char strand = '+';
+    TranscriptFlags flags;
+    uint32_t cds_total_nt = 0;
+    uint32_t exon_offset = 0;
+    uint32_t exon_count = 0;
+    uint32_t cds_offset = 0;
+    uint32_t cds_count = 0;
 };
 
 // What the GTF says about a CDS end: missing (TRUE_), present (FALSE_), or
@@ -101,124 +121,88 @@ struct CdsEnds {
 
 class GTFParser {
 private:
-    ProteinMap protein_index_;
-    TranscriptMap protein_to_transcript_;
-    std::unordered_map<std::string, std::string> transcript_to_protein_;
-    std::unordered_map<std::string, std::vector<GenomicInterval>> transcript_index_;
-    std::unordered_map<std::string, std::string> protein_to_gene_name_;
-    std::unordered_map<std::string, std::string> protein_to_gene_id_;
-    std::unordered_map<std::string, std::string> transcript_to_gene_name_;
-    std::unordered_map<std::string, std::string> transcript_to_gene_id_;
-    std::unordered_map<std::string, TranscriptFlags> transcript_flags_;
-    // CDS total nt (1-based count) per protein and per transcript, computed
-    // when intervals are finalized. Used for the cds_length_mismatch flag.
-    std::unordered_map<std::string, uint32_t> protein_cds_total_nt_;
+    std::vector<std::string> chroms_;
+    std::unordered_map<std::string, uint32_t> chrom_to_id_;
+
+    std::vector<TranscriptRecord> transcripts_;
+    std::vector<CompactInterval> exon_pool_;
+    std::vector<CompactInterval> cds_pool_;
+
+    // Normalized (version-stripped) ID -> index into transcripts_.
+    std::unordered_map<std::string, uint32_t> transcript_to_idx_;
+    std::unordered_map<std::string, uint32_t> protein_to_tx_idx_;
+
     bool gtf_has_tags_ = false;
-    uint32_t loaded_index_version_ = 0;   // format of the index read by load_index(); 0 = none (GTF)
-    // Does the annotation use the MANE Select / Ensembl_canonical tags at all?
-    // Without them the flags are unknown (NA), not false: RefSeq has no
-    // Ensembl_canonical, and older annotations have no MANE.
+    uint32_t loaded_index_version_ = 0;
     bool gtf_has_mane_tag_ = false;
     bool gtf_has_canonical_tag_ = false;
-    // False for indices written before the two flags above were stored (they
-    // keep the old rule: any tag in the GTF -> false when absent).
     bool tag_vocab_stored_ = true;
-    // False for v3 indices, which predate the cds_start_NF / cds_end_NF bits.
     bool nf_tags_stored_ = true;
-    // Vocabulary of CDS incompleteness the GTF uses at all: cds_start_NF /
-    // cds_end_NF tags (GENCODE), `partial "true"` on CDS lines (RefSeq),
-    // start_codon / stop_codon lines. The absence of a mark is evidence only
-    // when the GTF uses that mark. Stored since index v5; a v4 index infers
-    // the NF tags from its per-transcript bits and knows nothing of the rest.
     bool gtf_uses_nf_tags_ = false;
     bool gtf_uses_partial_ = false;
     bool gtf_has_codon_lines_ = false;
+
     std::string current_file_;
-    size_t lines_processed_;
+    size_t lines_processed_ = 0;
 
-    mutable std::string temp_string_;
-    mutable std::vector<std::string> temp_fields_;
-
-    std::unordered_map<std::string, std::vector<GenomicInterval>> temp_transcript_data_;
-
-    bool parse_line(const std::string& line, GTFRecord& record) const;
-    std::string extract_attribute(const std::string& attributes, const std::string& key) const;
-    // Returns every `tag "VALUE"` value found in the attributes string,
-    // skipping similarly-named keys like `locus_tag` via word-boundary check.
-    std::vector<std::string> extract_tags(const std::string& attributes) const;
-    // True iff the attributes string contains a genuine `tag` key (not a
-    // longer key whose name happens to end with `tag`).
-    bool attributes_have_tag_key(const std::string& attributes) const;
-    std::vector<std::string> split_fast(const std::string& str, char delimiter) const;
-
-    void process_record(const GTFRecord& record);
-    bool is_relevant_feature(const std::string& feature) const;
-
-    void build_protein_index_from_structures();
+    uint32_t intern_chrom(std::string_view chrom);
 
 public:
     GTFParser();
     ~GTFParser() = default;
 
+    // Loads uncompressed or gzipped GTF or GFF3 annotations.
     ErrorCode load_gtf(const std::string& filename);
     ErrorCode save_index(const std::string& filename) const;
     ErrorCode load_index(const std::string& filename);
 
-    const std::vector<GenomicInterval>* get_protein_intervals(const std::string& protein_id) const;
-    // ENST lookup. Returns intervals + (if coding) populates protein_id_out.
-    // Returns nullptr if the transcript isn't in the index.
-    const std::vector<GenomicInterval>* get_transcript_intervals(
-        const std::string& transcript_id,
-        std::string* protein_id_out = nullptr) const;
-    const std::string* get_transcript_id(const std::string& protein_id) const;
-    std::string get_gene_name(const std::string& protein_id) const;
-    std::string get_gene_id(const std::string& protein_id) const;
-    // Same but for a transcript_id directly (non-coding transcripts have no
-    // protein_id, so we look up by transcript).
-    std::string get_gene_name_by_tx(const std::string& transcript_id) const;
-    std::string get_gene_id_by_tx(const std::string& transcript_id) const;
+    // Zero-copy lookup API used by DomainMapper.
+    const TranscriptRecord* get_transcript_by_protein(const std::string& protein_id) const;
+    const TranscriptRecord* get_transcript_by_id(const std::string& transcript_id) const;
 
-    // Transcript-level MANE Select / Ensembl_canonical: NA when the annotation
-    // does not use that tag at all (or carries no tag), else true/false.
-    // MANE Select is read as GENCODE `MANE_Select` and RefSeq `MANE Select`.
+    const std::string& chrom_name(uint32_t chrom_id) const {
+        static const std::string empty;
+        return chrom_id < chroms_.size() ? chroms_[chrom_id] : empty;
+    }
+    const CompactInterval* exons_data(const TranscriptRecord& tx) const {
+        return tx.exon_count ? (exon_pool_.data() + tx.exon_offset) : nullptr;
+    }
+    const CompactInterval* cds_data(const TranscriptRecord& tx) const {
+        return tx.cds_count ? (cds_pool_.data() + tx.cds_offset) : nullptr;
+    }
+
+    TriBool is_mane_select(const TranscriptFlags& f) const;
+    TriBool is_ensembl_canonical(const TranscriptFlags& f) const;
+    CdsEnds cds_ends(const TranscriptFlags& f) const;
+
+    // Convenience lookups by transcript_id.
     TriBool is_mane_select(const std::string& transcript_id) const;
     TriBool is_ensembl_canonical(const std::string& transcript_id) const;
-    // GENCODE/Ensembl incomplete-CDS tags. NA when the GTF has no tags or the
-    // index is older than v4.
     TriBool cds_start_nf(const std::string& transcript_id) const;
     TriBool cds_end_nf(const std::string& transcript_id) const;
     CdsEnds cds_ends(const std::string& transcript_id) const;
+
     bool gtf_has_tags() const { return gtf_has_tags_; }
-    // Format version of the index load_index() read (3, 4, 5); 0 after load_gtf().
     uint32_t loaded_index_version() const { return loaded_index_version_; }
 
-    // CDS total length (nt) for this protein. 0 if not found / no CDS.
-    uint32_t cds_total_nt_for_protein(const std::string& protein_id) const;
-
-    // Up to n protein ids and n transcript ids, for diagnostics.
     std::vector<std::string> sample_ids(size_t n) const;
     bool has_id(const std::string& id) const {
-        auto p = get_protein_intervals(id);
-        if (p && !p->empty()) return true;
-        auto t = get_transcript_intervals(id);
-        return t && !t->empty();
+        return get_transcript_by_protein(id) != nullptr
+            || get_transcript_by_id(id) != nullptr;
     }
 
-    size_t get_protein_count() const { return protein_index_.size(); }
-    size_t get_transcript_count() const { return transcript_index_.size(); }
+    size_t get_protein_count() const { return protein_to_tx_idx_.size(); }
+    size_t get_transcript_count() const { return transcripts_.size(); }
     size_t get_lines_processed() const { return lines_processed_; }
 
     void clear() {
-        protein_index_.clear();
-        protein_to_transcript_.clear();
-        transcript_to_protein_.clear();
-        transcript_index_.clear();
-        protein_to_gene_name_.clear();
-        protein_to_gene_id_.clear();
-        transcript_to_gene_name_.clear();
-        transcript_to_gene_id_.clear();
-        transcript_flags_.clear();
-        protein_cds_total_nt_.clear();
+        chroms_.clear();
+        chrom_to_id_.clear();
+        transcripts_.clear();
+        exon_pool_.clear();
+        cds_pool_.clear();
+        transcript_to_idx_.clear();
+        protein_to_tx_idx_.clear();
         gtf_has_tags_ = false;
         loaded_index_version_ = 0;
         gtf_has_mane_tag_ = false;

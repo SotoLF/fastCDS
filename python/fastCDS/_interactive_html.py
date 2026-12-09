@@ -45,6 +45,8 @@ def _segments_to_payload(segs) -> dict:
             "gap": "intron",          # `gap` rows of runs before v14: an intron
             "five_prime_UTR": "5utr",
             "three_prime_UTR": "3utr",
+            "frameshift_gap": "5utr", # intra-exon skipped base (+1 PRF)
+            "exon": "5utr",           # non-coding transcript exon
         }
         ft = ft_map.get(s.feature_type)
         if ft is None:

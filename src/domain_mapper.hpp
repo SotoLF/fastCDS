@@ -174,7 +174,7 @@ struct DomainResult {
 
 class DomainMapper {
 public:
-    DomainMapper(const GTFParser& parser, OutputKind output_kind);
+    DomainMapper(const GTFParser& parser, OutputKind output_kind, bool also_bed12 = false);
 
     ErrorCode load_domains(const std::string& bed_filename);
     ErrorCode process_domains();
@@ -201,6 +201,7 @@ public:
 private:
     const GTFParser& gtf_;
     OutputKind output_kind_;
+    bool also_bed12_ = false;
     std::vector<ProteinDomain> domains_;
     std::vector<DomainResult> results_;
     // Tracked separately so the streaming path (which never populates

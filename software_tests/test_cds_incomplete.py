@@ -95,41 +95,90 @@ def want(cases, **override):
     return {k: override.get(k, (v[1], v[2])) for k, v in cases.items()}
 
 
-def downgrade(v5: bytes, version: int) -> bytes:
-    """The same index as fastCDS 2.4.0 (v4) / older (v3) wrote it: no CDS
-    incompleteness vocabulary byte, no partial / codon bits (v3: no NF bits)."""
-    assert struct.unpack_from("<I", v5, 4)[0] == 5
-    u16 = lambda o: struct.unpack_from("<H", v5, o)[0]     # noqa: E731
-    u32 = lambda o: struct.unpack_from("<I", v5, o)[0]     # noqa: E731
-    out = bytearray(v5[:4]) + struct.pack("<I", version) + v5[8:9]
+def downgrade(v6: bytes, version: int) -> bytes:
+    """Convert a v6 compact index back to legacy v5 / v4 / v3 layout so we
+    verify full backward compatibility in both C++ load_index() and Python
+    annotation_transcripts()."""
+    assert struct.unpack_from("<I", v6, 4)[0] == 6
+    assert version in (3, 4, 5)
+    u16 = lambda o: struct.unpack_from("<H", v6, o)[0]     # noqa: E731
+    u32 = lambda o: struct.unpack_from("<I", v6, o)[0]     # noqa: E731
+
+    def read_str(o):
+        n = u16(o)
+        return v6[o + 2:o + 2 + n], o + 2 + n
+
+    has_tags = v6[8:9]
+    incomp_vocab = v6[9:10]
     off = 10
+    n_chroms = u32(off); off += 4
+    chroms = []
+    for _ in range(n_chroms):
+        c, off = read_str(off)
+        chroms.append(c)
+    n_tx = u32(off); off += 4
+    txs = []
+    for _ in range(n_tx):
+        tid, off = read_str(off)
+        pid, off = read_str(off)
+        gid, off = read_str(off)
+        gname, off = read_str(off)
+        cid = u32(off); off += 4
+        strand = v6[off:off + 1]; off += 1
+        f1 = v6[off]; f2 = v6[off + 1]; off += 2
+        cds_nt = u32(off); off += 4
+        ex_cnt = u32(off); off += 4
+        cds_cnt = u32(off); off += 4
+        txs.append((tid, pid, gid, gname, chroms[cid], strand, f1, f2, cds_nt, ex_cnt, cds_cnt))
+    n_prot = u32(off); off += 4
+    prots = []
+    for _ in range(n_prot):
+        pid, off = read_str(off)
+        idx = u32(off); off += 4
+        prots.append((pid, idx))
+    n_exons = u32(off); off += 4
+    exons = [struct.unpack_from("<IIIBBH", v6, off + 16 * i) for i in range(n_exons)]
+    off += 16 * n_exons
+    n_cds = u32(off); off += 4
+    cdss = [struct.unpack_from("<IIIBBH", v6, off + 16 * i) for i in range(n_cds)]
+    off += 16 * n_cds
+    assert off == len(v6)
 
-    def intervals(o):
-        n = u32(o)
-        o += 4
-        for _ in range(n):
-            o += 2 + u16(o) + fv._INTERVAL_FIXED
-        return o
+    def w_str(b: bytes) -> bytes:
+        return struct.pack("<H", len(b)) + b
 
-    start = off
-    n = u32(off)
-    off += 4
-    for _ in range(n):
-        for _ in range(4):
-            off += 2 + u16(off)
-        off = intervals(off + 4)
-    n = u32(off)
-    off += 4
-    for _ in range(n):
-        for _ in range(4):
-            off += 2 + u16(off)
-        out += v5[start:off]
-        flags = v5[off] & (0x07 if version >= 4 else 0x01)
-        out += bytes([flags, v5[off + 1]])
-        start = off + 2
-        off = intervals(start)
-    assert off == len(v5)
-    out += v5[start:off]
+    def w_ivs(chrom: bytes, strand: bytes, ivs) -> bytes:
+        buf = bytearray(struct.pack("<I", len(ivs)))
+        for s, e, exn, ph, ft, _ in ivs:
+            buf += w_str(chrom)
+            buf += struct.pack("<II", s, e) + strand + struct.pack("<BiI", ph, ft, exn)
+        return bytes(buf)
+
+    tx_ivs = []
+    ex_off = cds_off = 0
+    for t in txs:
+        ex_cnt, cds_cnt = t[9], t[10]
+        tx_ivs.append(exons[ex_off:ex_off + ex_cnt] + cdss[cds_off:cds_off + cds_cnt])
+        ex_off += ex_cnt
+        cds_off += cds_cnt
+
+    out = bytearray(v6[:4]) + struct.pack("<I", version) + has_tags
+    if version >= 5:
+        out += incomp_vocab
+    # Section 1: proteins
+    out += struct.pack("<I", len(prots))
+    for pid, idx in prots:
+        tid, _, gid, gname, chrom, strand, _, _, cds_nt, _, _ = txs[idx]
+        out += w_str(pid) + w_str(tid) + w_str(gname) + w_str(gid)
+        out += struct.pack("<I", cds_nt)
+        out += w_ivs(chrom, strand, tx_ivs[idx])
+    # Section 2: transcripts
+    out += struct.pack("<I", len(txs))
+    for idx, (tid, pid, gid, gname, chrom, strand, f1, f2, _, _, _) in enumerate(txs):
+        out += w_str(tid) + w_str(pid) + w_str(gname) + w_str(gid)
+        flags = f1 & (0x3F if version >= 5 else (0x07 if version == 4 else 0x01))
+        out += bytes([flags, f2 & 0x01])
+        out += w_ivs(chrom, strand, tx_ivs[idx])
     return bytes(out)
 
 
@@ -139,7 +188,7 @@ def test_cds_incomplete_by_annotation_style(binary, tmp_path, style):
     gtf, idx = tmp_path / "t.gtf", tmp_path / "t.idx"
     write_gtf(gtf, cases)
     build(binary, gtf, idx)
-    assert struct.unpack_from("<I", idx.read_bytes(), 4)[0] == 5
+    assert struct.unpack_from("<I", idx.read_bytes(), 4)[0] == 6
     run_mapping(binary, idx, bed(cases), tmp_path / "via_index")
     assert got(tmp_path / "via_index") == want(cases)
     # mapping straight from the GTF gives the same
@@ -203,7 +252,7 @@ def test_old_index_versions(binary, tmp_path, style):
         # v3 never stored the NF tags: their ends are unknown (cds_length_mismatch
         # then flags the 3'-incomplete CDS whose length is not a multiple of 3)
         expect_v3["G_END_NF"] = ("NA", "true")
-    for version, expect in ((4, expect_v4), (3, expect_v3)):
+    for version, expect in ((5, want(cases)), (4, expect_v4), (3, expect_v3)):
         old = tmp_path / f"v{version}.idx"
         old.write_bytes(downgrade(v5, version))
         run_mapping(binary, old, bed(cases), tmp_path / f"out_v{version}")
@@ -218,8 +267,8 @@ def test_newer_index_rejected(binary, tmp_path):
     write_gtf(gtf, GENERIC)
     build(binary, gtf, idx)
     raw = bytearray(idx.read_bytes())
-    raw[4:8] = struct.pack("<I", 6)
-    bad = tmp_path / "v6.idx"
+    raw[4:8] = struct.pack("<I", 7)
+    bad = tmp_path / "v7.idx"
     bad.write_bytes(bytes(raw))
     (tmp_path / "q.bed").write_text(bed(GENERIC))
     p = subprocess.run([str(binary), "map", "--index", str(bad), "--bed", str(tmp_path / "q.bed"),

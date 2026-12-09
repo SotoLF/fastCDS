@@ -639,7 +639,7 @@ int main(int argc, char* argv[]) {
             }
         }
 
-        DomainMapper mapper(parser, config.output_kind);
+        DomainMapper mapper(parser, config.output_kind, config.also_bed12);
         {
             Timer t("Domain loading");
             ErrorCode rc = mapper.load_domains(config.bed_file);

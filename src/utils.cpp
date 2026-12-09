@@ -6,6 +6,9 @@
 #include <iomanip>
 #include <sstream>
 #include <sys/resource.h>
+#ifdef __APPLE__
+#include <mach/mach.h>
+#endif
 
 Timer::Timer(const std::string& name) : name_(name) {
     reset();
@@ -32,10 +35,23 @@ double Timer::elapsed_seconds() const {
 size_t MemoryTracker::get_peak_memory_usage() {
     struct rusage usage;
     getrusage(RUSAGE_SELF, &usage);
-    return usage.ru_maxrss * 1024; // Convert KB to bytes on Linux
+#ifdef __APPLE__
+    return static_cast<size_t>(usage.ru_maxrss); // bytes on macOS
+#else
+    return static_cast<size_t>(usage.ru_maxrss) * 1024; // KB -> bytes on Linux
+#endif
 }
 
 size_t MemoryTracker::get_current_memory_usage() {
+#ifdef __APPLE__
+    mach_task_basic_info info;
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO,
+                  reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS) {
+        return static_cast<size_t>(info.resident_size);
+    }
+    return 0;
+#else
     std::ifstream file("/proc/self/status");
     std::string line;
     
@@ -48,6 +64,7 @@ size_t MemoryTracker::get_current_memory_usage() {
         }
     }
     return 0;
+#endif
 }
 
 void MemoryTracker::print_memory_stats() {

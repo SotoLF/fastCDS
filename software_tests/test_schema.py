@@ -69,7 +69,7 @@ def test_run_metadata_every_output(binary, with_tags_index, synthetic_gtfs, tmp_
         assert meta["annotation_source"] == os.path.abspath(path)
         assert meta["annotation_kind"] == src
         assert meta["annotation_size_bytes"] == os.path.getsize(path)
-        assert meta["index_format_version"] == (5 if src == "index" else None)
+        assert meta["index_format_version"] == (6 if src == "index" else None)
         assert meta["query_counts"]["mapped"] == 1
 
 

@@ -59,6 +59,13 @@ if(OpenMP_CXX_FOUND)
     target_compile_definitions(fastCDS PRIVATE USE_OPENMP)
 endif()
 
+# Optional: Enable zlib for direct reading of .gtf.gz / .gff3.gz files
+find_package(ZLIB)
+if(ZLIB_FOUND)
+    target_link_libraries(fastCDS ZLIB::ZLIB)
+    target_compile_definitions(fastCDS PRIVATE USE_ZLIB)
+endif()
+
 # When building the PyPI wheel on Linux, statically link the C++ / GCC runtime so
 # the bundled executable doesn't depend on the build host's libstdc++ ABI — it
 # must run on whatever (older) system the user pip-installs onto.

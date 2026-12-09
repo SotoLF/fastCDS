@@ -76,7 +76,12 @@ enum class PlotFeatureType {
     CDS,
     THREE_PRIME_UTR,
     // Every space between two exon lines of the GTF, whatever its length.
-    INTRON
+    INTRON,
+    // Intra-exon non-coding bases strictly between two CDS segments (e.g. the
+    // skipped base of a +1 programmed ribosomal frameshift in RefSeq OAZ1-3).
+    FRAMESHIFT_GAP,
+    // Exon of a non-coding transcript (structure-only / no-domain mode).
+    EXON
 };
 
 // Domain-overlap classification for a feature in isoform_structure.tsv.
@@ -104,7 +109,12 @@ constexpr uint32_t INDEX_FORMAT_MAGIC = 0x50324538; // "P2E8"
 // GTF uses (bit 0 cds_*_NF tags, bit 1 `partial` on CDS lines, bit 2 codon
 // lines), and bits 3-5 of the per-transcript flag byte: CDS partial, has a
 // start_codon line, has a stop_codon line. v3 / v4 indices are still read.
-constexpr uint32_t INDEX_FORMAT_VERSION = 5;
+// v6: compact deduplicated layout — chromosome string table, each transcript
+// stored once with a separate protein_id -> tx_idx map, 16-byte POD exon/CDS
+// pools in CSR layout, plus biological exception bits (selenocysteine,
+// ribosomal slippage, RNA editing, transl_except). v3 / v4 / v5 indices are
+// still readable.
+constexpr uint32_t INDEX_FORMAT_VERSION = 6;
 constexpr uint32_t INDEX_FORMAT_MIN_READABLE = 3;
 
 enum class ErrorCode {

@@ -60,43 +60,56 @@ See [Installation](https://github.com/SotoLF/fastCDS/wiki/Installation) for requ
 
 ```mermaid
 flowchart TB
-    GTF[GTF annotation] --> INDEX([fastCDS index])
-    ZEN[Zenodo] --> FETCH([fastCDS fetch])
-    INDEX --> IDX[index<br/>human.idx]
-    FETCH --> IDX
-    BED[queries<br/>id + aa range] --> MAP([fastCDS map])
+    subgraph S1["1. Get an index (pick one)"]
+        direction LR
+        GTF["GTF / GFF3 file"] --> INDEX(["fastCDS index"])
+        ZEN["Zenodo"] --> FETCH(["fastCDS fetch"])
+    end
+
+    INDEX -. "build once" .-> IDX["human.idx"]
+    FETCH -. "or download" .-> IDX
+
+    BED["Queries<br/>(id + aa range)"] --> MAP(["fastCDS map"])
     IDX --> MAP
-    MAP --> TSV[isoform_structure.tsv]
-    MAP --> BEDS[BED tracks]
-    MAP --> TAB[TSV tables]
-    MAP --> VAL([fastCDS validate])
-    TSV --> PLOT([fastCDS plot])
-    PLOT --> STATIC[static figure<br/>PDF / PNG / SVG]
-    PLOT --> INTER[interactive<br/>HTML viewer]
-    BEDS --> IGV[genome browser<br/>IGV / UCSC]
-    TAB --> AN[your analysis<br/>pandas / stats]
-    VAL --> CHK[checked and corrected<br/>coordinates]
+
+    MAP --> TSV["isoform_structure.tsv"]
+    MAP --> BEDS["BED tracks"]
+    MAP --> TAB["TSV tables"]
+
+    TSV --> PLOT(["fastCDS plot"])
+    PLOT --> FIG["Static and interactive figures<br/>(PDF / PNG / SVG / HTML)"]
+    BEDS --> IGV["Genome browsers<br/>(IGV / UCSC)"]
+    TAB --> AN["Downstream analysis<br/>(pandas / R)"]
+
+    subgraph S2["Optional: check and fix coordinates"]
+        direction TB
+        SEQ["Genome + protein / mRNA<br/>(and optional BAM)"] --> VAL(["fastCDS validate"])
+        VAL --> CHK["Checked and corrected<br/>TSV + BED"]
+    end
+
+    MAP -. "results/" .-> VAL
 
     classDef cmd fill:#2f6db0,color:#ffffff,stroke:#1c4a7d,stroke-width:1px;
     classDef file fill:#eef2ff,color:#111111,stroke:#9aa7d0,stroke-width:1px;
     class INDEX,FETCH,MAP,PLOT,VAL cmd;
-    class GTF,ZEN,IDX,BED,TSV,BEDS,TAB,STATIC,INTER,IGV,AN,CHK file;
+    class GTF,ZEN,IDX,BED,TSV,BEDS,TAB,FIG,IGV,AN,SEQ,CHK file;
 ```
 
 ```bash
-# 1. Get an index (once per annotation)
-# Build from a GTF you already have
-fastCDS index --gtf annotation.gtf --out human.idx
-# Or download a pre-built index from Zenodo
-fastCDS fetch human --out human.idx
+# 1. Get an index (pick one, once per annotation)
+fastCDS index --gtf annotation.gtf.gz --out human.idx     # build from a GTF/GFF3 (plain or .gz)
+fastCDS fetch human --out human.idx                       # or download a pre-built index from Zenodo
 
 # 2. Map the queries
 fastCDS map --index human.idx --bed queries.bed --out-dir results --threads 8
 
-# 3. Plot one query; the extension of --out picks the format
+# 3. Plot one query (the extension of --out picks the format)
 fastCDS plot --isoform results/isoform_structure.tsv --input-id TP53_DBD --out tp53_dbd.pdf
-fastCDS plot --isoform results/isoform_structure.tsv --input-id TP53_DBD --out tp53_dbd.html                   # vanilla JS viewer
+fastCDS plot --isoform results/isoform_structure.tsv --input-id TP53_DBD --out tp53_dbd.html
 fastCDS plot --isoform results/isoform_structure.tsv --input-id TP53_DBD --out tp53_dbd.html --engine plotly
+
+# 4. Optional: check (and correct) coordinates against the genome and sequences
+fastCDS validate --results results/ --genome GRCh38.fa --proteins protein.faa.gz --transcripts rna.fna.gz
 ```
 
 Each line of the query file is `id  aa_start  aa_end  [label]`, or just `id` to get only the transcript structure. The id is a protein or transcript id from the GTF; version suffixes such as `.4` are ignored. Ranges must satisfy 1 ≤ `aa_start` ≤ `aa_end`; invalid rows are reported in `unmapped_domains.tsv` and the rest of the run continues.
@@ -139,90 +152,48 @@ Reference: [Building an index](https://github.com/SotoLF/fastCDS/wiki/Index), [M
 
 ## Checking a run: `fastCDS validate`
 
-`map` places residues from the annotation alone. This is exact when the protein comes from the same annotation (Ensembl or GENCODE proteins of the same release are translated from the reference genome). With other sources, such as RefSeq (translated from the mRNA) or UniProt, the protein can differ from what the genome encodes. `fastCDS validate` checks a finished `map` run against the genome and the sequences you provide. It never changes the `map` outputs; it writes its own tables.
+`fastCDS map` uses only the GTF. That is exact for Ensembl and GENCODE proteins, which are translated directly from the reference genome. RefSeq and UniProt proteins come from mRNA sequences that can differ from the reference genome (substitutions, insertions, or deletions).
 
-| Input | What validate does |
-|---|---|
-| `--proteins` | checks that the genome at `map`'s coordinates encodes the protein |
-| `--transcripts` | aligns each mRNA to its exons, reports every mRNA/genome difference and corrects the coordinates |
-| `--alignments` | uses existing transcript-genome alignments (BAM or SAM, such as NCBI's) instead of its own; without `--transcripts`, the mRNA sequences are read from the records |
-| `--proteins` + `--transcripts` or `--alignments` | also checks that the corrected coordinates encode the protein |
-| `--proteins` + `--alignments` | also places ranges that `map` refused because they lie beyond the annotated CDS (see below) |
-| annotation known | also checks the other placements of each transcript (see below) |
-
-Suggested inputs: genome + proteins for Ensembl and GENCODE; genome + proteins + transcripts for RefSeq (add NCBI's alignments to match NCBI's coordinates); genome + proteins with `--id-map` for UniProt.
+`fastCDS validate` checks a finished `map` run against the genome and your protein or mRNA sequences, and corrects the genomic coordinates where the mRNA differs from the genome. It leaves the `map` outputs untouched and writes its own tables.
 
 ```bash
-# proteins only: detect differences
+# Check mapped coordinates against proteins
 fastCDS validate --results results/ --genome GRCh38.fa --proteins protein.faa.gz
 
-# proteins and mRNAs: detect, correct and check the corrections
+# Check and correct coordinates using mRNA sequences
 fastCDS validate --results results/ --genome GRCh38.fa --proteins protein.faa.gz --transcripts rna.fna.gz
 
-# RefSeq with NCBI's alignments
+# RefSeq: use NCBI's transcript alignments (matches NCBI coordinates and recovers ranges past the GTF CDS)
 fastCDS validate --results results/ --genome GRCh38.fa --proteins protein.faa.gz --transcripts rna.fna.gz \
-    --alignments GCF_000001405.40_GRCh38.p14_knownrefseq_alns.bam GCF_000001405.40_GRCh38.p14_modelrefseq_alns.bam
+    --alignments knownrefseq_alns.bam modelrefseq_alns.bam
 ```
 
-The genome must be uncompressed (a `samtools faidx` index is used if present); the other FASTA files may be gzipped. Tables are written to the `--results` directory unless `--out-dir` is given.
-
-### Outputs of `fastCDS validate`
-
-| File | Content |
+| Flag | What it does |
 |---|---|
-| `validation_summary.tsv` | one row per query with a range: `map`'s blocks (`original_blocks`), the protein check at them (`map_vs_protein`) and the corrected blocks (`corrected_blocks`, `coordinate_status`) |
-| `validation_summary.bed` | the corrected blocks, coloured by status |
-| `validation_transcripts.tsv` | one row per transcript: protein check of the whole CDS (`genome_vs_protein`), mRNA/genome comparison (`genome_vs_mrna`, `mrna_vs_protein`) and placement counts (`n_placements*`) |
-| `validation_differences.tsv` | one row per mRNA/genome difference, placed on the genome and on the protein |
-| `validation_summary_placements.tsv`, `validation_transcripts_placements.tsv` | the same columns for the other placements of each transcript, plus `placement_of` |
-| `validation_metadata.json` | inputs, options, files and the recovery counts of the run |
-| `validate_work/` | the `map` runs that validate makes itself |
+| `--proteins` | Translates the mapped genomic bases and checks whether they match the protein sequence |
+| `--transcripts` | Aligns each mRNA to its exons, lists mRNA/genome differences, and updates shifted coordinates |
+| `--alignments` | Uses an existing BAM/SAM alignment (such as NCBI RefSeq BAMs or `minimap2 -ax splice --eqx`) instead of aligning internally; with `--proteins`, also recovers queries past the annotated CDS |
 
-Every column is always present and is `NA` when the input it needs was not given, so the same reader works for any combination of inputs. [docs/VALIDATE_TABLES.md](docs/VALIDATE_TABLES.md) describes every column.
+**Main outputs** (written to `--results` unless `--out-dir` is given):
 
-Main values:
+- `validation_summary.tsv` — one row per query with original blocks, protein check (`ok`, `substitution`, `indel`), and corrected blocks (`unchanged`, `adjusted`, `recovered`, `no_coordinates`).
+- `validation_summary.bed` — corrected blocks as a colour-coded BED12 track (grey = unchanged, red = adjusted, blue = recovered, orange = needs review).
+- `validation_transcripts.tsv` — one row per transcript with the full CDS check, mRNA/genome comparison, and any alternate contig placements (PAR, alt loci, fix patches).
+- `validation_differences.tsv` — every nucleotide difference between the mRNA and the genome, on both genome and protein coordinates.
 
-- **Protein checks** (`genome_vs_protein`, `map_vs_protein`, `corrected_vs_protein`): `ok`, `substitution` (same length; for example `R175W`), `indel` (different length). These compare protein sequences; the nucleotide indels are in `validation_differences.tsv`.
-- **`genome_vs_mrna`**: `cds_indel` or `cds_substitution` (a difference in the CDS), `utr_only` (the whole CDS matches; differences only in the UTRs), `identical` (the whole mRNA matches), or `cds_unaligned` (no difference found, but the CDS could not be compared in full; `cds_unaligned_nt` counts the bases not compared).
-- **`coordinate_status`**: `unchanged`, `adjusted`, `recovered` or `no_coordinates`. `validate_completeness` (`complete`, `partial`, `unmapped`) says how much of the range has coordinates, and `validate_incomplete_reason` why some residues have none.
-- **BED colours**: grey, unchanged; red, adjusted; blue, recovered; orange, to be checked: the corrected coordinates encode a protein of a different length (`indel`) or could not be compared (`not_compared`).
+**Practical notes:**
+- The genome FASTA must be uncompressed (a `.fai` index is used if present); protein and mRNA FASTAs can be gzipped.
+- Use real mRNA sequences (such as RefSeq `rna.fna`), not genome-derived cDNA (`*_rna_from_genomic.fna` or Ensembl `cdna.all`).
+- Pass `--chrom-alias` if chromosome names differ (`chr1` vs `NC_000001.11`), `--id-map` for UniProt IDs, `--no-placements` to skip alternate contigs, and `--threads N` on large runs.
 
-A correct protein check means the sequence agrees, not that the position is certain: inside tandem repeats a range can translate correctly on a different repeat unit (`ambiguous_repeat`).
-
-### Other placements
-
-RefSeq places some transcripts on more than one contig: PAR genes on chrX and chrY, alternate loci, and fix patches (SHANK3 is on chr22 and on `NW_015148969.2`). NCBI names these placements `NM_x.2_1`, `NM_x.2_2`, and so on. `map` maps a protein id to its placement on the primary chromosome.
-
-When validate knows the run's annotation (`--index`, `--gtf`, or the one recorded in `run_metadata.json`), it maps the same queries onto the other placements and checks them in the same way:
-
-- `n_placements` in `validation_transcripts.tsv` counts the placements besides the queried one (`0` when there are none, `NA` when they were not checked). `n_placements_matching_protein` and `n_placements_matching_cds` count the placements whose CDS encodes the protein or matches the mRNA, and `n_placements_unchecked_*` those that could not be checked.
-- The `*_placements.tsv` tables have one row per other placement, with `placement_of` naming the run's transcript.
-
-For example, a SHANK3 transcript that differs from chr22 shows `cds_indel` with `n_placements_matching_cds` = 1, and `validation_transcripts_placements.tsv` shows the patch as `identical`. Placements are linked by id (RefSeq `_1`, `_2`; GENCODE `_PAR_Y`); Ensembl gives patch transcripts their own ids, so they are not linked. A placement on a contig missing from the genome FASTA is `contig_not_in_genome`. `--no-placements` skips this check.
-
-### Ranges beyond the annotated CDS
-
-`map` rejects ranges beyond the annotated CDS (`domain_beyond_protein_length`). With `--proteins` and a usable `--alignments` record, `validate` can recover these ranges if the protein numbering is verified in the mRNA, correcting the numbering when needed. The internal alignment is not used for this recovery. The same procedure applies to other placements. Recovery counts are reported in `validation_metadata.json`.
-
-### How validate aligns
-
-- **`--alignments`.** For each transcript validate uses the record on the run's contig that overlaps the annotated exons. NCBI publishes these alignments for each RefSeq annotation release, in `RefSeq_transcripts_alignments/` (`*_knownrefseq_alns.bam` for NM_/NR_, `*_modelrefseq_alns.bam` for XM_/XR_); use the release of your GTF and mRNA FASTA. Any spliced aligner works too (for example `minimap2 -ax splice --eqx`). The BAM needs no index, and samtools is not required. When a transcript has no usable record, validate aligns it itself, and `alignment_source` says why.
-- **Its own alignment.** Identical stretches are extended, and the parts between them are aligned with affine gap costs (`--align-scoring`, default `1,-3,-10,-1`, chosen against NCBI's alignments). Indels in repeats are placed at their 3'-most position and flagged `ambiguous_repeat`. For RefSeq transcripts on alternate loci and patches, and in long tandem repeats (VNTRs), `--alignments` gives more reliable results.
-- **Short gaps.** Gaps between exons shorter than 30 nt are aligned with the exons, since annotations often split an exon around an mRNA/genome indel (POLR2A). If an `--alignments` record skips exactly that gap as an intron (XBP1, 26 nt), it stays an intron.
-- **mRNA sequences.** Use real mRNA sequences (RefSeq `rna.fna`, MANE `refseq_rna.fna`). `*_rna_from_genomic.fna` and Ensembl `cdna.all` are derived from the genome and always agree with it.
-
-### Input checks
-
-Before running, validate checks that the inputs match. If the chromosome names differ (`chr1` vs `NC_000001.11`), pass `--chrom-alias` with NCBI's `*_assembly_report.txt` or a two-column map. If the protein or transcript ids differ, pass `--id-map` or `--transcript-id-map`. An unusually high disagreement rate triggers a warning that the genome, GTF and sequences probably come from different assemblies or releases. Runs made with `--output isoform` or `all` contain the transcript structure; for other runs validate rebuilds it from the annotation, and asks for `--index` if it cannot find it. `--proteins` alone needs no annotation.
+For full column definitions, alternate placements, genetic codes, and alignment details, see [docs/VALIDATE_TABLES.md](docs/VALIDATE_TABLES.md) or run `fastCDS validate --help`.
 
 ## Validation and benchmarks
 
-The first two results were measured with earlier releases.
-
 - **100 % agreement with ensembldb** on 5,000 stratified queries (single- and multi-exon, both strands, split codons, selenoproteins, incomplete CDS): no off-by-one errors and no structural mismatches.
-- **About 980× faster than ensembldb and 4,560× faster than the Ensembl REST API**, end to end (process start to all results written, index loading included), for 10,000 queries on one thread (REST: 1,000 queries, the most it completes).
-- **Genome-wide accuracy on GRCh38 and GRCh37 (2.5.0).** This benchmark measures how accurately `map` and `validate` place RefSeq protein residues on the genome, including transcripts whose mRNA differs from the genome in the CDS. The truth is built from NCBI's own mRNA-to-genome alignments (`knownrefseq_alns.bam`), without fastCDS code. Data, scripts, results and tables: [`benchmark_genome_wide/`](benchmark_genome_wide/).
-- Speed and scaling details: [Performance and benchmarking](https://github.com/SotoLF/fastCDS/wiki/Performance-and-Benchmarking). To reproduce them: [`reproduce_benchmarking_figures/benchmarks/README.md`](reproduce_benchmarking_figures/benchmarks/README.md).
+- **About 980× faster than ensembldb and 4,560× faster than the Ensembl REST API** end to end for 10,000 queries on one thread (REST: 1,000 queries).
+- **Genome-wide RefSeq accuracy on GRCh38 and GRCh37**: evaluates `map` and `validate` against NCBI's transcript alignments (`knownrefseq_alns.bam`), including discordant transcripts. Data, scripts, and tables: [`benchmark_genome_wide/`](benchmark_genome_wide/).
+- Speed and memory scaling: [Performance and benchmarking](https://github.com/SotoLF/fastCDS/wiki/Performance-and-Benchmarking) and [`reproduce_benchmarking_figures/benchmarks/README.md`](reproduce_benchmarking_figures/benchmarks/README.md).
 
 ## Notebooks
 

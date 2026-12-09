@@ -202,6 +202,8 @@ def load_isoform_tsv(path: str) -> dict[str, list[Segment]]:
 PLOT_GROUP_COLORS = {
     "five_prime_UTR":     "#F0C078",   # warm tan
     "three_prime_UTR":    "#F0C078",
+    "frameshift_gap":     "#9E9E9E",   # neutral grey (skipped PRF base)
+    "exon":               "#7A9EC2",   # non-coding exon
     "CDS":                "#1F77B4",
     "CDS_no_domain":      "#1F77B4",
     "CDS_domain":         "#D62728",
@@ -214,7 +216,7 @@ PLOT_GROUP_COLORS = {
 def feature_height(feature_type: str) -> float:
     if feature_type in ("CDS",):
         return 0.6
-    if feature_type in ("five_prime_UTR", "three_prime_UTR"):
+    if feature_type in ("five_prime_UTR", "three_prime_UTR", "frameshift_gap", "exon"):
         return 0.4
     return 0.02  # intron line
 
