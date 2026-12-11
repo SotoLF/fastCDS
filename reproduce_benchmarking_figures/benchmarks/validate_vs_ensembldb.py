@@ -36,6 +36,17 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+
+def overlap_coords(row):
+    """Genomic start/end of a coding_overlap row. fastCDS <= 2.4 wrote them in
+    domain_overlap_genomic_*; 2.5 splits rows at the domain borders, so the
+    row's own feature_genomic_* are the overlap."""
+    if "domain_overlap_genomic_start" in row:
+        return row["domain_overlap_genomic_start"], row["domain_overlap_genomic_end"]
+    return row["feature_genomic_start"], row["feature_genomic_end"]
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BIN = REPO_ROOT / "build" / "fastCDS"
 
@@ -60,10 +71,8 @@ def load_fastCDS_intervals(out_dir: Path) -> dict[str, list[tuple[str, int, int]
         for row in csv.DictReader(f, delimiter="\t"):
             if row["overlaps_domain"] != "coding_overlap":
                 continue
-            # Use the domain_overlap_genomic_* sub-interval - that's the actual
-            # bases coding the domain, not the whole CDS slice.
-            start = row["domain_overlap_genomic_start"]
-            end = row["domain_overlap_genomic_end"]
+            # The bases coding the domain, not the whole CDS slice.
+            start, end = overlap_coords(row)
             if start == "NA" or end == "NA":
                 continue
             by_qid[row["input_id"]].append((row["chrom"], int(start), int(end)))
@@ -99,24 +108,11 @@ def total_length(intervals: list[tuple[str, int, int]]) -> int:
 
 
 def classify(ours: list[tuple[str, int, int]], theirs: list[tuple[str, int, int]]) -> str:
-    o_set = interval_set(ours)
-    t_set = interval_set(theirs)
-    o_empty, t_empty = not o_set, not t_set
-    if o_empty and t_empty:
-        return "neither_mapped"
-    if t_empty:
-        return "only_fastCDS"
-    if o_empty:
-        return "only_ensembldb"
-    if o_set == t_set:
-        return "exact_match"
-    # Symmetric-difference of base coverage. Approximate by total bp difference.
-    o_len = total_length(ours)
-    t_len = total_length(theirs)
-    if abs(o_len - t_len) <= 2:
-        # Same envelope but the boundary differs by 1-2 bp - usually codon-split.
-        return "off_by_one"
-    return "structural_mismatch"
+    """Same buckets as classify_external.classify (chromosome, both ends within
+    2 nt, different_locus), with ensembldb as the external side."""
+    from classify_external import classify as _classify
+    b = _classify(ours, theirs)
+    return "only_ensembldb" if b == "only_external" else b
 
 
 def main():
@@ -196,7 +192,7 @@ def main():
 
     # Write Supplementary Table S1.
     table_path = args.out_dir / "table1.tsv"
-    BUCKETS = ["exact_match", "off_by_one", "structural_mismatch",
+    BUCKETS = ["exact_match", "off_by_one", "structural_mismatch", "different_locus",
                "only_fastCDS", "only_ensembldb", "neither_mapped"]
     with open(table_path, "w") as f:
         f.write("category\tn\t" + "\t".join(BUCKETS) + "\texact_pct\n")
@@ -204,7 +200,8 @@ def main():
         for cat in ["OVERALL"] + sorted(k for k in by_cat if k != "OVERALL"):
             counts = by_cat[cat]
             n = sum(counts.values())
-            exact_pct = (100.0 * counts["exact_match"] / n) if n else 0.0
+            considered = n - counts["neither_mapped"]   # as classify_external.py
+            exact_pct = (100.0 * counts["exact_match"] / considered) if considered else 0.0
             f.write(f"{cat}\t{n}\t" + "\t".join(str(counts[b]) for b in BUCKETS)
                     + f"\t{exact_pct:.2f}\n")
     print(f"wrote {table_path}", file=sys.stderr)

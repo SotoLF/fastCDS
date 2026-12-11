@@ -17,15 +17,30 @@ import sys, csv
 from collections import defaultdict
 
 
+def overlap_coords(row):
+    """Genomic start/end of a coding_overlap row. fastCDS <= 2.4 wrote them in
+    domain_overlap_genomic_*; 2.5 splits rows at the domain borders, so the
+    row's own feature_genomic_* are the overlap."""
+    if "domain_overlap_genomic_start" in row:
+        return row["domain_overlap_genomic_start"], row["domain_overlap_genomic_end"]
+    return row["feature_genomic_start"], row["feature_genomic_end"]
+
+
+def _chrom(c):
+    return c[3:] if c.startswith("chr") else c
+
+
 def load_rgranges(path):
     d = defaultdict(set)
     with open(path) as f:
         r = csv.DictReader(f, delimiter="\t")
         for row in r:
-            if row["status"] != "ok":
+            if row["status"] != "ok" or "NA" in (row["start"], row["end"]):
                 continue
+            # Strand is left out: REST writes "." and the blocks alone fix the
+            # mapping. "chr" prefixes are dropped so UCSC and Ensembl names match.
             d[row["query_id"]].add(
-                (row["chrom"], int(row["start"]), int(row["end"]), row["strand"]))
+                (_chrom(row["chrom"]), int(row["start"]), int(row["end"])))
     return d
 
 
@@ -36,9 +51,10 @@ def load_fastCDS(path):
         for row in r:
             if row.get("overlaps_domain") != "coding_overlap":
                 continue
-            d[row["input_id"]].add(
-                (row["chrom"], int(row["domain_overlap_genomic_start"]),
-                 int(row["domain_overlap_genomic_end"]), row["strand"]))
+            s, e = overlap_coords(row)
+            if "NA" in (s, e):
+                continue
+            d[row["input_id"]].add((_chrom(row["chrom"]), int(s), int(e)))
     return d
 
 

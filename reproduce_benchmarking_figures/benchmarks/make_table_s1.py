@@ -1,37 +1,37 @@
 """Build Supplementary Table S1 - per-tool, per-category agreement with fastCDS.
 
-Assembles one combined table across the four comparators from the per-category
-agreement tables written by classify_external.py (one per tool), applying two
-methodology rules:
+Reads the per-category agreement tables written by classify_external.py, one
+pair per tool: the exon-level table (every CDS block must match) and the
+span-level table (--envelope-only: chrom, first base, last base). Each tool is
+compared with fastCDS re-indexed on the tool's own Ensembl release.
 
-  * TransVar returns a single enclosing genomic span, not the individual CDS
-    intervals, so its coordinate agreement can only be scored at fastCDS's
-    resolution for categories in which EVERY query maps to a single CDS block.
-    Multi-block categories are reported as NA. Answerability is derived from the
-    fastCDS output (number of coding_overlap blocks per query).
+Two tables are written:
 
-  * Ensembl REST is broken out in full: exact, off-by-one (<= 2 nt), and
-    no-mapping (REST returned an error / no result). ensembldb and
-    GenomicFeatures agree exactly everywhere, so only their percentage is shown.
+  --out          the paper table. One column per tool: exact agreement as a
+                 percentage of the queries the tool mapped, at exon level, or
+                 at span level for tools that only report a span (TransVar).
+                 Tools that do not map every query get a second column with
+                 the number mapped.
+  --out-detail   every count behind it: per tool, level and category, the
+                 exact, off (<= 2 nt total length difference), structural,
+                 not-mapped counts and both percentages.
 
-The categories are the nine EXCLUSIVE strata from sample_validation_queries.py
-(cds_incomplete is exclusive; the other eight are complete-CDS only).
+The categories are the nine exclusive strata of sample_validation_queries.py.
 
 Usage:
     python make_table_s1.py \
-        --fastcds-cds       exclusive_v115/fastcds/domain_cds_segments.tsv \
-        --ensembldb-table   exclusive_v86/ensembldb_agreement.tsv \
-        --genomicfeatures-table exclusive_v86/genomicfeatures_agreement.tsv \
-        --transvar-table    exclusive_v95/transvar_agreement.tsv \
-        --rest-table        exclusive_v115/rest_agreement.tsv \
-        --out               table_S1_agreement.tsv
+        --tool ensembldb       agree_ensembldb_exon.tsv       agree_ensembldb_span.tsv \
+        --tool GenomicFeatures agree_genomicfeatures_exon.tsv agree_genomicfeatures_span.tsv \
+        --tool TransVar        agree_transvar_exon.tsv        agree_transvar_span.tsv  --span-only TransVar \
+        --tool "Ensembl REST"  agree_rest_exon.tsv            agree_rest_span.tsv \
+        --tool "UniProt"       agree_uniprot_exon.tsv         agree_uniprot_span.tsv \
+        --out table_S1_agreement.tsv --out-detail table_S1_detail.tsv
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
-from collections import defaultdict
 from pathlib import Path
 
 CATEGORY_ORDER = [
@@ -42,91 +42,89 @@ CATEGORY_ORDER = [
 
 
 def read_agreement(path: Path) -> dict:
-    """category -> row dict from a classify_external.py agreement table
-    (skips the leading '# Tool: ...' comment line)."""
-    out = {}
-    if path is None:
-        return out
+    """category -> row dict from a classify_external.py agreement table."""
     with open(path) as f:
         lines = [ln for ln in f if not ln.startswith("#")]
-    for row in csv.DictReader(lines, delimiter="\t"):
-        out[row["category"]] = row
-    return out
+    return {r["category"]: r for r in csv.DictReader(lines, delimiter="\t")}
 
 
-def transvar_answerable_categories(fastcds_cds: Path) -> set:
-    """A category is TransVar-answerable iff every one of its queries maps to a
-    single CDS block (so the single span equals the per-exon structure)."""
-    blocks = defaultdict(set)
-    cat_of = {}
-    with open(fastcds_cds) as f:
-        for r in csv.DictReader(f, delimiter="\t"):
-            if r.get("overlaps_domain") != "coding_overlap":
-                continue
-            s, e = r["domain_overlap_genomic_start"], r["domain_overlap_genomic_end"]
-            if s == "NA" or e == "NA":
-                continue
-            qid = r["input_id"]
-            blocks[qid].add((r["chrom"], s, e))
-            cat = qid
-            # category is the suffix after Q000000_
-            if "_" in qid:
-                cat = qid.split("_", 1)[1]
-            cat_of[qid] = cat
-    multiblock_cats = set()
-    all_cats = set()
-    for qid, blk in blocks.items():
-        c = cat_of[qid]
-        all_cats.add(c)
-        if len(blk) > 1:
-            multiblock_cats.add(c)
-    return all_cats - multiblock_cats
+def counts(row: dict) -> dict:
+    n = int(row["n"])
+    exact, off = int(row["exact_match"]), int(row["off_by_one"])
+    struct = int(row["structural_mismatch"]) + int(row.get("different_locus", 0))
+    nomap = int(row["only_fastCDS"]) + int(row["neither_mapped"])
+    mapped = n - nomap
+    return dict(n=n, exact=exact, off=off, structural=struct, not_mapped=nomap,
+                mapped=mapped,
+                pct_of_all=100 * exact / n if n else float("nan"),
+                pct_of_mapped=100 * exact / mapped if mapped else float("nan"))
+
+
+def fmt_pct(x: float) -> str:
+    if x != x:
+        return "NA"
+    if x == 100:
+        return "100"
+    return f"{x:.1f}"
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--fastcds-cds", required=True, type=Path,
-                    help="fastCDS domain_cds_segments.tsv (for TransVar answerability)")
-    ap.add_argument("--ensembldb-table", required=True, type=Path)
-    ap.add_argument("--genomicfeatures-table", required=True, type=Path)
-    ap.add_argument("--transvar-table", required=True, type=Path)
-    ap.add_argument("--rest-table", required=True, type=Path)
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--tool", nargs=3, action="append", required=True,
+                    metavar=("NAME", "EXON_TABLE", "SPAN_TABLE"))
+    ap.add_argument("--span-only", nargs="*", default=[],
+                    help="Tools that report one span per query; scored at span level")
     ap.add_argument("--out", required=True, type=Path)
-    args = ap.parse_args()
+    ap.add_argument("--out-detail", required=True, type=Path)
+    a = ap.parse_args()
 
-    ens = read_agreement(args.ensembldb_table)
-    gf = read_agreement(args.genomicfeatures_table)
-    tv = read_agreement(args.transvar_table)
-    rest = read_agreement(args.rest_table)
-    tv_ok = transvar_answerable_categories(args.fastcds_cds)
+    tools = [(name, read_agreement(Path(e)), read_agreement(Path(s)))
+             for name, e, s in a.tool]
 
-    def pct(tbl, cat):
-        r = tbl.get(cat)
-        return "NA" if r is None else str(round(float(r["exact_pct"]), 1))
+    detail = [["tool", "level", "category", "n", "mapped", "exact", "off_le2nt",
+               "structural_or_other_locus", "different_locus", "not_mapped",
+               "exact_pct_of_mapped", "exact_pct_of_all"]]
+    for name, ex, sp in tools:
+        for level, tbl in (("exon", ex), ("span", sp)):
+            for cat in CATEGORY_ORDER:
+                if cat in tbl:
+                    c = counts(tbl[cat])
+                    detail.append([name, level, cat, c["n"], c["mapped"], c["exact"],
+                                   c["off"], c["structural"],
+                                   int(tbl[cat].get("different_locus", 0)), c["not_mapped"],
+                                   f"{c['pct_of_mapped']:.2f}", f"{c['pct_of_all']:.2f}"])
+    with open(a.out_detail, "w") as f:
+        for r in detail:
+            f.write("\t".join(map(str, r)) + "\n")
 
-    header = ["category", "n", "ensembldb_pct", "GenomicFeatures_pct",
-              "TransVar_pct", "REST_exact", "REST_off", "REST_no_map", "REST_pct"]
+    header = ["category", "n"]
+    partial = set()
+    for name, ex, sp in tools:
+        level = "span" if name in a.span_only else "exon"
+        header.append(f"{name} %" + (" (span)" if level == "span" else ""))
+        tbl = sp if level == "span" else ex
+        if counts(tbl["OVERALL"])["not_mapped"]:
+            partial.add(name)
+            header.append(f"{name} mapped")
     rows = [header]
     for cat in CATEGORY_ORDER:
-        r = rest.get(cat)
-        if r is None:
-            continue
-        n = r["n"]
-        # TransVar: only categories where every query is single-block (plus OVERALL is NA).
-        tv_pct = pct(tv, cat) if (cat in tv_ok and cat != "OVERALL") else "NA"
-        rows.append([
-            cat, n, pct(ens, cat), pct(gf, cat), tv_pct,
-            r["exact_match"], r["off_by_one"], r["only_fastCDS"],
-            str(round(float(r["exact_pct"]), 2)),
-        ])
+        n = counts(tools[0][1][cat])["n"]
+        row = [cat, f"{n:,}"]
+        for name, ex, sp in tools:
+            tbl = sp if name in a.span_only else ex
+            c = counts(tbl[cat])
+            row.append(fmt_pct(c["pct_of_mapped"]))
+            if name in partial:
+                row.append(f"{c['mapped']:,}")
+        rows.append(row)
+    with open(a.out, "w") as f:
+        for r in rows:
+            f.write("\t".join(r) + "\n")
 
-    with open(args.out, "w") as f:
-        for row in rows:
-            f.write("\t".join(map(str, row)) + "\n")
-    print(f"wrote {args.out}\n")
-    widths = [max(len(str(row[i])) for row in rows) for i in range(len(header))]
-    for row in rows:
-        print("  ".join(str(c).ljust(w) for c, w in zip(row, widths)))
+    widths = [max(len(r[i]) for r in rows) for i in range(len(header))]
+    for r in rows:
+        print("  ".join(c.ljust(w) for c, w in zip(r, widths)))
+    print(f"\nwrote {a.out} and {a.out_detail}")
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ mapping itself rather than how much sequence each tool happened to receive.
 
 Emits, per N:
     q_<N>.bed      protein_id, aa_start, aa_end, domain_id   (fastCDS)
-    ids_<N>.txt    ENSP per line                             (ensembldb, geneplot, REST)
+    ids_<N>.txt    ENSP per line                             (ensembldb, geneplot, REST, UniProt)
     enst_<N>.txt   ENST per line                             (GenomicFeatures route)
 
 Usage:

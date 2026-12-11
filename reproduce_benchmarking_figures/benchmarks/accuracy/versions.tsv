@@ -1,0 +1,12 @@
+component	version	how
+fastCDS	2.5.0 (commit 8d42b1c, index format v5)	cmake Release build of this repo
+ensembldb	2.34.0	Bioconductor 3.22, R 4.5.2
+GenomicFeatures	1.62.0	Bioconductor 3.22
+txdbmaker	1.6.2	Bioconductor 3.22
+EnsDb.Hsapiens.v86	2.99.0	Bioconductor 3.22 annotation package (Ensembl 86)
+TransVar	2.5.10.20211024	pip, Python 3.10; transvar config --download_anno --refversion hg38 (its Ensembl 95 db)
+Ensembl REST	release 116	https://rest.ensembl.org /map/translation, live
+UniProt Proteins API	release 2026_04	https://www.ebi.ac.uk/proteins/api/coordinates/<accession>, live
+UniProt genome track	release 2026_04	UP000005640_9606_proteome.bed + HUMAN_9606_idmapping.dat.gz
+Ensembl GTF	86 (chr), 95, 116	ftp.ensembl.org release-N/gtf/homo_sapiens
+Genome	hg38 (UCSC)	TransVar reference only

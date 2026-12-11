@@ -19,7 +19,7 @@ Usage:
 
 Inputs expected in --work-dir (built by prepare_matched_inputs.py):
     q_<N>.bed        fastCDS query BEDs        (protein_id, aa_start, aa_end, domain_id)
-    ids_<N>.txt      ENSP ids, one per line    (ensembldb / geneplot / REST)
+    ids_<N>.txt      ENSP ids, one per line    (ensembldb / geneplot / REST / UniProt)
     enst_<N>.txt     ENST ids, one per line    (GenomicFeatures GRanges route)
     cds_by_tx.rds    CDS-by-transcript GRangesList (GenomicFeatures route)
 """
@@ -39,13 +39,15 @@ import pandas as pd
 HERE = Path(__file__).resolve().parent
 
 # The N ladder each tool can actually finish. fastCDS reaches 1e6; the
-# Bioconductor routes and geneplot stall at 1e4; REST is network-bound at 1e3.
+# Bioconductor routes and geneplot stall at 1e4; the two web APIs (Ensembl
+# REST and the UniProt Proteins API) are network-bound at 1e3.
 LADDER = {
     "fastCDS":         [100, 1000, 10000, 100000, 1000000],
     "ensembldb":       [100, 1000, 10000],
     "genomicfeatures": [100, 1000, 10000],
     "geneplot":        [100, 1000, 10000],
     "rest":            [100, 1000],
+    "uniprot":         [100, 1000],
 }
 
 # Tools whose curve is reported in the paper. Anything else measured into
@@ -103,6 +105,8 @@ def build_cmd(tool: str, n: int, args, work: Path) -> list[str]:
                 "--ipr", str(args.ipr), "--ensp-enst", str(args.ensp_enst)]
     if tool == "rest":
         return [py, str(HERE / "run_rest.py"), str(n), str(work / f"ids_{n}.txt")]
+    if tool == "uniprot":
+        return [py, str(HERE / "run_uniprot.py"), str(n), str(work / f"ids_{n}.txt")]
     raise SystemExit(
         f"run_matched_scaling.py: unknown tool {tool!r}. "
         f"Valid tools: {', '.join(LADDER)}")

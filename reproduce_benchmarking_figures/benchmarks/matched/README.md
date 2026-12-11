@@ -19,6 +19,7 @@ in a practical time and memory budget:
 | GenomicFeatures | `proteinToGenome,GRangesList` on a `cdsBy()` list | 10,000 | in-memory, ~5x faster per query than ensembldb, still far off fastCDS |
 | geneplot | per-gene transcript-to-genome walk | 10,000 | no index, ~0.12 s/query, 10⁵ would take hours |
 | Ensembl REST | one `/map/translation` call per query | 1,000 | network-bound, ~900 ms per round-trip |
+| UniProt Proteins API | one `/coordinates?ensembl=<ENSP>` call per query, aa 1..50 cut from the returned exon table | 1,000 | network-bound, ~1.2 s per round-trip |
 
 ## Files
 
@@ -30,6 +31,7 @@ in a practical time and memory budget:
 | `run_gf_granges.R` | GenomicFeatures route (GRangesList method, in-memory). |
 | `run_geneplot.py` | geneplot route. |
 | `run_rest.py` | Ensembl REST route (timing only; the agreement runs use `../run_ensembl_rest.py`). |
+| `run_uniprot.py` | UniProt Proteins API route. Matches the query ENSP among the entry's Ensembl translations and cuts the same aa 1..50 window from its exon table (`--out` writes the blocks). |
 
 ## Reproducing
 
@@ -60,8 +62,8 @@ python run_matched_scaling.py --work-dir "$FASTCDS_DATA/matched" --assemble-only
 ```
 
 The full sweep is dominated by the slow tools: ensembldb and GenomicFeatures at
-N = 10⁴ are ~28 min and ~6 min, geneplot at 10⁴ is ~21 min, and REST at 10³ is
-~13 min of round-trips. fastCDS finishes the whole ladder, 10⁶ included, in
+N = 10⁴ are ~28 min and ~6 min, geneplot at 10⁴ is ~21 min, REST and UniProt at 10³
+are ~13 and ~20 min of round-trips. fastCDS finishes the whole ladder, 10⁶ included, in
 under 4 min.
 
 `results.tsv` is append-only and keyed on `(tool, n)`; a re-measured pair

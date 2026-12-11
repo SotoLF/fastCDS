@@ -15,6 +15,15 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 
+def overlap_coords(row):
+    """Genomic start/end of a coding_overlap row. fastCDS <= 2.4 wrote them in
+    domain_overlap_genomic_*; 2.5 splits rows at the domain borders, so the
+    row's own feature_genomic_* are the overlap."""
+    if "domain_overlap_genomic_start" in row:
+        return row["domain_overlap_genomic_start"], row["domain_overlap_genomic_end"]
+    return row["feature_genomic_start"], row["feature_genomic_end"]
+
+
 def normalize_chrom(c: str) -> str:
     return c[3:] if c.startswith("chr") else c
 
@@ -38,7 +47,17 @@ def classify(ours, theirs) -> str:
         return "only_external"
     if o_set == t_set:
         return "exact_match"
-    if abs(total_length(ours) - total_length(theirs)) <= 2:
+    # Off by <= 2 nt: same chromosome, both ends within 2 nt and the coding
+    # length within 2 nt. A same-length result elsewhere is a different locus
+    # (e.g. another copy of a duplicated gene), not a small offset.
+    o_chr = {c for c, _, _ in o_set}
+    t_chr = {c for c, _, _ in t_set}
+    o_lo, o_hi = min(s for _, s, _ in o_set), max(e for _, _, e in o_set)
+    t_lo, t_hi = min(s for _, s, _ in t_set), max(e for _, _, e in t_set)
+    if o_chr != t_chr or o_hi < t_lo or t_hi < o_lo:
+        return "different_locus"
+    if (abs(o_lo - t_lo) <= 2 and abs(o_hi - t_hi) <= 2
+            and abs(total_length(ours) - total_length(theirs)) <= 2):
         return "off_by_one"
     return "structural_mismatch"
 
@@ -49,7 +68,7 @@ def load_fastcds_intervals(cds_tsv: Path) -> dict:
         for row in csv.DictReader(f, delimiter="\t"):
             if row["overlaps_domain"] != "coding_overlap":
                 continue
-            s, e = row["domain_overlap_genomic_start"], row["domain_overlap_genomic_end"]
+            s, e = overlap_coords(row)
             if s == "NA" or e == "NA":
                 continue
             by_qid[row["input_id"]].append((row["chrom"], int(s), int(e)))
@@ -97,13 +116,14 @@ def main():
     if args.envelope_only:
         ours = {k: envelope(v) for k, v in ours.items()}
         theirs = {k: envelope(v) for k, v in theirs.items()}
-    all_qids = list(theirs.keys())  # external query set defines the comparison
-
+    all_qids = list(theirs.keys())
     cats: dict = {}
     if args.queries_meta:
         with open(args.queries_meta) as f:
             for row in csv.DictReader(f, delimiter="\t"):
                 cats[row["query_id"]] = row["category"]
+        # Every query counts, also those the tool wrote no row for.
+        all_qids = list(cats)
 
     by_cat: dict = defaultdict(Counter)
     for qid in all_qids:
@@ -113,7 +133,7 @@ def main():
         by_cat[cat][bucket] += 1
 
     BUCKETS = ["exact_match", "off_by_one", "structural_mismatch",
-               "only_fastCDS", "only_external", "neither_mapped"]
+               "different_locus", "only_fastCDS", "only_external", "neither_mapped"]
     with open(args.out, "w") as f:
         f.write(f"# Tool: {args.tool_name}  |  ref: fastCDS  |  total queries: {len(all_qids):,}\n")
         f.write("category\tn\t" + "\t".join(BUCKETS) + "\texact_pct\n")

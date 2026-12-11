@@ -71,6 +71,11 @@ def main() -> None:
             pass
 
     print(f"geneplot mapped {mapped} / {len(ids)}")
+    if ids and mapped == 0:
+        # Every call failed (e.g. no gffutils database next to the GFF3; build
+        # it once with geneplot.createGFFdb). Exit non-zero so the harness
+        # records ok=False instead of timing a run that mapped nothing.
+        raise SystemExit("run_geneplot.py: no query mapped")
 
 
 if __name__ == "__main__":

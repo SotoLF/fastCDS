@@ -2,14 +2,17 @@
 
 Single-core performance for each tool: throughput (queries per second) and peak
 resident set size, each measured at the tool's benchmark query count. fastCDS,
-GenomicFeatures, and ensembldb are benchmarked at N=10,000; geneplot and the
-Ensembl REST API at N=1,000 (geneplot is slower and REST is rate-limited). Wall
+GenomicFeatures, and ensembldb are benchmarked at N=10,000; geneplot, the
+Ensembl REST API and the UniProt Proteins API at N=1,000 (geneplot is slower and
+the two web APIs are network-bound). Wall
 time is measured from process launch until all results are
-written, including index/database/annotation loading. REST's peak RSS reflects
-only the local client (mapping runs on the Ensembl server).
+written, including index/database/annotation loading. The web APIs' peak RSS reflects
+only the local client (mapping runs on the Ensembl or EBI server).
 
-Reads the scaling TSV written by scaling_benchmark.py (columns: tool, n,
-wall_s, peak_rss_mb) and emits the table sorted by throughput.
+Reads a scaling TSV and emits the table sorted by throughput. Both layouts are
+accepted: scaling_benchmark.py's (tool, n, wall_s, peak_rss_mb; Ensembl_REST)
+and matched/run_matched_scaling.py's scaling_matched.tsv (tool, n, wall_s,
+rss_mb; rest, uniprot).
 
 (The per-category coordinate-agreement table is Supplementary Table S1; build it
 with make_table_s1.py.)
@@ -27,9 +30,13 @@ from pathlib import Path
 # Query count at which each tool is reported (matches the manuscript caption).
 BENCH_N = {
     "fastCDS": 10000, "GenomicFeatures": 10000, "ensembldb": 10000,
-    "geneplot": 1000, "Ensembl_REST": 1000,
+    "geneplot": 1000, "Ensembl_REST": 1000, "UniProt_API": 1000,
 }
-DISPLAY = {"Ensembl_REST": "Ensembl REST", "GenomicFeatures": "GenomicFeatures (GRanges)"}
+DISPLAY = {"Ensembl_REST": "Ensembl REST", "UniProt_API": "UniProt Proteins API",
+           "GenomicFeatures": "GenomicFeatures (GRanges)"}
+# Tool names used by matched/run_matched_scaling.py.
+ALIASES = {"rest": "Ensembl_REST", "uniprot": "UniProt_API",
+           "genomicfeatures": "GenomicFeatures"}
 
 
 def read_tsv(path: Path) -> list[dict]:
@@ -69,6 +76,10 @@ def main():
     args = ap.parse_args()
 
     rows = read_tsv(args.scaling_tsv)
+    for r in rows:
+        r["tool"] = ALIASES.get(r["tool"], r["tool"])
+        if "peak_rss_mb" not in r and "rss_mb" in r:
+            r["peak_rss_mb"] = r["rss_mb"]
     med_wall = median_by(rows, "tool", "n", value="wall_s")
     med_rss = median_by(rows, "tool", "n", value="peak_rss_mb")
 
