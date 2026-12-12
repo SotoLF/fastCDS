@@ -1,0 +1,8 @@
+profile	host	cpus_alloc	mem_gb_alloc	tool	threads	n	wall_s	peak_rss_mb	queries_per_s	ok	exit_code
+hpc_normal	iscj005.mskcc.org	16	64	genomicfeatures	1	100	12.422	1111.1	8.05	1	0
+hpc_normal	iscj005.mskcc.org	16	64	genomicfeatures	1	1000	42.407	1209.6	23.58	1	0
+hpc_normal	iscj005.mskcc.org	16	64	genomicfeatures	1	10000	341.341	1505.0	29.3	1	0
+hpc_normal	iscj005.mskcc.org	16	64	geneplot	1	100	1.796	75.6	55.68	1	0
+hpc_normal	iscj005.mskcc.org	16	64	geneplot	1	1000	9.73	75.8	102.77	1	0
+hpc_normal	iscj005.mskcc.org	16	64	transvar	1	100	0.522	43.5	191.57	1	0
+hpc_normal	iscj005.mskcc.org	16	64	transvar	1	1000	1.649	152.0	606.43	1	0

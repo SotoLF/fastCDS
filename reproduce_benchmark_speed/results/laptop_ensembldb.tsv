@@ -1,0 +1,4 @@
+profile	host	cpus_alloc	mem_gb_alloc	tool	threads	n	wall_s	peak_rss_mb	queries_per_s	ok	exit_code
+laptop_16g	isca127.mskcc.org	4	16	ensembldb	1	100	27.262	1208.4	3.67	1	0
+laptop_16g	isca127.mskcc.org	4	16	ensembldb	1	1000	167.414	1219.4	5.97	1	0
+laptop_16g	isca127.mskcc.org	4	16	ensembldb	1	10000	1620.898	1250.5	6.17	1	0

@@ -27,10 +27,11 @@ fastCDS/
 ├── parsing/                            CLI scripts for external formats and custom GTFs
 ├── docs/                               Table schemas and migration notes
 ├── tutorial/                           End-to-end walkthrough notebook and examples
-├── reproduce_benchmarking_figures/     Speed, RAM, and tool-comparison benchmarks
-├── reproduce_isoform_figures/          Isoform domain-retention analysis notebooks
-├── benchmark_genome_wide/              Genome-wide RefSeq accuracy evaluation
-├── software_tests/                     pytest test suite
+├── reproduce_benchmark_accuracy/       Multi-tool GRCh38 accuracy benchmark scripts, tables & notebooks
+├── reproduce_benchmark_speed/          Laptop vs. HPC speed and RAM benchmarks (up to 1M queries)
+├── reproduce_isoform_results/          Isoform domain-retention and ClinVar clan analysis scripts & notebooks
+├── reproduce_grch37_grch38_results/    Genome-wide RefSeq accuracy evaluation (GRCh38 & GRCh37)
+├── tests/                              pytest test suite
 └── wiki/                               Documentation pages
 ```
 
@@ -63,7 +64,7 @@ GTF / GFF3 (.gz) ──▶ gtf_parser ──▶ binary index (.idx)
 
 ## Testing
 
-The test suite uses `pytest` under `software_tests/`:
+The test suite uses `pytest` under `tests/`:
 
 - `test_correctness.py` — golden-file regression tests for TSV/BED outputs
 - `test_schema.py`, `test_errors.py`, `test_cds_incomplete.py` — coordinate conventions, failure codes, index versions, incomplete CDS handling
@@ -76,7 +77,7 @@ The test suite uses `pytest` under `software_tests/`:
 Run locally:
 
 ```bash
-pip install -r software_tests/requirements-dev.txt
+pip install -r tests/requirements-dev.txt
 pip install -e python/
 pytest -q
 ```
@@ -85,4 +86,4 @@ pytest -q
 
 ## Versioning
 
-`VERSION` at the repository root is the single source of truth read by CMake, `pyproject.toml`, and `fastCDS.__version__`. `CITATION.cff` and `python/pyproject.toml` are checked against it by `software_tests/test_version.py`.
+`VERSION` at the repository root is the single source of truth read by CMake, `pyproject.toml`, and `fastCDS.__version__`. `CITATION.cff` and `python/pyproject.toml` are checked against it by `tests/test_version.py`.

@@ -1,0 +1,17 @@
+assembly	category	resolvable_n	excluded_n	map_correct	map_pct	internal_correct	internal_pct	bam_no_patches_correct	bam_no_patches_pct	bam_patches_correct	bam_patches_pct
+GRCh38.p14	Concordant (whole-protein)	69457	0	69456	100.0%*	69456	100.0%*	69456	100.0%*	69456	100.0%*
+GRCh38.p14	A (substitutions only)	5722	0	5722	100.0%	5722	100.0%	5722	100.0%	5722	100.0%
+GRCh38.p14	B (extra bases in genome)	1361	0	1228	90.2%	1361	100.0%	1361	100.0%	1361	100.0%
+GRCh38.p14	C (extra bases in transcript)	13033	83	8442	64.8%	10346	79.4%	11708	89.8%	13033	100.0%
+GRCh38.p14	D (CDS start outside chromosome)	66	0	0	0.0%	0	0.0%	57	86.4%	66	100.0%
+GRCh38.p14	E (special translation rules)	384	0	384	100.0%	384	100.0%	384	100.0%	384	100.0%
+GRCh38.p14	All resolvable discordant tiles (A-E)	20566	83	15776	76.7%	17813	86.6%	19232	93.5%	20566	100.0%
+GRCh38.p14	Discordant transcripts (all resolvable tiles exact)	176	0	113	64.2%	123	69.9%	124	70.5%	176	100.0%
+GRCh37.p13	Concordant (whole-protein)	64908	0	64907	100.0%*	64907	100.0%*	64907	100.0%*	64907	100.0%*
+GRCh37.p13	A (substitutions only)	134491	0	134491	100.0%	134491	100.0%	134491	100.0%	134491	100.0%
+GRCh37.p13	B (extra bases in genome)	11015	0	9971	90.5%	11004	99.9%	11015	100.0%	11015	100.0%
+GRCh37.p13	C (extra bases in transcript)	37672	2583	18643	49.5%	34270	91.0%	36423	96.7%	37672	100.0%
+GRCh37.p13	D (CDS start outside chromosome)	2288	196	0	0.0%	0	0.0%	1763	77.1%	2288	100.0%
+GRCh37.p13	E (special translation rules)	384	0	384	100.0%	384	100.0%	384	100.0%	384	100.0%
+GRCh37.p13	All resolvable discordant tiles (A-E)	185850	2779	163489	88.0%	180149	96.9%	184076	99.0%	185850	100.0%
+GRCh37.p13	Discordant transcripts (all resolvable tiles exact)	2250	3	1815	80.7%	2030	90.2%	2111	93.8%	2250	100.0%

@@ -1,0 +1,6 @@
+profile	host	cpus_alloc	mem_gb_alloc	tool	threads	n	wall_s	peak_rss_mb	queries_per_s	ok	exit_code
+laptop_16g	isca118.mskcc.org	4	16	fastCDS	1	100	0.486	229.2	205.76	1	0
+laptop_16g	isca118.mskcc.org	4	16	fastCDS	1	1000	0.461	234.4	2169.2	1	0
+laptop_16g	isca118.mskcc.org	4	16	fastCDS	1	10000	0.622	279.2	16077.17	1	0
+laptop_16g	isca118.mskcc.org	4	16	fastCDS	1	100000	1.725	479.8	57971.01	1	0
+laptop_16g	isca118.mskcc.org	4	16	fastCDS	1	1000000	12.401	577.6	80638.66	1	0

@@ -1,0 +1,8 @@
+data/
+tables/domain_isoform_master.tsv
+tables/domain_genomic_intervals.tsv
+tables/isoforms.tsv
+tables/genes.tsv
+__pycache__/
+*.pyc
+.ipynb_checkpoints/

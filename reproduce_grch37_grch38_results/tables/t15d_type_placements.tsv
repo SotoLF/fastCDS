@@ -1,0 +1,13 @@
+assembly	type	tiles	placement_only_accepted	placement_only_refused	placement_only_total	placement_only_primary_complete	placement_only_primary_partial	placement_only_primary_empty	primary_or_placement_accepted	primary_or_placement_refused	primary_or_placement_total	pct_primary_or_placement
+grch38	A	5722	0	0	0	0	0	0	5722	0	5722	100.00
+grch38	B	1361	0	0	0	0	0	0	1361	0	1361	100.00
+grch38	C	13116	1019	306	1325	0	279	1046	11877	1156	13033	99.37
+grch38	D	66	9	0	9	0	4	5	60	6	66	100.00
+grch38	E	384	0	0	0	0	0	0	384	0	384	100.00
+grch38	all	20649	1028	306	1334	0	283	1051	19404	1162	20566	99.60
+grch37	A	134491	0	0	0	0	0	0	134491	0	134491	100.00
+grch37	B	11015	0	0	0	0	0	0	11015	0	11015	100.00
+grch37	C	40255	737	512	1249	0	363	886	35593	2079	37672	93.58
+grch37	D	2484	384	141	525	0	64	461	1720	568	2288	92.11
+grch37	E	384	0	0	0	0	0	0	384	0	384	100.00
+grch37	all	188629	1121	653	1774	0	427	1347	183203	2647	185850	98.53

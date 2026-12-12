@@ -1,0 +1,2 @@
+profile	host	cpus_alloc	mem_gb_alloc	tool	threads	n	wall_s	peak_rss_mb	queries_per_s	ok	exit_code
+hpc_normal	iscl037.mskcc.org	16	64	uniprot	1	100	174.24	34.2	0.57	1	0

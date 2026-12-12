@@ -41,7 +41,7 @@
 **8. [Performance and benchmarking](Performance-and-Benchmarking)**
 - [Speed and memory](Performance-and-Benchmarking#speed-and-memory)
 - [Accuracy](Performance-and-Benchmarking#accuracy-vs-other-tools)
-- [Speed vs other tools](Performance-and-Benchmarking#speed-vs-other-tools)
+- [Genome-wide RefSeq validation](Performance-and-Benchmarking#genome-wide-refseq-validation-fastcds-validate)
 
 **9. Reference**
 - [Architecture](Architecture)

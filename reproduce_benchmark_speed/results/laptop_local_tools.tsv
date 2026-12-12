@@ -1,0 +1,10 @@
+profile	host	cpus_alloc	mem_gb_alloc	tool	threads	n	wall_s	peak_rss_mb	queries_per_s	ok	exit_code
+laptop_16g	isca123.mskcc.org	4	16	genomicfeatures	1	100	15.005	1107.5	6.66	1	0
+laptop_16g	isca123.mskcc.org	4	16	genomicfeatures	1	1000	46.852	1205.4	21.34	1	0
+laptop_16g	isca123.mskcc.org	4	16	genomicfeatures	1	10000	373.66	1501.0	26.76	1	0
+laptop_16g	isca123.mskcc.org	4	16	geneplot	1	100	1.923	75.5	52.0	1	0
+laptop_16g	isca123.mskcc.org	4	16	geneplot	1	1000	9.359	75.7	106.85	1	0
+laptop_16g	isca123.mskcc.org	4	16	transvar	1	100	0.471	43.5	212.31	1	0
+laptop_16g	isca123.mskcc.org	4	16	transvar	1	1000	1.634	150.8	612.0	1	0
+laptop_16g	iscb022.mskcc.org	4	16	geneplot	1	10000	86.112	79.6	116.13	1	0
+laptop_16g	iscb022.mskcc.org	4	16	transvar	1	10000	11.875	699.0	842.11	1	0

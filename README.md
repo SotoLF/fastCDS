@@ -200,21 +200,20 @@ For more examples and flags, see [Validating coordinates](https://github.com/Sot
 
 ## Validation and benchmarks
 
-- **100 % agreement with ensembldb** on 5,000 stratified queries (single- and multi-exon, both strands, split codons, selenoproteins, incomplete CDS): no off-by-one errors and no structural mismatches.
-- **About 980× faster than ensembldb and 4,560× faster than the Ensembl REST API** end to end for 10,000 queries on one thread (REST: 1,000 queries).
-- **Genome-wide RefSeq accuracy on GRCh38 and GRCh37**: across all human coding transcripts with sequence or translation differences (including programmed frameshifts and stop-codon readthrough), accuracy on resolvable tiles rises from **76.7% / 88.0%** (`map`) to **86.6% / 96.9%** (`validate` internal), **93.5% / 99.1%** (`validate` with BAM, main chromosome only), and **100.0% / 100.0%** (`validate` with BAM + genome patches). Data, scripts, diagram, and full tables: [`benchmark_genome_wide/`](benchmark_genome_wide/).
-- Speed and memory scaling: [Performance and benchmarking](https://github.com/SotoLF/fastCDS/wiki/Performance-and-Benchmarking) and [`reproduce_benchmarking_figures/benchmarks/README.md`](reproduce_benchmarking_figures/benchmarks/README.md).
+- **Multi-tool GRCh38 accuracy (`reproduce_benchmark_accuracy/`)**: across **69,457 concordant** and **176 discordant** human RefSeq coding transcripts (**20,566 resolvable tiles**) scored against NCBI's official RefSeq alignments, `fastCDS` reaches **99.999%** on concordant transcripts and rises from **76.71%** (`map`) to **86.61%** (`validate` internal, no BAM), **93.51%** (`validate` BAM, no patches), and **100.00%** (`validate` BAM + patches; 176/176 transcripts exact), outperforming local RefSeq-GTF mappers (`geneplot` 76.71%, `GenomicFeatures` 75.07%, `TransVar` 55.68% exon-level) and end-to-end RefSeq accuracy of catalog-locked tools (`Ensembl REST` 69.60%, `ensembldb v113` 67.20%, `UniProt API` 63.96%, which require `gene2ensembl`/ID cross-referencing).
+- **Genome-wide RefSeq accuracy on GRCh38 and GRCh37**: across all human coding transcripts with sequence or translation differences (including programmed frameshifts and stop-codon readthrough), accuracy on resolvable tiles rises from **76.7% / 88.0%** (`map`) to **86.6% / 96.9%** (`validate` internal), **93.5% / 99.1%** (`validate` with BAM, main chromosome only), and **100.0% / 100.0%** (`validate` with BAM + genome patches). Data, scripts, diagram, and full tables: [`reproduce_grch37_grch38_results/`](reproduce_grch37_grch38_results/).
+- **Speed and memory scaling (`reproduce_benchmark_speed/`)**: at N = 10,000 queries on 1 thread, `fastCDS map` finishes in **0.62 s** (**279 MB RAM**) — **~600× faster** than `GenomicFeatures` (374 s) and **~2,600× faster** than `ensembldb` (1,621 s). At **1,000,000 queries**, `fastCDS map` finishes in **7.1 s** (4 threads, laptop, **583 MB RAM**) and **4.7 s** (16 threads, HPC, **616 MB RAM**). Full details: [Performance and benchmarking](https://github.com/SotoLF/fastCDS/wiki/Performance-and-Benchmarking) and [`reproduce_benchmark_speed/README.md`](reproduce_benchmark_speed/README.md).
 
 ## Notebooks
 
-Worked examples in [`tutorial/`](tutorial/), viewable in [Colab](https://colab.research.google.com/github/SotoLF/fastCDS) or [nbviewer](https://nbviewer.org/github/SotoLF/fastCDS). For the run order of the manuscript analyses, see [`reproduce_benchmarking_figures/README.md`](reproduce_benchmarking_figures/README.md) and [`reproduce_isoform_figures/README.md`](reproduce_isoform_figures/README.md).
+Worked examples in [`tutorial/`](tutorial/), viewable in [Colab](https://colab.research.google.com/github/SotoLF/fastCDS) or [nbviewer](https://nbviewer.org/github/SotoLF/fastCDS). For the run order of the manuscript analyses, see [`reproduce_benchmark_accuracy/README.md`](reproduce_benchmark_accuracy/README.md), [`reproduce_benchmark_speed/README.md`](reproduce_benchmark_speed/README.md), and [`reproduce_isoform_results/README.md`](reproduce_isoform_results/README.md).
 
-| Notebook | Content |
+| Notebook / folder | Content |
 |---|---|
 | [`walkthrough_end_to_end.ipynb`](tutorial/walkthrough_end_to_end.ipynb) ([nbviewer](https://nbviewer.org/github/SotoLF/fastCDS/blob/main/tutorial/walkthrough_end_to_end.ipynb)) | From index to figures: `fetch_index`, query preparation, `map_batch` and every plot style. The interactive viewers render on nbviewer, not on GitHub. |
-| [`reproduce_isoform_figures/`](reproduce_isoform_figures/) | Maps Pfam domains from each isoform onto the other isoforms of the gene and measures whether they are kept, skipped or trimmed (Figure 1C–F). |
-| [`software_comparison.ipynb`](reproduce_benchmarking_figures/notebooks/software_comparison.ipynb) | Accuracy and speed against ensembldb, GenomicFeatures, TransVar, geneplot and the Ensembl REST API (Tables S1 and S2). |
-| [`scaling_and_ram.ipynb`](reproduce_benchmarking_figures/notebooks/scaling_and_ram.ipynb) | fastCDS scaling: run time and memory with query count, thread speedup, and the memory cap of `--batch-size` at 1 million queries. |
+| [`reproduce_isoform_results/`](reproduce_isoform_results/) | Maps Pfam domains across complete-CDS human isoforms and analyzes domain fates, exon architecture, reading-frame preservation, and ClinVar pathogenicity across Pfam clans (Figures 1C–F and Supplementary). |
+| [`reproduce_benchmark_accuracy/`](reproduce_benchmark_accuracy/) | Multi-tool GRCh38 accuracy benchmark across 69,457 concordant and 176 discordant RefSeq transcripts (20,566 tiles) against `geneplot`, `GenomicFeatures`, `ensembldb`, `Ensembl REST`, `UniProt API`, and `TransVar`. |
+| [`reproduce_benchmark_speed/`](reproduce_benchmark_speed/) | End-to-end runtime and peak RAM benchmarks across Laptop (4 CPUs, 16 GB) and HPC (16 CPUs, 64 GB) profiles up to 1,000,000 queries, including `--threads × --batch-size` and all four `fastCDS` modes. |
 
 ## Citation
 

@@ -1,0 +1,13 @@
+transvar_mode	exon_structure	n_tiles	correct	correct_pct	incorrect	no_result
+TransVar (exon)	single_exon	14780	11451	77.48	2520	809
+TransVar (exon)	multi_exon	5786	0	0.00	5326	460
+TransVar (exon)	all	20566	11451	55.68	7846	1269
+TransVar (span)	single_exon	14780	11451	77.48	2520	809
+TransVar (span)	multi_exon	5786	4089	70.67	1211	460
+TransVar (span)	all	20566	15540	75.56	3731	1269
+TransVar HGVS (exon)	single_exon	14780	11324	76.62	23	3433
+TransVar HGVS (exon)	multi_exon	5786	0	0.00	4092	1694
+TransVar HGVS (exon)	all	20566	11324	55.06	4115	5127
+TransVar HGVS (span)	single_exon	14780	11324	76.62	23	3433
+TransVar HGVS (span)	multi_exon	5786	4081	70.53	10	1694
+TransVar HGVS (span)	all	20566	15405	74.91	33	5127

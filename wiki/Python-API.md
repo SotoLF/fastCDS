@@ -128,6 +128,40 @@ sub = result.by_input_id("TP53_DBD")
 
 ---
 
+## Validating coordinates (`fc.validate`)
+
+Check mapped coordinates against a reference genome, protein FASTA, transcript mRNA FASTA, or BAM alignments directly from Python or Jupyter:
+
+```python
+import fastCDS as fc
+
+mapper = fc.Mapper("human.idx", threads=4)
+res = mapper.map_batch(queries, output="coding")
+
+# Genome vs protein check directly on a MappingResult
+val = mapper.validate(res, genome="GRCh38.fa", proteins="pep.fa.gz")
+val.transcripts        # validation_transcripts.tsv (DataFrame)
+val.summary            # validation_summary.tsv (DataFrame)
+
+# Full coordinate validation and adjustment with mRNA + BAM alignments
+val = fc.validate(
+    res,                       # MappingResult or path to a `fastCDS map` folder
+    genome="GRCh38.fa",
+    proteins="protein.faa.gz",
+    transcripts="rna.fna.gz",
+    alignments="knownrefseq_alns.bam",
+    index="human.idx",
+    keep_outputs="val_out/",   # omit (or False) to clean up automatically
+)
+
+# Reload a previous validation folder
+val = fc.read_validation_dir("val_out/")
+```
+
+`ValidationResult` exposes `summary`, `transcripts`, `differences`, `summary_placements`, `transcripts_placements`, `summary_bed`, and `metadata` as DataFrames/dict, plus count helpers (`n_queries`, `n_transcripts`, `n_ok_proteins`, `n_flagged_proteins`, `n_adjusted`, `n_recovered`).
+
+---
+
 ## Plotting
 
 `fc.plot()` accepts a `MappingResult`, an isoform DataFrame, or a path to `isoform_structure.tsv`:

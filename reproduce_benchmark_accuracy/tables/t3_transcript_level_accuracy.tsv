@@ -1,0 +1,79 @@
+tool_key	tool_label	type	n_transcripts	all_exact	all_exact_pct
+fastcds_map	fastCDS Map	A	88	88	100.00
+fastcds_map	fastCDS Map	B	18	14	77.78
+fastcds_map	fastCDS Map	C	56	0	0.00
+fastcds_map	fastCDS Map	D	3	0	0.00
+fastcds_map	fastCDS Map	E	11	11	100.00
+fastcds_map	fastCDS Map	all	176	113	64.20
+fastcds_internal	fastCDS Internal	A	88	88	100.00
+fastcds_internal	fastCDS Internal	B	18	18	100.00
+fastcds_internal	fastCDS Internal	C	56	6	10.71
+fastcds_internal	fastCDS Internal	D	3	0	0.00
+fastcds_internal	fastCDS Internal	E	11	11	100.00
+fastcds_internal	fastCDS Internal	all	176	123	69.89
+fastcds_bam	fastCDS BAM	A	88	88	100.00
+fastcds_bam	fastCDS BAM	B	18	18	100.00
+fastcds_bam	fastCDS BAM	C	56	7	12.50
+fastcds_bam	fastCDS BAM	D	3	0	0.00
+fastcds_bam	fastCDS BAM	E	11	11	100.00
+fastcds_bam	fastCDS BAM	all	176	124	70.45
+fastcds_bamplacements	fastCDS BAM + patches	A	88	88	100.00
+fastcds_bamplacements	fastCDS BAM + patches	B	18	18	100.00
+fastcds_bamplacements	fastCDS BAM + patches	C	56	56	100.00
+fastcds_bamplacements	fastCDS BAM + patches	D	3	3	100.00
+fastcds_bamplacements	fastCDS BAM + patches	E	11	11	100.00
+fastcds_bamplacements	fastCDS BAM + patches	all	176	176	100.00
+genomicfeatures	GenomicFeatures (GRanges)	A	88	88	100.00
+genomicfeatures	GenomicFeatures (GRanges)	B	18	14	77.78
+genomicfeatures	GenomicFeatures (GRanges)	C	56	0	0.00
+genomicfeatures	GenomicFeatures (GRanges)	D	3	0	0.00
+genomicfeatures	GenomicFeatures (GRanges)	E	11	1	9.09
+genomicfeatures	GenomicFeatures (GRanges)	all	176	103	58.52
+geneplot	geneplot	A	88	88	100.00
+geneplot	geneplot	B	18	14	77.78
+geneplot	geneplot	C	56	0	0.00
+geneplot	geneplot	D	3	0	0.00
+geneplot	geneplot	E	11	11	100.00
+geneplot	geneplot	all	176	113	64.20
+ensembldb	ensembldb	A	88	66	75.00
+ensembldb	ensembldb	B	18	7	38.89
+ensembldb	ensembldb	C	56	11	19.64
+ensembldb	ensembldb	D	3	3	100.00
+ensembldb	ensembldb	E	11	6	54.55
+ensembldb	ensembldb	all	176	93	52.84
+ensembl_rest	Ensembl REST	A	88	74	84.09
+ensembl_rest	Ensembl REST	B	18	8	44.44
+ensembl_rest	Ensembl REST	C	56	11	19.64
+ensembl_rest	Ensembl REST	D	3	3	100.00
+ensembl_rest	Ensembl REST	E	11	7	63.64
+ensembl_rest	Ensembl REST	all	176	103	58.52
+uniprot_api	UniProt API	A	88	60	68.18
+uniprot_api	UniProt API	B	18	8	44.44
+uniprot_api	UniProt API	C	56	9	16.07
+uniprot_api	UniProt API	D	3	3	100.00
+uniprot_api	UniProt API	E	11	6	54.55
+uniprot_api	UniProt API	all	176	86	48.86
+transvar_exon	TransVar (exon)	A	88	13	14.77
+transvar_exon	TransVar (exon)	B	18	0	0.00
+transvar_exon	TransVar (exon)	C	56	0	0.00
+transvar_exon	TransVar (exon)	D	3	0	0.00
+transvar_exon	TransVar (exon)	E	11	0	0.00
+transvar_exon	TransVar (exon)	all	176	13	7.39
+transvar_span	TransVar (span)	A	88	88	100.00
+transvar_span	TransVar (span)	B	18	14	77.78
+transvar_span	TransVar (span)	C	56	0	0.00
+transvar_span	TransVar (span)	D	3	0	0.00
+transvar_span	TransVar (span)	E	11	1	9.09
+transvar_span	TransVar (span)	all	176	103	58.52
+transvar_hgvs_exon	TransVar HGVS (exon)	A	88	13	14.77
+transvar_hgvs_exon	TransVar HGVS (exon)	B	18	0	0.00
+transvar_hgvs_exon	TransVar HGVS (exon)	C	56	0	0.00
+transvar_hgvs_exon	TransVar HGVS (exon)	D	3	0	0.00
+transvar_hgvs_exon	TransVar HGVS (exon)	E	11	0	0.00
+transvar_hgvs_exon	TransVar HGVS (exon)	all	176	13	7.39
+transvar_hgvs_span	TransVar HGVS (span)	A	88	83	94.32
+transvar_hgvs_span	TransVar HGVS (span)	B	18	12	66.67
+transvar_hgvs_span	TransVar HGVS (span)	C	56	0	0.00
+transvar_hgvs_span	TransVar HGVS (span)	D	3	0	0.00
+transvar_hgvs_span	TransVar HGVS (span)	E	11	0	0.00
+transvar_hgvs_span	TransVar HGVS (span)	all	176	95	53.98

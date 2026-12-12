@@ -1,0 +1,3 @@
+profile	host	cpus_alloc	mem_gb_alloc	tool	threads	n	wall_s	peak_rss_mb	queries_per_s	ok	exit_code
+laptop_16g	iscl010.mskcc.org	4	16	rest	1	100	120.06	22.4	0.83	1	0
+laptop_16g	iscl010.mskcc.org	4	16	rest	1	1000	1240.545	22.5	0.81	1	0

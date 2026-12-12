@@ -1,0 +1,36 @@
+name: fastcds_bench
+channels:
+  - conda-forge
+dependencies:
+  # R + C/C++ build toolchain for Bioconductor 3.22 (ensembldb, GenomicFeatures, txdbmaker, rtracklayer, AnnotationHub)
+  - r-base=4.5.2
+  - r-biocmanager
+  - gcc_linux-64=13
+  - gxx_linux-64=13
+  - make
+  - pkg-config
+  - libxml2=2.13.9
+  - libcurl
+  - openssl
+  - libpng
+  - zlib
+  - bzip2
+  - xz
+  # Python 3.10 toolchain (compatible with geneplot, transvar, gffutils, notebooks, plotting)
+  - python=3.10
+  - pip
+  - pandas>=2.0
+  - numpy>=1.24
+  - scipy>=1.10
+  - matplotlib>=3.7
+  - seaborn>=0.13
+  - requests>=2.30
+  - tqdm
+  - biopython
+  - jupyterlab
+  - ipykernel
+  - nbconvert
+  - pip:
+    - gffutils
+    - geneplot
+    - transvar==2.5.10.20211024

@@ -45,10 +45,10 @@ All notebooks live in the repository and can be viewed on [nbviewer](https://nbv
 | Notebook / folder | What it covers |
 |---|---|
 | [`tutorial/walkthrough_end_to_end.ipynb`](https://github.com/SotoLF/fastCDS/blob/main/tutorial/walkthrough_end_to_end.ipynb) ([nbviewer](https://nbviewer.org/github/SotoLF/fastCDS/blob/main/tutorial/walkthrough_end_to_end.ipynb)) | Full guided tour: `fetch_index`, preparing queries from Pfam/InterProScan/UniProt, `map_batch`, and every static and interactive plot style |
-| [`reproduce_isoform_figures/`](https://github.com/SotoLF/fastCDS/tree/main/reproduce_isoform_figures) | Projects Pfam domains from reference isoforms onto alternative isoforms of each gene and scores whether domains stay intact, trimmed, or skipped |
-| [`reproduce_benchmarking_figures/notebooks/software_comparison.ipynb`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmarking_figures/notebooks/software_comparison.ipynb) | Accuracy and speed comparisons against ensembldb, GenomicFeatures, TransVar, geneplot, and Ensembl REST |
-| [`reproduce_benchmarking_figures/notebooks/scaling_and_ram.ipynb`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmarking_figures/notebooks/scaling_and_ram.ipynb) | Runtime and memory scaling up to 1 million queries, thread speedup, and `--batch-size` memory limits |
-| [`benchmark_genome_wide/`](https://github.com/SotoLF/fastCDS/tree/main/benchmark_genome_wide) | Genome-wide RefSeq accuracy evaluation of `map` and `validate` on GRCh38 and GRCh37 against NCBI transcript alignments |
+| [`reproduce_isoform_results/`](https://github.com/SotoLF/fastCDS/tree/main/reproduce_isoform_results) | Projects Pfam domains across complete-CDS human isoforms and analyzes domain fates, exon architecture, frame preservation, and ClinVar pathogenicity across Pfam clans (Figures 1C–F and Supplementary) |
+| [`reproduce_benchmark_accuracy/notebooks/`](https://github.com/SotoLF/fastCDS/tree/main/reproduce_benchmark_accuracy/notebooks) | Multi-tool GRCh38 accuracy benchmark (69,457 concordant + 176 discordant transcripts / 20,566 tiles) and TransVar/cross-reference diagnostics |
+| [`reproduce_benchmark_speed/notebooks/speed_and_memory_benchmark.ipynb`](https://github.com/SotoLF/fastCDS/blob/main/reproduce_benchmark_speed/notebooks/speed_and_memory_benchmark.ipynb) | End-to-end runtime and peak RAM scaling up to 1 million queries across Laptop (16 GB) and HPC (64 GB) profiles, thread/batch-size grids, and all four `fastCDS` modes |
+| [`reproduce_grch37_grch38_results/`](https://github.com/SotoLF/fastCDS/tree/main/reproduce_grch37_grch38_results) | Genome-wide RefSeq accuracy evaluation of `map` and `validate` on GRCh38 and GRCh37 against NCBI transcript alignments |
 
 ---
 

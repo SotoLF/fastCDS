@@ -1,0 +1,4 @@
+profile	host	cpus_alloc	mem_gb_alloc	tool	threads	n	wall_s	peak_rss_mb	queries_per_s	ok	exit_code
+hpc_normal	iscj016.mskcc.org	16	64	ensembldb	1	100	29.192	1214.2	3.43	1	0
+hpc_normal	iscj016.mskcc.org	16	64	ensembldb	1	1000	197.02	1225.0	5.08	1	0
+hpc_normal	iscj016.mskcc.org	16	64	ensembldb	1	10000	1794.491	1286.4	5.57	1	0

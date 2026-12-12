@@ -1,0 +1,6 @@
+data/
+work/
+results/concordant/
+results/*.ckpt.jsonl
+__pycache__/
+.ipynb_checkpoints/

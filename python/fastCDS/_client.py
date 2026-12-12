@@ -323,6 +323,17 @@ class Mapper:
             if made_here and (keep_outputs is False or not ok):
                 shutil.rmtree(out_dir, ignore_errors=True)
 
+    def validate(self, results: MappingResult | str | os.PathLike[str],
+                 genome: str | os.PathLike[str], **kwargs):
+        """Validate a MappingResult or map output directory using this Mapper's
+        index, binary, threads, and verbosity by default."""
+        from ._validate_api import validate as _validate
+        kwargs.setdefault("index", self.index)
+        kwargs.setdefault("binary", self.binary)
+        kwargs.setdefault("threads", self.threads)
+        kwargs.setdefault("verbose", self.verbose)
+        return _validate(results, genome, **kwargs)
+
     # ------------------------------------------------------------------ #
     # Internals
     # ------------------------------------------------------------------ #

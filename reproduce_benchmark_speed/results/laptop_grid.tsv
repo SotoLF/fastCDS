@@ -1,0 +1,13 @@
+profile	host	cpus_alloc	mem_gb_alloc	n	threads	batch_size	batch_label	wall_s	peak_rss_mb	queries_per_s	ok	exit_code
+laptop_16g	isca118.mskcc.org	4	16	1000000	1	10000	10,000	12.67	399.9	78926.6	1	0
+laptop_16g	isca118.mskcc.org	4	16	1000000	2	10000	10,000	8.638	400.0	115767.5	1	0
+laptop_16g	isca118.mskcc.org	4	16	1000000	4	10000	10,000	7.53	399.8	132802.1	1	0
+laptop_16g	isca118.mskcc.org	4	16	1000000	1	50000	50,000	12.912	577.0	77447.3	1	0
+laptop_16g	isca118.mskcc.org	4	16	1000000	2	50000	50,000	9.093	580.1	109974.7	1	0
+laptop_16g	isca118.mskcc.org	4	16	1000000	4	50000	50,000	7.164	606.6	139586.8	1	0
+laptop_16g	isca118.mskcc.org	4	16	1000000	1	100000	100,000	13.826	814.9	72327.5	1	0
+laptop_16g	isca118.mskcc.org	4	16	1000000	2	100000	100,000	9.279	816.4	107770.2	1	0
+laptop_16g	isca118.mskcc.org	4	16	1000000	4	100000	100,000	7.447	833.1	134282.3	1	0
+laptop_16g	isca118.mskcc.org	4	16	1000000	1	0	one-shot	13.527	5094.7	73926.2	1	0
+laptop_16g	isca118.mskcc.org	4	16	1000000	2	0	one-shot	11.056	5094.5	90448.6	1	0
+laptop_16g	isca118.mskcc.org	4	16	1000000	4	0	one-shot	9.048	5095.3	110521.7	1	0

@@ -1,0 +1,19 @@
+tool_key	tool_label	type	all_n	all_correct	all_pct	seq_id_n	seq_id_correct	seq_id_pct	seq_diff_n	seq_diff_correct	seq_diff_pct
+ensembl_rest	Ensembl REST	A	5722	4542	79.38	2517	2517	100.00	3205	2025	63.18
+ensembl_rest	Ensembl REST	B	1361	949	69.73	503	503	100.00	858	446	51.98
+ensembl_rest	Ensembl REST	C	13033	8510	65.30	3623	3623	100.00	9410	4887	51.93
+ensembl_rest	Ensembl REST	D	66	66	100.00	66	66	100.00	0	0	NA
+ensembl_rest	Ensembl REST	E	384	246	64.06	123	123	100.00	261	123	47.13
+ensembl_rest	Ensembl REST	all	20566	14313	69.60	6832	6832	100.00	13734	7481	54.47
+ensembldb	ensembldb	A	5722	4059	70.94	2517	2089	83.00	3205	1970	61.47
+ensembldb	ensembldb	B	1361	943	69.29	503	497	98.81	858	446	51.98
+ensembldb	ensembldb	C	13033	8510	65.30	3623	3623	100.00	9410	4887	51.93
+ensembldb	ensembldb	D	66	66	100.00	66	66	100.00	0	0	NA
+ensembldb	ensembldb	E	384	243	63.28	123	123	100.00	261	120	45.98
+ensembldb	ensembldb	all	20566	13821	67.20	6832	6398	93.65	13734	7423	54.05
+uniprot_api	UniProt API	A	5722	3820	66.76	1467	1128	76.89	4255	2692	63.27
+uniprot_api	UniProt API	B	1361	942	69.21	689	647	93.90	672	295	43.90
+uniprot_api	UniProt API	C	13033	8082	62.01	6084	4843	79.60	6949	3239	46.61
+uniprot_api	UniProt API	D	66	66	100.00	66	66	100.00	0	0	NA
+uniprot_api	UniProt API	E	384	243	63.28	193	153	79.27	191	90	47.12
+uniprot_api	UniProt API	all	20566	13153	63.96	8499	6837	80.44	12067	6316	52.34

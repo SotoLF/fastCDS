@@ -1,0 +1,25 @@
+profile	tool	n_points	n_min	n_max	qps_mean	qps_median	qps_max	rss_mean_mb	rss_median_mb	rss_max_mb	label
+hpc_normal	ensembldb	3	100	10000	4.693333333333333	5.08	5.57	1241.8666666666668	1225.0	1286.4	ensembldb (Ensembl 113)
+hpc_normal	fastCDS	5	100	1000000	35278.202000000005	19342.36	91633.83	360.26000000000005	279.3	578.7	fastCDS map (1 thread)
+hpc_normal	fastCDS_bam	4	100	100000	496.7925	324.6	1325.84	895.25	505.04999999999995	2445.0	fastCDS map + validate (BAM, no patches)
+hpc_normal	fastCDS_bamplacements	4	100	100000	429.89250000000004	275.41999999999996	1157.45	1110.425	590.65	3134.5	fastCDS map + validate (BAM + patches)
+hpc_normal	fastCDS_internal	4	100	100000	573.0	390.53	1495.19	849.65	489.9	2292.7	fastCDS map + validate (internal)
+hpc_normal	fastCDS_map_refseq	4	100	100000	33304.8725	16592.5	99601.59	215.05	157.4	419.8	fastCDS_map_refseq
+hpc_normal	fastCDS_mt	5	100	1000000	67049.264	16638.94	212314.23	368.1	280.2	615.5	fastCDS map (multi-thread)
+hpc_normal	geneplot	2	100	1000	79.225	79.225	102.77	75.69999999999999	75.69999999999999	75.8	geneplot
+hpc_normal	genomicfeatures	3	100	10000	20.31	23.58	29.3	1275.2333333333333	1209.6	1505.0	GenomicFeatures (GRanges)
+hpc_normal	rest	2	100	1000	0.97	0.97	1.13	22.55	22.55	22.6	Ensembl REST API
+hpc_normal	transvar	2	100	1000	399.0	399.0	606.43	97.75	97.75	152.0	TransVar (span-only)
+hpc_normal	uniprot	1	100	100	0.57	0.57	0.57	34.2	34.2	34.2	UniProt Proteins API
+laptop_16g	ensembldb	3	100	10000	5.27	5.97	6.17	1226.1000000000001	1219.4	1250.5	ensembldb (Ensembl 113)
+laptop_16g	fastCDS	5	100	1000000	31412.359999999997	16077.17	80638.66	360.04	279.2	577.6	fastCDS map (1 thread)
+laptop_16g	fastCDS_bam	4	100	100000	558.4825	372.71500000000003	1475.08	895.775	505.65	2445.7	fastCDS map + validate (BAM, no patches)
+laptop_16g	fastCDS_bamplacements	4	100	100000	455.5375	303.735	1202.56	1109.725	589.25	3134.4	fastCDS map + validate (BAM + patches)
+laptop_16g	fastCDS_internal	4	100	100000	621.5925	453.49	1562.57	849.5999999999999	488.45000000000005	2295.7	fastCDS map + validate (internal)
+laptop_16g	fastCDS_map_refseq	4	100	100000	32193.032499999998	18485.375	91407.68	216.39999999999998	159.89999999999998	420.2	fastCDS_map_refseq
+laptop_16g	fastCDS_mt	5	100	1000000	48252.954000000005	17452.01	140272.13	361.12	278.9	582.9	fastCDS map (multi-thread)
+laptop_16g	geneplot	3	100	10000	91.66000000000001	106.85	116.13	76.93333333333334	75.7	79.6	geneplot
+laptop_16g	genomicfeatures	3	100	10000	18.253333333333334	21.34	26.76	1271.3	1205.4	1501.0	GenomicFeatures (GRanges)
+laptop_16g	rest	2	100	1000	0.8200000000000001	0.8200000000000001	0.83	22.45	22.45	22.5	Ensembl REST API
+laptop_16g	transvar	3	100	10000	555.4733333333334	612.0	842.11	297.76666666666665	150.8	699.0	TransVar (span-only)
+laptop_16g	uniprot	1	100	100	0.63	0.63	0.63	31.7	31.7	31.7	UniProt Proteins API

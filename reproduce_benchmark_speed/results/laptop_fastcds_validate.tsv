@@ -1,0 +1,17 @@
+profile	host	cpus_alloc	mem_gb_alloc	tool	threads	n	wall_s	peak_rss_mb	queries_per_s	ok	exit_code
+laptop_16g	isca106.mskcc.org	4	16	fastCDS_map_refseq	4	100	0.254	125.6	393.7	1	0
+laptop_16g	isca106.mskcc.org	4	16	fastCDS_internal	4	100	5.945	125.8	16.82	1	0
+laptop_16g	isca106.mskcc.org	4	16	fastCDS_bam	4	100	7.45	126.1	13.42	1	0
+laptop_16g	isca106.mskcc.org	4	16	fastCDS_bamplacements	4	100	8.252	126.0	12.12	1	0
+laptop_16g	isca106.mskcc.org	4	16	fastCDS_map_refseq	4	1000	0.217	133.1	4608.29	1	0
+laptop_16g	isca106.mskcc.org	4	16	fastCDS_internal	4	1000	6.678	157.3	149.75	1	0
+laptop_16g	isca106.mskcc.org	4	16	fastCDS_bam	4	1000	8.258	162.3	121.09	1	0
+laptop_16g	isca106.mskcc.org	4	16	fastCDS_bamplacements	4	1000	9.288	185.8	107.67	1	0
+laptop_16g	isca106.mskcc.org	4	16	fastCDS_map_refseq	4	10000	0.309	186.7	32362.46	1	0
+laptop_16g	isca106.mskcc.org	4	16	fastCDS_internal	4	10000	13.206	819.6	757.23	1	0
+laptop_16g	isca106.mskcc.org	4	16	fastCDS_bam	4	10000	16.017	849.0	624.34	1	0
+laptop_16g	isca106.mskcc.org	4	16	fastCDS_bamplacements	4	10000	20.008	992.7	499.8	1	0
+laptop_16g	isca106.mskcc.org	4	16	fastCDS_map_refseq	4	100000	1.094	420.2	91407.68	1	0
+laptop_16g	isca106.mskcc.org	4	16	fastCDS_internal	4	100000	63.997	2295.7	1562.57	1	0
+laptop_16g	isca106.mskcc.org	4	16	fastCDS_bam	4	100000	67.793	2445.7	1475.08	1	0
+laptop_16g	isca106.mskcc.org	4	16	fastCDS_bamplacements	4	100000	83.156	3134.4	1202.56	1	0

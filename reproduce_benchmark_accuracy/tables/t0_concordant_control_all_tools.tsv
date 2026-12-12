@@ -1,0 +1,12 @@
+tool	tool_label	n_full	exact_full	wrong_full	missing_full	pct_full	n_sample1k	exact_sample1k	wrong_sample1k	missing_sample1k	pct_sample1k	n_with_xref	pct_of_xref	n_in_catalog	pct_of_in_catalog
+fastcds_bamplacements	fastCDS map + validate (BAM + patches)	69457	69456	1	0	99.999	1000	1000	0	0	100.00	69457	100.00	69457	100.00
+fastcds_bam	fastCDS map + validate (BAM, no patches)	69457	69456	1	0	99.999	1000	1000	0	0	100.00	69457	100.00	69457	100.00
+fastcds_internal	fastCDS map + validate (internal)	69457	69456	1	0	99.999	1000	1000	0	0	100.00	69457	100.00	69457	100.00
+fastcds_map	fastCDS map	69457	69456	1	0	99.999	1000	1000	0	0	100.00	69457	100.00	69457	100.00
+genomicfeatures	GenomicFeatures (GRanges)	69457	69457	0	0	100.000	1000	1000	0	0	100.00	69457	100.00	69457	100.00
+geneplot	geneplot	69457	69456	0	1	99.999	1000	1000	0	0	100.00	69457	100.00	69457	100.00
+ensembldb	ensembldb (Ensembl 113)	69457	41752	249	27456	60.112	1000	578	1	421	57.80	52004	80.29	42001	99.41
+ensembl_rest	Ensembl REST API	0	0	0	0	NA	1000	715	25	260	71.50	740	96.62	740	96.62
+uniprot_api	UniProt Proteins API	0	0	0	0	NA	0	0	0	0	NA	0	NA	0	NA
+transvar_exon	TransVar (exon-level)	69457	4034	64988	435	5.808	1000	73	924	3	7.30	69457	5.81	69457	5.81
+transvar_span	TransVar (span-only)*	69457	69022	0	435	99.374	1000	997	0	3	99.70	69457	99.37	69457	99.37

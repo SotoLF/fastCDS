@@ -1,0 +1,12 @@
+tool	label	ref_n	laptop_n	laptop_threads	laptop_wall_s	laptop_qps	laptop_rss_mb	hpc_n	hpc_threads	hpc_wall_s	hpc_qps	hpc_rss_mb
+fastCDS_mt	fastCDS map (multi-thread)	1000000	1000000	4	7.13	140272.13	582.9	1000000	16	4.71	212314.23	615.5
+fastCDS	fastCDS map (1 thread)	10000	10000	1	0.62	16077.17	279.2	10000	1	0.52	19342.36	279.3
+fastCDS_internal	fastCDS map + validate (internal)	10000	10000	4	13.21	757.23	819.6	10000	16	15.51	644.62	822.9
+fastCDS_bam	fastCDS map + validate (BAM, no patches)	10000	10000	4	16.02	624.34	849.0	10000	16	18.41	543.07	845.9
+fastCDS_bamplacements	fastCDS map + validate (BAM + patches)	10000	10000	4	20.01	499.8	992.7	10000	16	21.99	454.71	996.7
+genomicfeatures	GenomicFeatures (GRanges)	10000	10000	1	373.66	26.76	1501.0	10000	1	341.34	29.3	1505.0
+transvar	TransVar (span-only)	1000	1000	1	1.63	612.0	150.8	1000	1	1.65	606.43	152.0
+geneplot	geneplot	1000	1000	1	9.36	106.85	75.7	1000	1	9.73	102.77	75.8
+ensembldb	ensembldb (Ensembl 113)	10000	10000	1	1620.9	6.17	1250.5	10000	1	1794.49	5.57	1286.4
+rest	Ensembl REST API	1000	1000	1	1240.55	0.81	22.5	1000	1	1238.58	0.81	22.6
+uniprot	UniProt Proteins API	100	100	1	158.33	0.63	31.7	100	1	174.24	0.57	34.2

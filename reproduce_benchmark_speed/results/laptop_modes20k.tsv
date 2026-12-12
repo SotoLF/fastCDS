@@ -1,0 +1,5 @@
+profile	host	cpus_alloc	mem_gb_alloc	mode	threads	n_tiles	wall_s	peak_rss_mb	ok	exit_code
+laptop_16g	isca118.mskcc.org	4	16	fastCDS Map	4	20649	0.747	264.0	1	0
+laptop_16g	isca118.mskcc.org	4	16	fastCDS Internal	4	20649	17.402	927.7	1	0
+laptop_16g	isca118.mskcc.org	4	16	fastCDS BAM	4	20649	17.69	928.0	1	0
+laptop_16g	isca118.mskcc.org	4	16	fastCDS BAM + patches	4	20649	24.356	926.4	1	0

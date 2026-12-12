@@ -1,0 +1,6 @@
+profile	host	cpus_alloc	mem_gb_alloc	tool	threads	n	wall_s	peak_rss_mb	queries_per_s	ok	exit_code
+hpc_normal	isco015.mskcc.org	16	64	fastCDS	1	100	0.448	229.3	223.21	1	0
+hpc_normal	isco015.mskcc.org	16	64	fastCDS	1	1000	0.377	234.2	2652.52	1	0
+hpc_normal	isco015.mskcc.org	16	64	fastCDS	1	10000	0.517	279.3	19342.36	1	0
+hpc_normal	isco015.mskcc.org	16	64	fastCDS	1	100000	1.599	479.8	62539.09	1	0
+hpc_normal	isco015.mskcc.org	16	64	fastCDS	1	1000000	10.913	578.7	91633.83	1	0

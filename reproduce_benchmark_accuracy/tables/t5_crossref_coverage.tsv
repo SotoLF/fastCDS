@@ -1,0 +1,7 @@
+type	n_transcripts	ensembl_xref	ensembl_seq_identical	uniprot_xref	uniprot_seq_identical
+A	88	88	49	88	37
+B	18	17	7	16	9
+C	56	53	11	52	26
+D	3	3	3	3	3
+E	11	11	6	11	7
+all	176	172	76	170	82
