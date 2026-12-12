@@ -32,7 +32,8 @@ index from disk.
 
 from ._client import Mapper, map_query, build_index
 from ._result import MappingResult, read_results_dir
-from ._validate_api import ValidationResult, validate, read_validation_dir
+from . import validate
+from ._validate_api import ValidationResult, read_validation_dir
 from .plot import plot, plot_all, plot_isoform
 from ._interactive_html import render_interactive_html, render_interactive_jupyter
 from ._interactive_stack_html import (

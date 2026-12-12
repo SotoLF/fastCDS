@@ -4249,5 +4249,20 @@ def _run_validate(args, p, scoring, argv) -> int:
     return 0
 
 
+if __name__ != "__main__" and __name__ in sys.modules:
+    import types as _types
+
+    class _CallableValidateModule(_types.ModuleType):
+        """Make ``fastCDS.validate`` usable both as the submodule
+        (``import fastCDS.validate`` / ``from fastCDS import validate``)
+        and as the Python API callable ``fastCDS.validate(...)``."""
+
+        def __call__(self, *args, **kwargs):
+            from ._validate_api import validate as _api_validate
+            return _api_validate(*args, **kwargs)
+
+    sys.modules[__name__].__class__ = _CallableValidateModule
+
+
 if __name__ == "__main__":
     sys.exit(main())
