@@ -74,24 +74,23 @@ Transcripts are organized into the **Concordant** baseline (matching the primary
 - **BAM modes note:** Both BAM modes read the same NCBI alignment used for the reference truth, so their scores measure projection fidelity rather than independent alignment accuracy. `Map` and `Internal` do not use the BAM.
 - **Matching transcripts:** Every mode gets **69,456 / 69,457 (99.999%)** exact on GRCh38 and **64,907 / 64,908 (99.998%)** exact on GRCh37. The single exception in both assemblies is `NM_001424184.1`, whose stop codon is completed by a poly-A tail.
 
-- **Supplementary figure & table:** [`figures/supp/FigS_grch37_grch38_validation.pdf`](figures/supp/FigS_grch37_grch38_validation.pdf) ([PNG](figures/supp/FigS_grch37_grch38_validation.png)) and 1-decimal summary table [`tables/TableS_grch37_grch38_accuracy.md`](tables/TableS_grch37_grch38_accuracy.md) ([TSV](tables/TableS_grch37_grch38_accuracy.tsv)). Full diagnostic tables (`T1`–`T16`) are in [`tables/TABLES.md`](tables/TABLES.md) (including [`tables/t15e_resolvable_by_mode.tsv`](tables/t15e_resolvable_by_mode.tsv)).
+- **Supplementary table:** 1-decimal summary table [`tables/TableS_grch37_grch38_accuracy.md`](tables/TableS_grch37_grch38_accuracy.md) ([TSV](tables/TableS_grch37_grch38_accuracy.tsv)). Full diagnostic tables (`T1`–`T16`) are in [`tables/TABLES.md`](tables/TABLES.md) (including [`tables/t15e_resolvable_by_mode.tsv`](tables/t15e_resolvable_by_mode.tsv)).
 
 ## Repository layout
 
-- `figures/supp/`: Supplementary figure (`FigS_grch37_grch38_validation.{pdf,png}`).
 - `grch38/`, `grch37/`: query inputs, ground truth, and evaluated results per assembly.
 - `tables/`: Supplementary summary table (`TableS_grch37_grch38_accuracy.{tsv,md}`), full diagnostic tables (`T1`–`T16`), and `TABLES.md`.
-- `scripts/`: end-to-end scripts (`s1`–`s7`, plus `s8_make_supp_figure_and_table.py`) and Python helpers (`scripts/lib/`).
+- `scripts/`: end-to-end scripts (`s1`–`s7`, plus `s8_make_supp_table.py`) and Python helpers (`scripts/lib/`).
 - `MANIFEST.tsv`: archived NCBI URLs, releases, sizes, and checksums for all 10 input files.
 
-## Quick reproduction (tables and figure)
+## Quick reproduction (tables)
 
-Rebuilds all tables and the supplementary figure from the published results in under a minute:
+Rebuilds all tables from the published results in under a minute:
 
 ```bash
-scripts/s6_tables.sh                                 # writes rerun/tables
-scripts/s7_compare.sh                                # checks every table matches published files
-python scripts/s8_make_supp_figure_and_table.py      # rebuilds figures/supp/ and TableS_grch37_grch38_accuracy.{tsv,md}
+scripts/s6_tables.sh                        # writes rerun/tables
+scripts/s7_compare.sh                       # checks every table matches published files
+python scripts/s8_make_supp_table.py        # rebuilds TableS_grch37_grch38_accuracy.{tsv,md}
 ```
 
 ## Full reproduction (from NCBI files)

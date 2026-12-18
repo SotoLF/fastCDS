@@ -67,9 +67,9 @@ reproduce_benchmark_speed/
 │   ├── 04_run_fastcds_grid.py                  # fastCDS --threads x --batch-size grid at N = 1,000,000
 │   ├── 05_run_fastcds_modes_20k.py             # fastCDS 4 modes on the 20,649 GRCh38 discordant tiles
 │   ├── 05b_run_fastcds_validate_scaling.py     # fastCDS 4 modes scaling ladder (N = 100..100,000)
-│   ├── 06_analyze_and_plot.py                  # Builds summary tables and Supplementary S2 figures (threads/batch & boxplots)
+│   ├── 06_analyze_and_plot.py                  # Builds summary tables and Supplementary Fig S3 (threads/batch scaling)
 │   ├── 07_build_notebook.py                    # Builds and executes the analysis notebook
-│   ├── 09_make_fig1_laptop_illustrator.py      # Illustrator-editable Main Fig 1A (wall time) and Supp Fig S2 (peak RAM)
+│   ├── 09_make_fig1_laptop_illustrator.py      # Illustrator-editable Main Fig 1A (wall time scaling)
 │   ├── submit_all_slurm.sh                     # Submits all Laptop & HPC SLURM jobs
 │   ├── slurm_*.sbatch                          # Per-profile SLURM scripts (Laptop: 4 CPU/16 GB; HPC: 16 CPU/64 GB)
 │   └── helpers/                                # Single-threaded per-tool runners (R and Python)
@@ -83,9 +83,7 @@ reproduce_benchmark_speed/
 │   ├── main/
 │   │   └── Fig1A_wall_time_scaling.{png,pdf}        # Main Fig 1A: single-thread wall time scaling (Laptop, Illustrator-ready)
 │   └── supp/
-│       ├── FigS2_peak_ram_scaling.{png,pdf}         # Supp Fig S2: single-thread peak RAM scaling (Laptop, Illustrator-ready)
-│       ├── FigS2_threads_batch_scaling.{png,pdf}    # Supp Fig S2: fastCDS threads x batch-size at 1M queries (Laptop vs. HPC)
-│       └── FigS2_speed_and_ram_boxplots.{png,pdf}   # Supp Fig S2: speed & peak RAM boxplots across measured N points (Laptop)
+│       └── FigS3_threads_batch_scaling.{png,pdf}    # Supp Fig S3: fastCDS threads x batch-size at 1M queries (Laptop vs. HPC)
 ├── notebooks/
 │   └── speed_and_memory_benchmark.ipynb        # Executed notebook with tables and inline figures
 ├── results/                                    # Raw per-job timing TSVs

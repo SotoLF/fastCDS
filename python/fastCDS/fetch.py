@@ -1,17 +1,24 @@
-"""Download a ready-to-query fastCDS index from Zenodo.
+"""Download a ready-to-query fastCDS index (format v6) from Zenodo.
 
 `fastCDS fetch <target>` pulls a pre-built binary index from our Zenodo
-deposit — one sha256-verified HTTPS download, no GTF parse + build:
+deposit — one sha256-verified HTTPS download, no GTF parse + build.
 
-    fastCDS fetch human                 # pre-built GENCODE v49 index
-    fastCDS fetch mouse                 # pre-built GENCODE vM34 index
-    fastCDS fetch yeast                 # pre-built RefSeq R64 index
-    fastCDS fetch list                  # what's available
+Targets follow an unambiguous `<species>_<assembly>_<source>` convention:
+
+    fastCDS fetch list                              # table of all available indexes
+    fastCDS fetch hsapiens_grch38_gencode49         # Homo sapiens, GRCh38, GENCODE v49
+    fastCDS fetch hsapiens_grch38_refseq            # Homo sapiens, GRCh38.p14, NCBI RefSeq
+    fastCDS fetch mmusculus_grcm39_gencodeM34       # Mus musculus, GRCm39, GENCODE vM34
+    fastCDS fetch athaliana_tair10_ensembl62        # Arabidopsis thaliana, TAIR10, Ensembl Plants 62
+    fastCDS fetch ecoli_k12_refseq                  # E. coli K-12 MG1655, ASM584v2, RefSeq
+
+Short legacy aliases (`human`, `human-v115`, `mouse`, `mouse-vm25`, `yeast`)
+remain accepted for backward compatibility.
 
 `fetch` is *only* the "pull a pre-built index off Zenodo" path. To use any
-other annotation — a different release, a non-model species, a custom GTF —
-download that GTF and build the index yourself with `fastCDS index` (see the
-"Building an index" wiki page); it's a one-time ~15 s step.
+other annotation — a different release, a non-model species, or a custom GTF/GFF3 —
+download that annotation and build the index locally with `fastCDS index` (see
+the "Building an index" wiki page); it is a one-time step taking a few seconds.
 
 Indexes land in `~/.cache/fastCDS/` by default (override with `--out` or
 `--cache-dir`). The final index path is printed on stdout so it pipes straight
@@ -36,16 +43,20 @@ def _default_cache_dir() -> Path:
 
 
 # ------------------------------------------------------------------------ #
-# Pre-built indexes hosted on Zenodo — the only source `fetch` uses.
-# A single HTTPS download of the binary index (typically ~10x smaller than the
-# source GTF); ready to use immediately, no parse + build.
+# Pre-built v6 indexes hosted on Zenodo — the only source `fetch` uses.
+# A single HTTPS download of the compact v6 binary index; ready to use
+# immediately with no GTF parse + build step.
 #
-# Published Zenodo deposit: record 21266614 (version DOI 10.5281/zenodo.21266614,
-# concept DOI 10.5281/zenodo.21266613). The per-file sha256 below are verified
-# after download; a mismatch aborts with a pointer to `fastCDS index`.
+# Published Zenodo deposit:
+#   - Concept DOI: 10.5281/zenodo.25389413 (always resolves to latest version)
+#   - Version 1:   record 25389414 (DOI 10.5281/zenodo.25389414) — all 11 v6 indexes
+#
+# The per-file sha256 checksums below are verified after download; a mismatch
+# aborts with a pointer to `fastCDS index`.
 # ------------------------------------------------------------------------ #
 
-_ZENODO_BASE = "https://zenodo.org/records/21266614/files"
+_ZENODO_BASE = "https://zenodo.org/records/25389414/files"
+_ZENODO_CONCEPT_DOI = "10.5281/zenodo.25389413"
 
 
 @dataclass(frozen=True)
@@ -53,6 +64,10 @@ class ZenodoIndex:
     filename: str
     sha256: str
     short_desc: str
+    organism: str = ""
+    assembly: str = ""
+    source: str = ""
+    size: str = ""
 
     @property
     def url(self) -> str:
@@ -63,39 +78,96 @@ class ZenodoIndex:
         return "<RECORD>" not in self.url
 
 
+# Canonical targets: `<species>_<assembly>_<source>` (all format v6)
 ZENODO_IDX: dict[str, ZenodoIndex] = {
-    "human": ZenodoIndex(
-        "gencode_v49_human.idx",
-        "ed848d78125dc795fa86a0af5402cb08ad679626fb153dda7a8ff2d6b47844f7",
-        "GENCODE human v49 (~298 MB) — current human, most users"),
-    "mouse": ZenodoIndex(
-        "gencode_vM34_mouse.idx",
-        "a8b22d9e229643903fc2ae9e7b867c7b9a72a07187dd26874f8a331f4213d8e9",
-        "GENCODE mouse vM34 (~73 MB) — current mouse (GRCm39)"),
-    "mouse-vm25": ZenodoIndex(
-        "gencode_vM25_mouse.idx",
-        "14610af24f0fe24f1d0282f3903f7cba7f657d8afc3834ae65b09ae7b7197ce9",
-        "GENCODE mouse vM25 (~72 MB) — last GRCm38/mm10 release"),
-    "human-v86": ZenodoIndex(
-        "ensembl_v86_human.idx",
-        "5999c3c4fdfb16517b0a687d3cb2ecff424ee4a3fa4019ab7825321c4bb6f25a",
-        "Ensembl 86 human (~87 MB) — matches EnsDb.Hsapiens.v86, validation"),
-    "human-v95": ZenodoIndex(
-        "ensembl_v95_human.idx",
-        "1d8e531cb23de01538c7390f51091966890dff945be32b6abc39cdd2c2274cac",
-        "Ensembl 95 human (~92 MB) — matches TransVar's annotation, validation"),
-    "human-v115": ZenodoIndex(
-        "ensembl_v115_human.idx",
-        "0b25b5ce07ac8fcf6116644c01c2b61f23dad94f8b4421aebf57cdb225d5f3a8",
-        "Ensembl 115 human (~265 MB) — current Ensembl, REST validation + Pfam atlas"),
-    "yeast": ZenodoIndex(
-        "refseq_R64_yeast.idx",
-        "201aeff2539d7b54ad82d09da69bc4ed0c2cf2e97454f1a3577b8df99d3b490b",
-        "NCBI RefSeq S. cerevisiae R64 (~1.4 MB) — walkthrough notebook"),
+    "hsapiens_grch38_gencode49": ZenodoIndex(
+        "hsapiens_grch38_gencode49.idx",
+        "df98c2fe70af228e9411e1d488927ad213be713f0d22a697bb8330b47808664f",
+        "Homo sapiens (GRCh38, GENCODE v49, 130.7 MB) — default human",
+        organism="Homo sapiens", assembly="GRCh38", source="GENCODE v49", size="130.7 MB",
+    ),
+    "hsapiens_grch38_ensembl115": ZenodoIndex(
+        "hsapiens_grch38_ensembl115.idx",
+        "fdbfa454ea4ff011cf7c36b3334607a4e1db68b2ac2c710a0a476e39d55fbcfb",
+        "Homo sapiens (GRCh38, Ensembl 115, 129.1 MB) — Pfam atlas / Ensembl",
+        organism="Homo sapiens", assembly="GRCh38", source="Ensembl 115", size="129.1 MB",
+    ),
+    "hsapiens_grch38_refseq": ZenodoIndex(
+        "hsapiens_grch38_refseq.idx",
+        "c7e2f7369d9519cfd1590f8ded761c03905e08d8a5652f4d162bfb7be53ff276",
+        "Homo sapiens (GRCh38.p14, NCBI RefSeq RS_2025_08, 77.5 MB)",
+        organism="Homo sapiens", assembly="GRCh38.p14", source="NCBI RefSeq", size="77.5 MB",
+    ),
+    "mmusculus_grcm39_gencodeM34": ZenodoIndex(
+        "mmusculus_grcm39_gencodeM34.idx",
+        "babe25ce8f0c209f19cfd23847213ceadc2dcdc7a6eee5d48b3488f1afe886e9",
+        "Mus musculus (GRCm39, GENCODE vM34, 33.6 MB) — current mouse",
+        organism="Mus musculus", assembly="GRCm39", source="GENCODE vM34", size="33.6 MB",
+    ),
+    "mmusculus_grcm38_gencodeM25": ZenodoIndex(
+        "mmusculus_grcm38_gencodeM25.idx",
+        "694ef48e3af6cd405a2475ea95725698fb5e88ff5a53894a4d2343395fa6e01e",
+        "Mus musculus (GRCm38/mm10, GENCODE vM25, 33.1 MB)",
+        organism="Mus musculus", assembly="GRCm38", source="GENCODE vM25", size="33.1 MB",
+    ),
+    "drerio_grcz11_ensembl115": ZenodoIndex(
+        "drerio_grcz11_ensembl115.idx",
+        "1e7968feb790b7f6984391bdc4f6a1d32636cd73bb2a040033abb16ffbfd6424",
+        "Danio rerio (GRCz11, Ensembl 115, 19.7 MB) — zebrafish",
+        organism="Danio rerio", assembly="GRCz11", source="Ensembl 115", size="19.7 MB",
+    ),
+    "dmelanogaster_bdgp6_ensembl115": ZenodoIndex(
+        "dmelanogaster_bdgp6_ensembl115.idx",
+        "3d94d09cbb5a776a0e9b58a6263246bed19aedf87a05e1d2420d64ccee8ec374",
+        "Drosophila melanogaster (BDGP6.54, Ensembl 115, 8.6 MB) — fruit fly",
+        organism="D. melanogaster", assembly="BDGP6.54", source="Ensembl 115", size="8.6 MB",
+    ),
+    "celegans_wbcel235_ensembl115": ZenodoIndex(
+        "celegans_wbcel235_ensembl115.idx",
+        "ca138c24796ebeb29e664084afe38fcee20f6a36759aacd76d17903387d10aa7",
+        "Caenorhabditis elegans (WBcel235, Ensembl 115, 8.6 MB) — nematode",
+        organism="C. elegans", assembly="WBcel235", source="Ensembl 115", size="8.6 MB",
+    ),
+    "athaliana_tair10_ensembl62": ZenodoIndex(
+        "athaliana_tair10_ensembl62.idx",
+        "fb9c5677a992162ef7d3772fad45686783537797ef13f8fccb57d553483cbb9a",
+        "Arabidopsis thaliana (TAIR10, Ensembl Plants 62, 11.4 MB) — plant",
+        organism="A. thaliana", assembly="TAIR10", source="Ensembl Plants 62", size="11.4 MB",
+    ),
+    "scerevisiae_r64_refseq": ZenodoIndex(
+        "scerevisiae_r64_refseq.idx",
+        "39544ca278168da42fb04d40ff7cd014db91758834585ad53e01c79dcfe87bb3",
+        "Saccharomyces cerevisiae (R64, NCBI RefSeq, 0.7 MB) — walkthrough",
+        organism="S. cerevisiae", assembly="R64", source="NCBI RefSeq", size="0.7 MB",
+    ),
+    "ecoli_k12_refseq": ZenodoIndex(
+        "ecoli_k12_refseq.idx",
+        "0675e1b6a400ee8f6f3d269e8e4eb91b0a9b88b19398202d4e6a09d4207d2382",
+        "Escherichia coli K-12 MG1655 (ASM584v2, NCBI RefSeq, 0.4 MB) — bacteria",
+        organism="E. coli K-12", assembly="ASM584v2", source="NCBI RefSeq", size="0.4 MB",
+    ),
 }
 
-# Targets the CLI exposes as subcommands (besides `list`).
+# Backward-compatible legacy short aliases -> canonical target name
+LEGACY_ALIASES: dict[str, str] = {
+    "human": "hsapiens_grch38_gencode49",
+    "human-v115": "hsapiens_grch38_ensembl115",
+    "mouse": "mmusculus_grcm39_gencodeM34",
+    "mouse-vm25": "mmusculus_grcm38_gencodeM25",
+    "yeast": "scerevisiae_r64_refseq",
+}
+
+# Canonical targets exposed in CLI help and `fetch list`
 TARGETS = tuple(ZENODO_IDX)
+
+
+def resolve_target(target: str) -> tuple[str, bool]:
+    """Return `(canonical_name, was_alias)` for a target or legacy alias."""
+    if target in ZENODO_IDX:
+        return target, False
+    if target in LEGACY_ALIASES:
+        return LEGACY_ALIASES[target], True
+    return target, False
 
 
 # ------------------------------------------------------------------------ #
@@ -129,7 +201,7 @@ def _verify_sha256(path: Path, expected: str) -> None:
 
 _UNPUBLISHED_HINT = (
     "The Zenodo deposit isn't published yet (the record id is still a "
-    "placeholder).\nBuild the index locally instead — download the GTF and run "
+    "placeholder).\nBuild the index locally instead — download the GTF/GFF3 and run "
     "`fastCDS index`:\n"
     "  see https://github.com/SotoLF/fastCDS/wiki/Index"
 )
@@ -137,14 +209,18 @@ _UNPUBLISHED_HINT = (
 
 def _cmd_get(args: argparse.Namespace) -> Path:
     """Download the pre-built index for `args.target` and return its .idx path."""
-    target = args.target
+    raw_target = args.target
+    target, was_alias = resolve_target(raw_target)
+    if was_alias:
+        sys.stderr.write(f"note: '{raw_target}' is a legacy alias for '{target}'\n")
+
     cache = Path(args.cache_dir or _default_cache_dir())
     force = args.force
 
     zen = ZENODO_IDX.get(target)
     if zen is None:
-        sys.exit(f"error: no pre-built index for {target!r}. "
-                 f"Available: {', '.join(sorted(ZENODO_IDX))}. "
+        sys.exit(f"error: no pre-built index for {raw_target!r}. "
+                 f"Run `fastCDS fetch list` to see available targets. "
                  f"For any other annotation, build it with `fastCDS index`.")
     if not zen.published:
         sys.exit(f"error: {target!r} — {_UNPUBLISHED_HINT}")
@@ -164,15 +240,26 @@ def _cmd_get(args: argparse.Namespace) -> Path:
 
 
 def _cmd_list() -> int:
-    print("Pre-built indexes available from Zenodo (`fastCDS fetch <target>`):")
-    print("=" * 72)
-    for name in sorted(ZENODO_IDX):
-        mark = "" if ZENODO_IDX[name].published else "   [not published yet]"
-        print(f"  {name:<12s}  {ZENODO_IDX[name].short_desc}{mark}")
+    print("Pre-built v6 indexes available from Zenodo (`fastCDS fetch <target>`):")
+    if "<" not in _ZENODO_CONCEPT_DOI:
+        print(f"Concept DOI: {_ZENODO_CONCEPT_DOI}")
+    print("=" * 94)
+    print(f"  {'Target':<32s}  {'Organism':<16s}  {'Assembly':<10s}  {'Annotation':<18s}  {'Size':>8s}")
+    print("-" * 94)
+    for name, zen in ZENODO_IDX.items():
+        status = "" if zen.published else "  [pending Zenodo publish]"
+        org = zen.organism or "-"
+        asm = zen.assembly or "-"
+        src = zen.source or zen.short_desc
+        sz = zen.size or "-"
+        print(f"  {name:<32s}  {org:<16s}  {asm:<10s}  {src:<18s}  {sz:>8s}{status}")
     print()
-    print("Need a different release, species, or a custom GTF? There's no")
-    print("pre-built index to fetch — download that GTF and build one with")
-    print("`fastCDS index` (see the 'Building an index' wiki page).")
+    print("Legacy aliases (still accepted): " +
+          ", ".join(f"{k} -> {v}" for k, v in LEGACY_ALIASES.items()))
+    print()
+    print("Need a different release, species, or a custom GTF/GFF3? Download the")
+    print("annotation and build a local index with `fastCDS index` (see the")
+    print("'Building an index' wiki page).")
     return 0
 
 
@@ -188,23 +275,20 @@ def fetch_index(
     force: bool = False,
     quiet: bool = False,
 ) -> Path:
-    """Download a pre-built fastCDS index from Zenodo and return its path.
+    """Download a pre-built fastCDS index (format v6) from Zenodo and return its path.
 
-    Python mirror of ``fastCDS fetch``. Only pre-built Zenodo targets are
-    available (``fastCDS fetch list``); for any other annotation, build an
-    index from a GTF with :func:`build_index` / ``fastCDS index``.
-
-    Parameters
-    ----------
-    target : {"human", "mouse", "mouse-vm25", "human-v86", "human-v95", "human-v115", "yeast"}
-        A built-in pre-built target (see ``fastCDS fetch list``).
-    cache_dir, out, force, quiet
-        As per the CLI flags.
+    Python mirror of ``fastCDS fetch``. Targets follow the unambiguous
+    ``<species>_<assembly>_<source>`` naming scheme (run ``fastCDS fetch list``);
+    legacy short aliases (``human``, ``mouse``, ``yeast``, etc.) are also accepted.
+    For any other species or release, build an index from a GTF/GFF3 with
+    :func:`build_index` / ``fastCDS index``.
 
     Examples
     --------
-    >>> idx = fetch_index("human")     # pre-built GENCODE v49 index, from Zenodo
-    >>> idx = fetch_index("yeast")     # pre-built RefSeq R64 index
+    >>> idx = fetch_index("hsapiens_grch38_gencode49")
+    >>> idx = fetch_index("hsapiens_grch38_refseq")
+    >>> idx = fetch_index("mmusculus_grcm39_gencodeM34")
+    >>> idx = fetch_index("athaliana_tair10_ensembl62")
     """
     ns = argparse.Namespace(
         target=target,
@@ -230,8 +314,9 @@ def fetch_index(
 def build_argparser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="fastCDS fetch",
-        description="Download a pre-built index from Zenodo. For any other "
-                    "annotation, build one from a GTF with `fastCDS index`.")
+        description="Download a pre-built v6 index from Zenodo using unambiguous "
+                    "<species>_<assembly>_<source> names. For any other "
+                    "annotation, build one from a GTF/GFF3 with `fastCDS index`.")
     sub = p.add_subparsers(dest="target", required=True)
 
     common = argparse.ArgumentParser(add_help=False)
@@ -242,8 +327,16 @@ def build_argparser() -> argparse.ArgumentParser:
                         help="Re-download even if the index already exists")
 
     sub.add_parser("list", help="Show available pre-built indexes")
+    aliases_by_target: dict[str, list[str]] = {}
+    for alias, canon in LEGACY_ALIASES.items():
+        aliases_by_target.setdefault(canon, []).append(alias)
     for name in TARGETS:
-        sub.add_parser(name, parents=[common], help=ZENODO_IDX[name].short_desc)
+        sub.add_parser(
+            name,
+            aliases=aliases_by_target.get(name, ()),
+            parents=[common],
+            help=ZENODO_IDX[name].short_desc,
+        )
     return p
 
 

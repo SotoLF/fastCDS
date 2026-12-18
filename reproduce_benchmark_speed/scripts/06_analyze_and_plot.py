@@ -8,8 +8,7 @@ Outputs:
   tables/fastcds_threads_batch_grid.tsv
   tables/fastcds_4modes_laptop_vs_hpc.tsv
   tables/mean_speed_ram_across_N.tsv
-  figures/supp/FigS2_threads_batch_scaling.{png,pdf}
-  figures/supp/FigS2_speed_and_ram_boxplots.{png,pdf}
+  figures/supp/FigS3_threads_batch_scaling.{png,pdf}
 """
 
 from __future__ import annotations
@@ -155,121 +154,7 @@ def build_summary_table(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def make_fig1_scaling(df: pd.DataFrame) -> None:
-    """Two-panel scaling figure: Runtime vs N (log-log) and Peak RAM vs N (Laptop vs HPC)."""
-    fig, axes = plt.subplots(2, 2, figsize=(13.2, 8.6), sharex="col")
-
-    profiles = [
-        ("laptop_16g", "Laptop profile (4 CPUs, 16 GB RAM)", 16.0),
-        ("hpc_normal", "Standard HPC job (16 CPUs, 64 GB RAM)", 64.0),
-    ]
-    tool_order = [
-        "fastCDS_mt", "fastCDS",
-        "fastCDS_internal", "fastCDS_bam", "fastCDS_bamplacements",
-        "genomicfeatures", "geneplot", "transvar", "ensembldb", "rest", "uniprot",
-    ]
-
-    for col_idx, (prof, title, ram_cap_gb) in enumerate(profiles):
-        ax_t = axes[0, col_idx]
-        ax_m = axes[1, col_idx]
-        sub_p = df[(df["profile"] == prof) & (df["ok"] == 1)]
-
-        for tool in tool_order:
-            s = sub_p[sub_p["tool"] == tool].sort_values("n")
-            if s.empty:
-                continue
-            lbl, color, marker, ls = TOOL_STYLE[tool]
-            if tool == "fastCDS_mt":
-                th = int(s["threads"].iloc[0])
-                lbl = f"fastCDS ({th} threads)"
-            ax_t.loglog(s["n"], s["wall_s"], marker=marker, color=color, linestyle=ls,
-                        linewidth=2.0, markersize=6.5, label=lbl)
-            ax_m.plot(s["n"], s["peak_rss_mb"] / 1024.0, marker=marker, color=color, linestyle=ls,
-                      linewidth=2.0, markersize=6.5, label=lbl)
-
-        ax_t.set_title(f"{title}\nWall time vs. number of queries")
-        ax_t.grid(True, which="both", alpha=0.25)
-        if col_idx == 0:
-            ax_t.set_ylabel("Wall time (seconds, log scale)")
-
-        ax_m.set_xscale("log")
-        ax_m.set_title("Peak RAM vs. number of queries (all < 3.5 GB; laptop limit = 16 GB)")
-        ax_m.set_xlabel("Number of queries (N)")
-        if col_idx == 0:
-            ax_m.set_ylabel("Peak RAM (GB)")
-        ax_m.set_ylim(0, max(3.5, (sub_p["peak_rss_mb"].max() / 1024.0) * 1.18 if not sub_p.empty else 3.6))
-        ax_m.grid(True, which="both", alpha=0.25)
-
-    # Share y-limits across columns for clean direct visual comparison
-    y0_lo = min(axes[0, 0].get_ylim()[0], axes[0, 1].get_ylim()[0])
-    y0_hi = max(axes[0, 0].get_ylim()[1], axes[0, 1].get_ylim()[1])
-    axes[0, 0].set_ylim(y0_lo, y0_hi)
-    axes[0, 1].set_ylim(y0_lo, y0_hi)
-
-    y1_hi = max(axes[1, 0].get_ylim()[1], axes[1, 1].get_ylim()[1])
-    axes[1, 0].set_ylim(0, y1_hi)
-    axes[1, 1].set_ylim(0, y1_hi)
-
-    # Single clean legend below the 2x2 grid (zero overlap with data)
-    handles, labels = axes[0, 0].get_legend_handles_labels()
-    labels = [l.replace("fastCDS (4 threads)", "fastCDS map (4T Laptop / 16T HPC)") for l in labels]
-    fig.legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, -0.09),
-               ncol=3, frameon=False, fontsize=8.8)
-    fig.tight_layout()
-    save_fig(fig, "fig1_scaling_speed_and_ram")
-
-
-def make_fig2_bars(summary: pd.DataFrame) -> None:
-    """Side-by-side Laptop vs HPC throughput (queries/s) and Peak RAM (MB) bar charts."""
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.6, 6.8), sharey=True)
-
-    df_plot = summary.iloc[::-1].reset_index(drop=True)
-    y = np.arange(len(df_plot))
-    h = 0.36
-
-    labels = [
-        f"{r['label']}\n(N={int(r['ref_n']):,})" for _, r in df_plot.iterrows()
-    ]
-
-    lap_qps = df_plot["laptop_qps"].fillna(0).values
-    hpc_qps = df_plot["hpc_qps"].fillna(0).values
-    ax1.barh(y + h / 2, hpc_qps, height=h, color="#2171b5", label="HPC job (16 CPUs, 64 GB)")
-    ax1.barh(y - h / 2, lap_qps, height=h, color="#74c476", label="Laptop (4 CPUs, 16 GB)")
-    ax1.set_xscale("log")
-    ax1.set_yticks(y)
-    ax1.set_yticklabels(labels, fontsize=9.2)
-    ax1.set_xlabel("Throughput (queries / second, log scale)")
-    ax1.set_title("A. Speed: Laptop vs. HPC")
-    ax1.grid(True, axis="x", which="both", alpha=0.25)
-    for i, (lv, hv) in enumerate(zip(lap_qps, hpc_qps)):
-        if hv > 0:
-            ax1.text(hv * 1.15, i + h / 2, f"{hv:,.1f}" if hv < 100 else f"{hv:,.0f}", va="center", fontsize=8.0)
-        if lv > 0:
-            ax1.text(lv * 1.15, i - h / 2, f"{lv:,.1f}" if lv < 100 else f"{lv:,.0f}", va="center", fontsize=8.0)
-    ax1.set_xlim(right=max(max(hpc_qps, default=1), max(lap_qps, default=1)) * 6)
-    ax1.legend(frameon=False, loc="lower right", fontsize=8.8)
-
-    lap_rss = df_plot["laptop_rss_mb"].fillna(0).values
-    hpc_rss = df_plot["hpc_rss_mb"].fillna(0).values
-    ax2.barh(y + h / 2, hpc_rss, height=h, color="#2171b5", label="HPC job (16 CPUs, 64 GB)")
-    ax2.barh(y - h / 2, lap_rss, height=h, color="#74c476", label="Laptop (4 CPUs, 16 GB)")
-    ax2.set_xlabel("Peak RAM (MB)")
-    ax2.set_title("B. Peak Memory: Laptop vs. HPC")
-    ax2.grid(True, axis="x", alpha=0.25)
-    for i, (lv, hv) in enumerate(zip(lap_rss, hpc_rss)):
-        if hv > 0:
-            ax2.text(hv + 25, i + h / 2, f"{hv:,.0f} MB", va="center", fontsize=8.0)
-        if lv > 0:
-            ax2.text(lv + 25, i - h / 2, f"{lv:,.0f} MB", va="center", fontsize=8.0)
-    ax2.set_xlim(0, max(max(hpc_rss, default=1), max(lap_rss, default=1)) * 1.28)
-
-    fig.suptitle("Protein-to-Genome Mapping Speed and Peak RAM: Laptop (16 GB) vs. Standard HPC Job (64 GB)",
-                 fontsize=12, fontweight="bold", y=1.01)
-    fig.tight_layout()
-    save_fig(fig, "fig2_laptop_vs_hpc_comparison")
-
-
-def make_fig3_grid(grid: pd.DataFrame) -> None:
+def make_figs3_grid(grid: pd.DataFrame) -> None:
     """fastCDS at N = 1,000,000 queries: --threads x --batch-size on Laptop (16 GB) vs HPC (64 GB)."""
     if grid.empty:
         return
@@ -329,168 +214,7 @@ def make_fig3_grid(grid: pd.DataFrame) -> None:
     fig.suptitle("fastCDS Scaling and Memory Control at 1,000,000 Queries: Laptop (16 GB) vs. HPC (64 GB)",
                  fontsize=12, fontweight="bold", y=1.01)
     fig.tight_layout()
-    save_fig(fig, "FigS2_threads_batch_scaling", FIGURES_SUPP)
-
-
-def make_fig4_modes(modes: pd.DataFrame) -> None:
-    """fastCDS 4 accuracy modes on the 20,649 GRCh38 discordant tiles: Laptop vs HPC."""
-    if modes.empty:
-        return
-    order = ["fastCDS Map", "fastCDS Internal", "fastCDS BAM", "fastCDS BAM + patches"]
-    pretty = [
-        "fastCDS map",
-        "fastCDS map +\nvalidate (internal)",
-        "fastCDS map +\nvalidate (BAM,\nno patches)",
-        "fastCDS map +\nvalidate (BAM\n+ patches)",
-    ]
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.6, 5.0))
-
-    x = np.arange(len(order))
-    w = 0.36
-
-    lap = modes[modes["profile"] == "laptop_16g"].set_index("mode")
-    hpc = modes[modes["profile"] == "hpc_normal"].set_index("mode")
-
-    lap_t = [float(lap.loc[m, "wall_s"]) if m in lap.index else 0.0 for m in order]
-    hpc_t = [float(hpc.loc[m, "wall_s"]) if m in hpc.index else 0.0 for m in order]
-    lap_m = [float(lap.loc[m, "peak_rss_mb"]) if m in lap.index else 0.0 for m in order]
-    hpc_m = [float(hpc.loc[m, "peak_rss_mb"]) if m in hpc.index else 0.0 for m in order]
-
-    b1 = ax1.bar(x - w / 2, lap_t, width=w, color="#74c476", edgecolor="#333", lw=0.5, label="Laptop (4 CPUs, 16 GB)")
-    b2 = ax1.bar(x + w / 2, hpc_t, width=w, color="#2171b5", edgecolor="#333", lw=0.5, label="HPC (16 CPUs, 64 GB)")
-    for b in list(b1) + list(b2):
-        v = b.get_height()
-        ax1.text(b.get_x() + b.get_width() / 2, v + max(max(lap_t), max(hpc_t)) * 0.02,
-                 f"{v:.1f}s", ha="center", va="bottom", fontsize=8.2)
-    ax1.set_xticks(x)
-    ax1.set_xticklabels(pretty, fontsize=8.8)
-    ax1.set_ylabel("Wall time (seconds)")
-    ax1.set_ylim(0, max(max(lap_t), max(hpc_t)) * 1.22)
-    ax1.set_title("A. Runtime on 20,649 GRCh38 discordant tiles")
-    ax1.legend(frameon=False, fontsize=8.8)
-
-    b3 = ax2.bar(x - w / 2, lap_m, width=w, color="#74c476", edgecolor="#333", lw=0.5, label="Laptop (4 CPUs, 16 GB)")
-    b4 = ax2.bar(x + w / 2, hpc_m, width=w, color="#2171b5", edgecolor="#333", lw=0.5, label="HPC (16 CPUs, 64 GB)")
-    for b in list(b3) + list(b4):
-        v = b.get_height()
-        ax2.text(b.get_x() + b.get_width() / 2, v + 18, f"{v:.0f}", ha="center", va="bottom", fontsize=8.0)
-    ax2.set_xticks(x)
-    ax2.set_xticklabels(pretty, fontsize=8.8)
-    ax2.set_ylabel("Peak RAM (MB)")
-    ax2.set_ylim(0, max(max(lap_m), max(hpc_m)) * 1.24)
-    ax2.set_title("B. Peak RAM (all modes < 1 GB; <6% of 16 GB laptop)")
-    ax2.legend(frameon=False, fontsize=8.8)
-
-    fig.suptitle("fastCDS Modes on GRCh38 Discordant Tiles: Laptop (16 GB) vs. HPC (64 GB)",
-                 fontsize=12, fontweight="bold", y=1.01)
-    fig.tight_layout()
-    save_fig(fig, "fig4_fastcds_4modes_20k_laptop_vs_hpc")
-
-
-def make_fig5_boxplots(scaling: pd.DataFrame) -> None:
-    """Two-panel horizontal boxplots for Laptop profile (4 CPUs, 16 GB RAM)
-    from all measured N points per tool: Speed (queries/s) and Peak RAM (MB).
-    Red diamond marks the mean across measured N points.
-    """
-    df = scaling[(scaling["ok"] == 1) & (scaling["profile"] == "laptop_16g")].copy()
-    if df.empty:
-        return
-
-    tool_order = [
-        "fastCDS_mt", "fastCDS",
-        "fastCDS_internal", "fastCDS_bam", "fastCDS_bamplacements",
-        "transvar", "geneplot", "genomicfeatures", "ensembldb", "rest", "uniprot",
-    ]
-    active = [t for t in tool_order if t in set(df["tool"])]
-    active = list(reversed(active))
-
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.6, 6.2), sharey=True)
-    y_base = np.arange(len(active))
-    box_w = 0.52
-
-    # Distinct clean group colors (fastCDS blues, local greens/purples, R/API oranges/pinks)
-    labels = []
-    for t in active:
-        sub_t = df[df["tool"] == t]
-        ns = sorted(sub_t["n"].unique())
-        n_txt = f"N={ns[0]:,}..{ns[-1]:,}" if len(ns) > 1 else f"N={ns[0]:,}"
-        lbl = TOOL_STYLE[t][0].replace("(multi-thread)", "(4 threads)")
-        labels.append(f"{lbl}\n({n_txt})")
-
-    for i, t in enumerate(active):
-        s = df[df["tool"] == t].sort_values("n")
-        if s.empty:
-            continue
-        qps_vals = s["queries_per_s"].values
-        rss_vals = s["peak_rss_mb"].values
-        col = TOOL_STYLE[t][1]
-
-        # Panel A: Speed boxplot + individual N points + mean diamond
-        if len(qps_vals) >= 2:
-            bp1 = ax1.boxplot(
-                [qps_vals], positions=[i], vert=False, widths=box_w,
-                patch_artist=True, showfliers=False,
-                medianprops={"color": "#111111", "linewidth": 1.8},
-                whiskerprops={"color": "#444444", "linewidth": 1.1},
-                capprops={"color": "#444444", "linewidth": 1.1},
-            )
-            bp1["boxes"][0].set_facecolor(col)
-            bp1["boxes"][0].set_alpha(0.65)
-            bp1["boxes"][0].set_edgecolor("#222222")
-        ax1.scatter(qps_vals, np.full_like(qps_vals, i, dtype=float),
-                    color="#111111", s=22, alpha=0.8, zorder=4)
-        mean_q = float(np.mean(qps_vals))
-        ax1.scatter([mean_q], [i], marker="D", color="#d73027", edgecolor="white",
-                    linewidth=0.5, s=42, zorder=5)
-        ax1.text(max(qps_vals) * 1.22, i,
-                 f"{mean_q:,.1f}" if mean_q < 100 else f"{mean_q:,.0f}",
-                 va="center", ha="left", fontsize=8.6, fontweight="bold", color="#222222")
-
-        # Panel B: Peak RAM boxplot + individual N points + mean diamond
-        if len(rss_vals) >= 2:
-            bp2 = ax2.boxplot(
-                [rss_vals], positions=[i], vert=False, widths=box_w,
-                patch_artist=True, showfliers=False,
-                medianprops={"color": "#111111", "linewidth": 1.8},
-                whiskerprops={"color": "#444444", "linewidth": 1.1},
-                capprops={"color": "#444444", "linewidth": 1.1},
-            )
-            bp2["boxes"][0].set_facecolor(col)
-            bp2["boxes"][0].set_alpha(0.65)
-            bp2["boxes"][0].set_edgecolor("#222222")
-        ax2.scatter(rss_vals, np.full_like(rss_vals, i, dtype=float),
-                    color="#111111", s=22, alpha=0.8, zorder=4)
-        mean_r = float(np.mean(rss_vals))
-        ax2.scatter([mean_r], [i], marker="D", color="#d73027", edgecolor="white",
-                    linewidth=0.5, s=42, zorder=5)
-        ax2.text(max(rss_vals) + 55, i, f"{mean_r:,.0f} MB",
-                 va="center", ha="left", fontsize=8.6, fontweight="bold", color="#222222")
-
-    ax1.set_xscale("log")
-    ax1.set_yticks(y_base)
-    ax1.set_yticklabels(labels, fontsize=9.2)
-    ax1.set_xlabel("Speed (queries / second, log scale)")
-    ax1.set_title("A. Speed across measured query sizes (label = mean)")
-    ax1.grid(True, axis="x", which="both", alpha=0.25)
-    ax1.set_xlim(right=df["queries_per_s"].max() * 6.0)
-
-    ax2.set_xlabel("Peak RAM (MB)")
-    ax2.set_title("B. Peak RAM across measured query sizes (label = mean)")
-    ax2.grid(True, axis="x", alpha=0.25)
-    ax2.set_xlim(0, df["peak_rss_mb"].max() * 1.26)
-
-    from matplotlib.lines import Line2D
-    leg_elems = [
-        Line2D([0], [0], marker="o", color="w", markerfacecolor="#111111", markersize=6, label="Measured N points"),
-        Line2D([0], [0], color="#111111", linewidth=1.8, label="Median"),
-        Line2D([0], [0], marker="D", color="w", markerfacecolor="#d73027", markersize=7, label="Mean across measured N"),
-    ]
-    fig.legend(handles=leg_elems, loc="lower center", bbox_to_anchor=(0.5, -0.045),
-               ncol=3, frameon=False, fontsize=9.3)
-    fig.suptitle("Speed and Peak RAM — Laptop-Constrained Profile (4 CPUs, 16 GB RAM)",
-                 fontsize=12.2, fontweight="bold", y=0.995)
-    fig.tight_layout()
-    save_fig(fig, "FigS2_speed_and_ram_boxplots", FIGURES_SUPP)
+    save_fig(fig, "FigS3_threads_batch_scaling", FIGURES_SUPP)
 
 
 def main() -> None:
@@ -533,8 +257,7 @@ def main() -> None:
     print("\n=== Speed & Peak RAM Summary (Laptop 16 GB vs HPC 64 GB) ===")
     print(summary.to_string(index=False))
 
-    make_fig3_grid(grid)
-    make_fig5_boxplots(scaling)
+    make_figs3_grid(grid)
 
 
 if __name__ == "__main__":

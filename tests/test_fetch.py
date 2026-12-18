@@ -93,13 +93,37 @@ def test_fetch_unknown_target_rejected(tmp_path):
 
 
 def test_fetch_list(tmp_path):
-    """`fetch list` shows the pre-built indexes including a concrete target."""
+    """`fetch list` shows the pre-built indexes using canonical names and aliases."""
     proc = subprocess.run(
         [sys.executable, "-m", "fastCDS.fetch", "list"],
         env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "python")},
         capture_output=True, text=True,
     )
     assert proc.returncode == 0, proc.stderr
-    assert "Pre-built indexes" in proc.stdout
-    assert "yeast" in proc.stdout
-    assert "fastCDS index" in proc.stdout   # points users to the build path
+    assert "Pre-built v6 indexes" in proc.stdout
+    assert "hsapiens_grch38_gencode49" in proc.stdout
+    assert "hsapiens_grch38_refseq" in proc.stdout
+    assert "scerevisiae_r64_refseq" in proc.stdout
+    assert "athaliana_tair10_ensembl62" in proc.stdout
+    assert "ecoli_k12_refseq" in proc.stdout
+    assert "yeast" in proc.stdout            # legacy alias note
+    assert "fastCDS index" in proc.stdout    # points users to the build path
+
+
+def test_fetch_legacy_alias_resolves(tmp_path, monkeypatch):
+    """Legacy aliases (e.g. `yeast`) resolve to canonical targets and download."""
+    from fastCDS import fetch as _fetch
+    payload = b"synthetic yeast index" * 50
+    depot = tmp_path / "zenodo"
+    depot.mkdir(exist_ok=True)
+    (depot / "scerevisiae_r64_refseq.idx").write_bytes(payload)
+    real_sha = hashlib.sha256(payload).hexdigest()
+    monkeypatch.setattr(_fetch, "_ZENODO_BASE", depot.resolve().as_uri())
+    monkeypatch.setitem(
+        _fetch.ZENODO_IDX,
+        "scerevisiae_r64_refseq",
+        _fetch.ZenodoIndex("scerevisiae_r64_refseq.idx", real_sha, "yeast test"),
+    )
+    out = tmp_path / "yeast.idx"
+    got = _fetch.fetch_index("yeast", out=out, quiet=True)
+    assert got == out and out.read_bytes() == payload

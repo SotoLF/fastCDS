@@ -9,14 +9,14 @@ The Python package wraps the C++ binary and returns results as pandas DataFrames
 ```python
 import fastCDS as fc
 
-# Option A: download a pre-built index from Zenodo
-idx = fc.fetch_index("human")
+# Option A: download a pre-built index from Zenodo (`fastCDS fetch list`)
+idx = fc.fetch_index("hsapiens_grch38_gencode49")
 
 # Option B: build from a local GTF or GFF3 (plain or .gz)
 idx = fc.build_index("annotation.gtf.gz", out="human.idx")
 ```
 
-- `fetch_index(target)` caches downloads under `~/.cache/fastCDS/` and returns the `Path`. Run `fastCDS fetch list` to see available targets.
+- `fetch_index(target)` downloads a SHA-256–verified v6 index from Zenodo ([10.5281/zenodo.25389413](https://doi.org/10.5281/zenodo.25389413)), caches it under `~/.cache/fastCDS/`, and returns its `Path`. Target names follow `<species>_<assembly>_<source>` (legacy shortcuts like `"human"`, `"mouse"`, and `"yeast"` still work).
 - `build_index(gtf, out=None, *, binary=None, force=False)` reuses an existing `out` file unless `force=True`.
 
 ---

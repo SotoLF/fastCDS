@@ -8,8 +8,8 @@ Only the essential elements:
   - Direct mapping arrows from the protein tile to where fastCDS vs. GenomicFeatures map it
 
 Outputs (TrueType editable PDF + 300 dpi PNG):
-  figures/supp/FigS_genomicfeatures_frameshift_bug.pdf
-  figures/supp/FigS_genomicfeatures_frameshift_bug.png
+  figures/supp/FigS2_genomicfeatures_frameshift.pdf
+  figures/supp/FigS2_genomicfeatures_frameshift.png
 """
 
 from __future__ import annotations
@@ -177,8 +177,8 @@ def main() -> None:
              fontsize=8.6, fontweight="bold", color=COL_ERR)
 
     FIGURES_SUPP.mkdir(parents=True, exist_ok=True)
-    out_pdf = FIGURES_SUPP / "FigS_genomicfeatures_frameshift_bug.pdf"
-    out_png = FIGURES_SUPP / "FigS_genomicfeatures_frameshift_bug.png"
+    out_pdf = FIGURES_SUPP / "FigS2_genomicfeatures_frameshift.pdf"
+    out_png = FIGURES_SUPP / "FigS2_genomicfeatures_frameshift.png"
     fig.savefig(out_pdf)
     fig.savefig(out_png, dpi=300)
     plt.close(fig)

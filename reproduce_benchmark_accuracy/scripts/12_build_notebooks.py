@@ -156,10 +156,8 @@ for key, label in TOOL_ORDER:
 summary_df = pd.DataFrame(summary_rows)
 display(summary_df)
 """),
-        md_cell("## 2. Workflow & Outcome Breakdown: Concordant (69,457) & Discordant Tiles (20,566) (Supplementary Figure)"),
+        md_cell("## 2. Outcome Breakdown: Discordant Tiles (20,566)"),
         code_cell("""
-display(Image(filename=str(FIGURES_SUPP / "FigS_accuracy_benchmark.png"), width=980))
-
 # Print exact error breakdown table across all 20,566 resolvable tiles
 err_all = t2[t2["type"] == "all"][[
     "tool_label", "correct", "correct_pct", "partial", "incorrect", "incorrect_pct", "no_result", "no_result_pct"
@@ -167,14 +165,14 @@ err_all = t2[t2["type"] == "all"][[
 display(err_all.reset_index(drop=True))
 """),
         md_cell("""
-## 3. Why `GenomicFeatures (GRanges)` Drops to 12.0% on Category E (Translation Exceptions)
+## 3. Supplementary Fig S2 — Why `GenomicFeatures (GRanges)` Drops to 12.0% on Category E (Translation Exceptions)
 
 Unlike `fastCDS` and `geneplot`, Bioconductor's `txdbmaker::makeTxDbFromGFF()` fails on **all 10 programmed ribosomal frameshift transcripts** (*PEG10* and *OAZ1–3*), succeeding only on *VEGFA* (stop-codon readthrough):
 - **PEG10 (-1 frameshift, 3 isoforms):** the two CDS intervals overlap by 1 nt, causing `makeTxDbFromGFF` to **drop all 3 transcripts** from `cdsBy()` (`not_in_txdb`).
 - **OAZ1–3 (+1 frameshift, 7 isoforms):** the 1-nt frameshift gap within a single exon causes `TxDb` CDS assembly to lose/shift downstream coding coordinates, so only the pre-frameshift N-terminal tiles match while all downstream tiles are incorrect or out of range.
 """),
         code_cell("""
-display(Image(filename=str(FIGURES_SUPP / "FigS_genomicfeatures_frameshift_bug.png"), width=940))
+display(Image(filename=str(FIGURES_SUPP / "FigS2_genomicfeatures_frameshift.png"), width=940))
 pt = pd.read_csv(TABLES / "per_tile_evaluation.tsv.gz", sep="\\t")
 d_tiles = pt[pt["type"] == "E"].merge(
     tx_df[["transcript_id", "gene_symbol", "gtf_flags"]], on="transcript_id", how="left"

@@ -84,26 +84,19 @@ display(summary[[
         code_cell("""
 display(Image(filename=str(FIGURES_MAIN / "Fig1A_wall_time_scaling.png"), width=640))
 """),
-        md_cell("## 2. Supplementary Fig S2 — Single-Thread Peak RAM Scaling (Laptop Profile)"),
-        code_cell("""
-display(Image(filename=str(FIGURES_SUPP / "FigS2_peak_ram_scaling.png"), width=640))
-"""),
         md_cell("""
-## 3. Supplementary Fig S2 — fastCDS Parallelism and Memory Control at 1,000,000 Queries
+## 2. Supplementary Fig S3 — fastCDS Parallelism and Memory Control at 1,000,000 Queries
 
 At $N = 1{,}000{,}000$ queries, `--threads` controls runtime while `--batch-size` bounds peak RAM by streaming chunks to disk. On a 16 GB laptop, chunked batching (`--batch-size 10000` or `50000`) keeps peak memory well below 16 GB with virtually no loss in speed.
 """),
         code_cell("""
-display(Image(filename=str(FIGURES_SUPP / "FigS2_threads_batch_scaling.png"), width=940))
+display(Image(filename=str(FIGURES_SUPP / "FigS3_threads_batch_scaling.png"), width=940))
 display(grid[["profile", "threads", "batch_label", "wall_s", "peak_rss_mb", "queries_per_s", "ok"]])
 """),
         md_cell("""
-## 4. Supplementary Fig S2 — Speed and Peak RAM Boxplots (Laptop Profile)
-
-Boxplots of speed (queries/s) and peak RAM (MB) for the **Laptop-constrained profile (4 CPUs, 16 GB RAM)** across all measured query sizes ($N$) per tool. Black dots show individual measured query sizes; red diamonds mark the mean.
+## 3. Summary Across Measured Query Sizes (Laptop Profile)
 """),
         code_cell("""
-display(Image(filename=str(FIGURES_SUPP / "FigS2_speed_and_ram_boxplots.png"), width=960))
 mean_sum = pd.read_csv(TABLES / "mean_speed_ram_across_N.tsv", sep="\\t")
 display(mean_sum[mean_sum["profile"] == "laptop_16g"][[
     "label", "n_points", "n_min", "n_max",

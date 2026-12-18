@@ -64,8 +64,8 @@ flowchart TB
 
 ```bash
 # 1. Get an index (pick one)
-fastCDS fetch human --out human.idx                       # download pre-built
-fastCDS index --gtf annotation.gtf.gz --out human.idx     # or build from a GTF/GFF3
+fastCDS fetch hsapiens_grch38_gencode49 --out human.idx   # download pre-built (`fastCDS fetch list`)
+fastCDS index --gtf annotation.gtf.gz --out human.idx     # or build from any GTF/GFF3
 
 # 2. Map queries
 fastCDS map --index human.idx --bed queries.bed --out-dir results --threads 8
@@ -83,7 +83,7 @@ The same run in Python:
 ```python
 import fastCDS as fc
 
-idx = fc.fetch_index("human")
+idx = fc.fetch_index("hsapiens_grch38_gencode49")
 mapper = fc.Mapper(index=idx, threads=8)
 result = mapper.map_batch([
     {"protein_id": "ENSP00000269305", "aa_start": 102, "aa_end": 292, "domain_id": "TP53_DBD"},

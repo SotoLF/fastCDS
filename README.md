@@ -99,8 +99,8 @@ flowchart TB
 
 ```bash
 # 1. Get an index (pick one, once per annotation)
-fastCDS index --gtf annotation.gtf.gz --out human.idx     # build from a GTF/GFF3 (plain or .gz)
-fastCDS fetch human --out human.idx                       # or download a pre-built index from Zenodo
+fastCDS index --gtf annotation.gtf.gz --out human.idx              # build from any GTF/GFF3 (plain or .gz)
+fastCDS fetch hsapiens_grch38_gencode49 --out human.idx            # or download a pre-built index from Zenodo (`fastCDS fetch list`)
 
 # 2. Map the queries
 fastCDS map --index human.idx --bed queries.bed --out-dir results --threads 8
@@ -201,7 +201,7 @@ For more examples and flags, see [Validating coordinates](https://github.com/Sot
 ## Validation and benchmarks
 
 - **Multi-tool GRCh38 accuracy (`reproduce_benchmark_accuracy/`)**: across **69,457 concordant** and **176 discordant** human RefSeq coding transcripts (**20,566 resolvable tiles**) scored against NCBI's official RefSeq alignments, `fastCDS` reaches **99.999%** on concordant transcripts and rises from **76.71%** (`map`) to **86.61%** (`validate` internal, no BAM), **93.51%** (`validate` BAM, no patches), and **100.00%** (`validate` BAM + patches; 176/176 transcripts exact), outperforming local RefSeq-GTF mappers (`geneplot` 76.71%, `GenomicFeatures` 75.07%, `TransVar` 55.68% exon-level) and end-to-end RefSeq accuracy of catalog-locked tools (`Ensembl REST` 69.60%, `ensembldb v113` 67.20%, `UniProt API` 63.96%, which require `gene2ensembl`/ID cross-referencing).
-- **Genome-wide RefSeq accuracy on GRCh38 and GRCh37**: across all human coding transcripts with sequence or translation differences (including programmed frameshifts and stop-codon readthrough), accuracy on resolvable tiles rises from **76.7% / 88.0%** (`map`) to **86.6% / 96.9%** (`validate` internal), **93.5% / 99.1%** (`validate` with BAM, main chromosome only), and **100.0% / 100.0%** (`validate` with BAM + genome patches). Data, scripts, diagram, and full tables: [`reproduce_grch37_grch38_results/`](reproduce_grch37_grch38_results/).
+- **Genome-wide RefSeq accuracy on GRCh38 and GRCh37**: across all human coding transcripts with sequence or translation differences (including programmed frameshifts and stop-codon readthrough), accuracy on resolvable tiles rises from **76.7% / 88.0%** (`map`) to **86.6% / 96.9%** (`validate` internal), **93.5% / 99.1%** (`validate` with BAM, main chromosome only), and **100.0% / 100.0%** (`validate` with BAM + genome patches). Data, scripts, and full tables: [`reproduce_grch37_grch38_results/`](reproduce_grch37_grch38_results/).
 - **Speed and memory scaling (`reproduce_benchmark_speed/`)**: at N = 10,000 queries on 1 thread, `fastCDS map` finishes in **0.62 s** (**279 MB RAM**) — **~600× faster** than `GenomicFeatures` (374 s) and **~2,600× faster** than `ensembldb` (1,621 s). At **1,000,000 queries**, `fastCDS map` finishes in **7.1 s** (4 threads, laptop, **583 MB RAM**) and **4.7 s** (16 threads, HPC, **616 MB RAM**). Full details: [Performance and benchmarking](https://github.com/SotoLF/fastCDS/wiki/Performance-and-Benchmarking) and [`reproduce_benchmark_speed/README.md`](reproduce_benchmark_speed/README.md).
 
 ## Notebooks
@@ -214,6 +214,11 @@ Worked examples in [`tutorial/`](tutorial/), viewable in [Colab](https://colab.r
 | [`reproduce_isoform_results/`](reproduce_isoform_results/) | Maps Pfam domains across complete-CDS human isoforms and analyzes domain fates, exon architecture, reading-frame preservation, and ClinVar pathogenicity across Pfam clans (Figures 1C–F and Supplementary). |
 | [`reproduce_benchmark_accuracy/`](reproduce_benchmark_accuracy/) | Multi-tool GRCh38 accuracy benchmark across 69,457 concordant and 176 discordant RefSeq transcripts (20,566 tiles) against `geneplot`, `GenomicFeatures`, `ensembldb`, `Ensembl REST`, `UniProt API`, and `TransVar`. |
 | [`reproduce_benchmark_speed/`](reproduce_benchmark_speed/) | End-to-end runtime and peak RAM benchmarks across Laptop (4 CPUs, 16 GB) and HPC (16 CPUs, 64 GB) profiles up to 1,000,000 queries, including `--threads × --batch-size` and all four `fastCDS` modes. |
+
+## Zenodo archives
+
+- **Pre-built genome indexes (format v6, 8 model organisms / 11 indexes):** [10.5281/zenodo.25389413](https://doi.org/10.5281/zenodo.25389413) (downloaded automatically via `fastCDS fetch <target>`; run `fastCDS fetch list` to see all targets).
+- **Archived v2.5.0 release, benchmark query sets, analysis scripts, and processed data:** [10.5281/zenodo.25391504](https://doi.org/10.5281/zenodo.25391504).
 
 ## Citation
 

@@ -39,7 +39,7 @@ Categories of GRCh38 human RefSeq coding transcripts (**Concordant** baseline + 
 
 1. **Concordant baseline (`69,457` transcripts):** On normal RefSeq transcripts matching GRCh38, all three local RefSeq-GTF exon mappers achieve near-100% exact accuracy (`GenomicFeatures` `100.000%`, `fastCDS` and `geneplot` `99.999%`, differing only on `NM_001424184.1` whose stop codon is completed by a poly-A tail). By contrast, `TransVar (exon-level)` drops to `5.81%` (single-exon genes only). Among Ensembl-backed tools, accuracy is high when a matching ID exists (`Ensembl REST` **96.62%** among 740/1,000 with a `gene2ensembl` xref; `ensembldb v113` **99.41%** among 42,001 present in `EnsDb v113`), but end-to-end RefSeq accuracy drops to **71.50%** and **60.11%** because **25.1%** of RefSeq transcripts lack a `gene2ensembl` `ENSP` xref and AnnotationHub's newest `EnsDb` (`v113`) lags live Ensembl (`v116`), missing another **14.4%** of RefSeq transcripts.
 2. **GTF-only ceiling on discordant transcripts (`76.71%`):** Local GTF-based projectors (`fastCDS map`, `geneplot`, `GenomicFeatures`) cannot exceed 76.71% on discordant transcripts because a primary-chromosome GTF alone cannot correct genome insertions (**B**), transcript insertions/patch-only exons (**C**), or off-chromosome CDS starts (**D**).
-3. **`GenomicFeatures` ribosomal-slippage drop (`11.98%` on Category E):** `txdbmaker::makeTxDbFromGFF()` enforces at most 1 CDS per exon, so it drops all 3 *PEG10* isoforms (`-1` frameshift, 2 overlapping CDS in Exon 2) and deletes CDS 2b (87 bp) on all 7 *OAZ1–3* isoforms (`+1` frameshift, 2 CDS in Exon 2), succeeding only on *VEGFA* (stop-codon readthrough). See `figures/supp/FigS_genomicfeatures_frameshift_bug.{png,pdf}`.
+3. **`GenomicFeatures` ribosomal-slippage drop (`11.98%` on Category E):** `txdbmaker::makeTxDbFromGFF()` enforces at most 1 CDS per exon, so it drops all 3 *PEG10* isoforms (`-1` frameshift, 2 overlapping CDS in Exon 2) and deletes CDS 2b (87 bp) on all 7 *OAZ1–3* isoforms (`+1` frameshift, 2 CDS in Exon 2), succeeding only on *VEGFA* (stop-codon readthrough). See `figures/supp/FigS2_genomicfeatures_frameshift.{png,pdf}`.
 4. **Ensembl / UniProt catalog-locked trade-off (`63.96%–69.60%` end-to-end; `80.44%–100.00%` on matched proteins):** Once GRCh38 patch contig names (`HG*_PATCH`) are normalized to RefSeq `NW_*`/`NT_*` accessions, all three tools achieve **100.00% on Category D** (since Ensembl annotates those genes directly on GRCh38 fix patches) and `Ensembl REST` achieves **100.00% (6,832/6,832)** whenever Ensembl contains the identical RefSeq protein (`seq_identical = 1`). However, because **100/176** discordant RefSeq transcripts (**66.8% of tiles**) have no identical protein sequence in Ensembl, end-to-end RefSeq accuracy drops to **69.60%** (`Ensembl REST`), **67.20%** (`ensembldb v113`), and **63.96%** (`UniProt API`) — highlighting the practical advantage of GTF-native tools (`fastCDS`) that require zero cross-referencing or catalog lock-in.
 5. **Progressive recovery by `fastCDS`:** `76.71%` (`map`) → `86.61%` (`map + validate internal`, cutting incorrect tiles ~4× from `17.6%` to `4.6%` with no BAM) → `93.51%` (`map + validate BAM, no patches`) → **`100.00%`** (`map + validate BAM + patches`, 176/176 transcripts exact).
 
@@ -73,9 +73,8 @@ reproduce_benchmark_accuracy/
 │   ├── 08_run_uniprot_api.py                        # Live EBI UniProt Proteins API /coordinates client (exact isoform ENSP lookup)
 │   ├── 09_run_transvar.py                           # TransVar panno on RefSeq GTF (position-only + HGVS modes)
 │   ├── 10_evaluate_all.py                           # Unified evaluator matching reproduce_grch37_grch38_results scoring rules
-│   ├── 11_make_figures.py                           # Generates figures/supp/FigS_accuracy_benchmark.{png,pdf} (workflow + 2-panel breakdown)
 │   ├── 12_build_notebooks.py                        # Builds and executes the analysis notebooks
-│   ├── 13_plot_genomicfeatures_bug.py               # Generates figures/supp/FigS_genomicfeatures_frameshift_bug.{png,pdf}
+│   ├── 13_plot_genomicfeatures_bug.py               # Generates figures/supp/FigS2_genomicfeatures_frameshift.{png,pdf}
 │   ├── slurm_genomicfeatures.sbatch                 # SLURM wrapper for GenomicFeatures (16 CPUs)
 │   └── slurm_ensembldb.sbatch                       # SLURM job array wrapper for ensembldb (16 shards x 4 CPUs)
 ├── tables/
@@ -89,8 +88,7 @@ reproduce_benchmark_accuracy/
 │   └── per_tile_evaluation.tsv.gz                   # Per-tile outcomes for all 20,566 resolvable tiles
 ├── figures/
 │   └── supp/
-│       ├── FigS_accuracy_benchmark.{png,pdf}                # Workflow + Concordant (69,457) & Discordant tiles (20,566) breakdown
-│       └── FigS_genomicfeatures_frameshift_bug.{png,pdf}    # Why GenomicFeatures fails on OAZ1–3 (+1) and PEG10 (-1) frameshifts
+│       └── FigS2_genomicfeatures_frameshift.{png,pdf}       # Supp Fig S2: Why GenomicFeatures fails on OAZ1–3 (+1) and PEG10 (-1) frameshifts
 ├── notebooks/
 │   ├── 01_GRCh38_multi_tool_accuracy_benchmark.ipynb # Executed main analysis notebook (tables + inline figures)
 │   └── 02_TransVar_and_crossref_diagnostics.ipynb    # Executed TransVar & cross-reference diagnostic notebook
@@ -146,7 +144,6 @@ cat work/ensembldb_shards/shard_{1..16}.tsv > results/ensembldb_raw.tsv
 
 ```bash
 python scripts/10_evaluate_all.py
-python scripts/11_make_figures.py
 python scripts/13_plot_genomicfeatures_bug.py
 python scripts/12_build_notebooks.py
 ```

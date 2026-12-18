@@ -11,7 +11,7 @@ Only **complete protein-coding isoforms** (full annotated coding sequences, excl
 | `scripts/` | Pipeline scripts (`00`–`07`) to pull Pfam domains, classify catalytic families, build the complete-CDS isoform universe, map & validate coordinates with `fastCDS`, and generate all Main (`1C`–`1F`) and Supplementary figures. |
 | `notebooks/` | Two self-contained, executed Jupyter notebooks reproducing all analyses and figures: `01_domain_fates_and_exon_architecture.ipynb` (Main 1C–1E + Supp) and `02_clinvar_pfam_clans.ipynb` (Main 1F). |
 | `figures/main/` | Main manuscript figures (`Fig1C_domain_fate_scheme`, `Fig1C_intact_skipped_trimmed`, `Fig1D_two_modes_scatter`, `Fig1E_internal_vs_terminal`, `Fig1F_clinvar_clans`) in 300 dpi PNG and Illustrator-editable TrueType PDF (`pdf.fonttype = 42`). |
-| `figures/supp/` | Supplementary figure (`FigS_length_controlled`) in 300 dpi PNG and Illustrator-editable TrueType PDF. |
+| `figures/supp/` | Supplementary Figure S4 (`FigS4_length_controlled_exons`) in 300 dpi PNG and Illustrator-editable TrueType PDF. |
 | `tables/` | Core isoform/domain tables (`genes.tsv`, `isoforms.tsv`, `domain_isoform_master.tsv`, `domain_genomic_intervals.tsv`) and summary tables (`summary_stats.tsv`, `fig1f_clinvar_clans.tsv`). |
 | `pfam_catalytic.tsv` | List of catalytic (enzyme) Pfam families (used for Fig 1F Panel A). |
 
@@ -32,7 +32,7 @@ Domain fates across alternative isoforms are classified with **zero arbitrary th
   - *Panel B (Within-gene clan comparison):* Using gene-matched Cochran–Mantel–Haenszel (CMH) precision weighting across 98 Pfam clans (≥5 paired multi-domain genes, effective weight ≥30), **46 clans** deviate significantly from co-occurring Pfam domains in the same genes (BH FDR < 0.05): **29 enriched** (predominantly multi-exon catalytic, channel, and DNA/actin-binding cores) vs. **17 depleted** (predominantly modular repeats, scaffolds, and accessory interaction domains). Within-gene pathogenicity enrichment correlates positively with mean exons per domain (*r* = +0.35, *p* = 4.1 × 10⁻⁴) and negatively with whole-domain skipping among altered isoforms (*r* = −0.27, *p* = 8.2 × 10⁻³).
 
 ### Supplementary figure (`figures/supp/`)
-- **Length-controlled exon architecture (`FigS_length_controlled`):** Controlling for domain amino-acid length confirms that exon count—not domain size—drives whole-domain skipping vs. trimming (partial Spearman *ρ* = −0.36 for exons given length vs. *ρ* = −0.05 for length given exons; among 60–120 aa domains, skipping drops from **86.2%** in 1 exon to **40.9%** in 2 exons and **15.0%** in 5+ exons).
+- **Supplementary Fig S4 — Length-controlled exon architecture (`FigS4_length_controlled_exons`):** Controlling for domain amino-acid length confirms that exon count—not domain size—drives whole-domain skipping vs. trimming (partial Spearman *ρ* = −0.36 for exons given length vs. *ρ* = −0.05 for length given exons; among 60–120 aa domains, skipping drops from **86.2%** in 1 exon to **40.9%** in 2 exons and **15.0%** in 5+ exons).
 
 ## How to run
 

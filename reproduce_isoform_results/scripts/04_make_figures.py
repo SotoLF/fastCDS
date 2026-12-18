@@ -5,7 +5,7 @@ and summary statistics.
 Reads the tables produced by Steps 02-03 and the Ensembl v115 GTF, and writes:
   <out-fig-dir>/main/Fig1C_intact_skipped_trimmed.{png,pdf}
   <out-fig-dir>/main/Fig1D_two_modes_scatter.{png,pdf}
-  <out-fig-dir>/supp/FigS_length_controlled.{png,pdf}
+  <out-fig-dir>/supp/FigS4_length_controlled_exons.{png,pdf}
   <out-stats> (tables/summary_stats.tsv)
 """
 import argparse
@@ -386,7 +386,7 @@ def make_fig_s_length_controlled(dom: pd.DataFrame, out_dir: Path, label: str):
     fig.suptitle("Exon count vs. domain length", fontsize=11.5, fontweight="bold", y=1.02)
     fig.tight_layout()
     for ext in ("png", "pdf"):
-        fig.savefig(out_dir / f"FigS_length_controlled.{ext}", dpi=300, bbox_inches="tight")
+        fig.savefig(out_dir / f"FigS4_length_controlled_exons.{ext}", dpi=300, bbox_inches="tight")
     plt.close(fig)
     return {
         "supp_partial_rho_exons_given_len": round(float(partial_ex_given_aa), 4),
