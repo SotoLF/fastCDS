@@ -206,14 +206,15 @@ For more examples and flags, see [Validating coordinates](https://github.com/Sot
 
 ## Notebooks
 
-Worked examples in [`tutorial/`](tutorial/), viewable in [Colab](https://colab.research.google.com/github/SotoLF/fastCDS) or [nbviewer](https://nbviewer.org/github/SotoLF/fastCDS). For the run order of the manuscript analyses, see [`reproduce_benchmark_accuracy/README.md`](reproduce_benchmark_accuracy/README.md), [`reproduce_benchmark_speed/README.md`](reproduce_benchmark_speed/README.md), and [`reproduce_isoform_results/README.md`](reproduce_isoform_results/README.md).
+Worked examples in [`tutorial/`](tutorial/), viewable in [Colab](https://colab.research.google.com/github/SotoLF/fastCDS) or [nbviewer](https://nbviewer.org/github/SotoLF/fastCDS). For the run order of the manuscript analyses, see [`reproduce_grch37_grch38_results/README.md`](reproduce_grch37_grch38_results/README.md), [`reproduce_benchmark_accuracy/README.md`](reproduce_benchmark_accuracy/README.md), [`reproduce_benchmark_speed/README.md`](reproduce_benchmark_speed/README.md), and [`reproduce_isoform_results/README.md`](reproduce_isoform_results/README.md).
 
 | Notebook / folder | Content |
 |---|---|
 | [`walkthrough_end_to_end.ipynb`](tutorial/walkthrough_end_to_end.ipynb) ([nbviewer](https://nbviewer.org/github/SotoLF/fastCDS/blob/main/tutorial/walkthrough_end_to_end.ipynb)) | From index to figures: `fetch_index`, query preparation, `map_batch` and every plot style. The interactive viewers render on nbviewer, not on GitHub. |
-| [`reproduce_isoform_results/`](reproduce_isoform_results/) | Maps Pfam domains across complete-CDS human isoforms and analyzes domain fates, exon architecture, reading-frame preservation, and ClinVar pathogenicity across Pfam clans (Figures 1C–F and Supplementary). |
-| [`reproduce_benchmark_accuracy/`](reproduce_benchmark_accuracy/) | Multi-tool GRCh38 accuracy benchmark across 69,457 concordant and 176 discordant RefSeq transcripts (20,566 tiles) against `geneplot`, `GenomicFeatures`, `ensembldb`, `Ensembl REST`, `UniProt API`, and `TransVar`. |
-| [`reproduce_benchmark_speed/`](reproduce_benchmark_speed/) | End-to-end runtime and peak RAM benchmarks across Laptop (4 CPUs, 16 GB) and HPC (16 CPUs, 64 GB) profiles up to 1,000,000 queries, including `--threads × --batch-size` and all four `fastCDS` modes. |
+| [`reproduce_grch37_grch38_results/`](reproduce_grch37_grch38_results/) | Genome-wide RefSeq validation across GRCh38.p14 (69,633 transcripts) and GRCh37.p13 (67,161 transcripts) against NCBI alignments (Table S1). |
+| [`reproduce_benchmark_accuracy/`](reproduce_benchmark_accuracy/) | Multi-tool GRCh38 accuracy benchmark across 69,457 concordant and 176 discordant RefSeq transcripts (20,566 tiles) against `geneplot`, `GenomicFeatures`, `ensembldb`, `Ensembl REST`, `UniProt API`, and `TransVar` (Table S2, Fig. S2). |
+| [`reproduce_benchmark_speed/`](reproduce_benchmark_speed/) | End-to-end runtime and peak RAM benchmarks across Laptop (4 CPUs, 16 GB) and HPC (16 CPUs, 64 GB) profiles up to 1,000,000 queries, including `--threads × --batch-size` and all four `fastCDS` modes (Fig. 1A, Table S3, Fig. S3). |
+| [`reproduce_isoform_results/`](reproduce_isoform_results/) | Maps Pfam domains across complete-CDS human isoforms and analyzes domain fates, exon architecture, reading-frame preservation, and ClinVar pathogenicity across Pfam clans (Figs. 1C–F, Table S4, Fig. S4). |
 
 ## Zenodo archives
 
