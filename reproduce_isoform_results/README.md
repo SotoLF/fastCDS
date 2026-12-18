@@ -36,7 +36,19 @@ Domain fates across alternative isoforms are classified with **zero arbitrary th
 
 ## How to run
 
-Put the source files in `data/` (`Homo_sapiens.GRCh38.115.gtf.gz`, `Pfam-A.clans.tsv`, and `clinvar_GRCh38.vcf.gz`), then run:
+Download the large public reference files into `data/` (excluded from git):
+
+```bash
+mkdir -p data && cd data
+curl -LO https://ftp.ensembl.org/pub/release-115/gtf/homo_sapiens/Homo_sapiens.GRCh38.115.gtf.gz
+curl -LO https://ftp.ensembl.org/pub/release-115/fasta/homo_sapiens/pep/Homo_sapiens.GRCh38.pep.all.fa.gz
+curl -LO https://ftp.ebi.ac.uk/pub/databases/Pfam/releases/Pfam38.1/Pfam-A.clans.tsv.gz && gunzip Pfam-A.clans.tsv.gz
+curl -L -o clinvar_GRCh38.vcf.gz https://ftp.ncbi.nlm.nih.gov/pub/clinvar/vcf_GRCh38/clinvar.vcf.gz
+# Also supply an uncompressed GRCh38 genome FASTA (e.g. Ensembl Homo_sapiens.GRCh38.dna.primary_assembly.fa)
+cd ..
+```
+
+Then run:
 
 ```bash
 # 1. Build the fastCDS index

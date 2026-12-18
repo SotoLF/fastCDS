@@ -4,11 +4,10 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=64G
 #SBATCH --time=01:00:00
-#SBATCH --output=/data1/peerd/sotougl/fastCDS/reproduce_benchmark_speed/work/logs/hpc_rest.%j.log
+#SBATCH --output=work/logs/hpc_rest.%j.log
 
 set -euo pipefail
-ROOT=/data1/peerd/sotougl/fastCDS/reproduce_benchmark_speed
-export PATH="/usersoftware/peerd/sotougl/.conda/envs/fastcds_bench/bin:$PATH"
+ROOT="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 
 rm -f "$ROOT/results/hpc_rest.tsv"
 python "$ROOT/scripts/03_run_tool_timing.py" \

@@ -35,10 +35,14 @@ REPO = ROOT.parent
 WORK = ROOT / "work"
 LADDER_DIR = WORK / "ladder"
 
-ENS115_GTF_GZ = Path("/data1/peerd/sotougl/fastcds_old/Homo_sapiens.GRCh38.115.gtf.gz")
+ENS115_GTF_GZ = Path(os.environ.get(
+    "ENS115_GTF_GZ", REPO / "reproduce_isoform_results" / "data" / "Homo_sapiens.GRCh38.115.gtf.gz"
+))
 REFSEQ_GTF = REPO / "reproduce_grch37_grch38_results" / "data" / "grch38" / "GCF_000001405.40_GRCh38.p14_genomic.gtf"
-ENSDB_SQLITE = REPO / "reproduce_benchmark_accuracy" / "data" / "ah_cache" / "b10ae5fc19f76_126071"
-GENOME_FA = Path("/data1/peerd/sotougl/bulk_analysis/atac_2025/genomes/GRCh38.primary_assembly.genome.fa")
+ENSDB_SQLITE = Path(os.environ.get(
+    "ENSDB_SQLITE", REPO / "reproduce_benchmark_accuracy" / "data" / "ah_cache" / "b10ae5fc19f76_126071"
+))
+GENOME_FA = Path(os.environ.get("GENOME_FA", ROOT / "data" / "GRCh38.primary_assembly.genome.fa"))
 FASTCDS_BIN = REPO / "build" / "fastCDS"
 
 SIZES = [100, 1000, 10000, 100000, 1000000]
@@ -260,11 +264,6 @@ def build_geneplot_and_transvar_inputs(
     tv_db = Path(str(tv_gtf_path) + ".transvardb")
     if not tv_db.exists():
         env = os.environ.copy()
-        env["PATH"] = (
-            "/usersoftware/peerd/sotougl/.conda/envs/samtools_env/bin:"
-            "/usersoftware/peerd/sotougl/.conda/envs/fastcds_bench/bin:"
-            + env.get("PATH", "")
-        )
         print("Indexing TransVar GTF database ...")
         subprocess.run(["transvar", "index", "--ensembl", str(tv_gtf_path)], check=True, env=env)
         subprocess.run(

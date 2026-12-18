@@ -41,7 +41,6 @@ def parse_gcoord(coord_col: str) -> tuple[str, int, int] | None:
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
-    env["PATH"] = f"/usersoftware/peerd/sotougl/.conda/envs/fastcds_bench/bin:{env.get('PATH', '')}"
 
     tx_to_gene = {}
     with open(WORK / "concordant_gene_symbols.tsv") as f:

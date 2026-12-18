@@ -4,11 +4,10 @@
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=16G
 #SBATCH --time=04:00:00
-#SBATCH --output=/data1/peerd/sotougl/fastCDS/reproduce_benchmark_speed/work/logs/laptop_uniprot.%j.log
+#SBATCH --output=work/logs/laptop_uniprot.%j.log
 
 set -euo pipefail
-ROOT=/data1/peerd/sotougl/fastCDS/reproduce_benchmark_speed
-export PATH="/usersoftware/peerd/sotougl/.conda/envs/fastcds_bench/bin:$PATH"
+ROOT="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 
 rm -f "$ROOT/results/laptop_uniprot.tsv"
 python "$ROOT/scripts/03_run_tool_timing.py" \

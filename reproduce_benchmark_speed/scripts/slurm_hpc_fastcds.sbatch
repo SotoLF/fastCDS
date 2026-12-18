@@ -4,11 +4,10 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=64G
 #SBATCH --time=01:00:00
-#SBATCH --output=/data1/peerd/sotougl/fastCDS/reproduce_benchmark_speed/work/logs/hpc_fastcds.%j.log
+#SBATCH --output=work/logs/hpc_fastcds.%j.log
 
 set -euo pipefail
-ROOT=/data1/peerd/sotougl/fastCDS/reproduce_benchmark_speed
-export PATH="/usersoftware/peerd/sotougl/.conda/envs/samtools_env/bin:/usersoftware/peerd/sotougl/.conda/envs/fastcds_bench/bin:$PATH"
+ROOT="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 
 echo "== HPC (16 CPUs, 64 GB RAM) fastCDS benchmark on $(hostname) $(date) =="
 rm -f "$ROOT/results/hpc_fastcds.tsv" "$ROOT/results/hpc_fastcds_mt.tsv"

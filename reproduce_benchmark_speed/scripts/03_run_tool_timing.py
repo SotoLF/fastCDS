@@ -26,7 +26,7 @@ LADDER = WORK / "ladder"
 HELPERS = Path(__file__).resolve().parent / "helpers"
 
 FASTCDS_BIN = REPO / "build" / "fastCDS"
-GENOME_FA = Path("/data1/peerd/sotougl/bulk_analysis/atac_2025/genomes/GRCh38.primary_assembly.genome.fa")
+GENOME_FA = Path(os.environ.get("GENOME_FA", ROOT / "data" / "GRCh38.primary_assembly.genome.fa"))
 
 
 def measure_cmd(cmd: list[str], stdin_path: Path | None = None, cwd: Path | None = None, log_path: Path | None = None) -> dict:
@@ -86,7 +86,7 @@ def main() -> None:
     cpus = int(os.environ.get("SLURM_CPUS_PER_TASK", "1"))
     mem_gb = 16 if args.profile == "laptop_16g" else 64
     py = sys.executable
-    rscript = shutil.which("Rscript") or "/usersoftware/peerd/sotougl/.conda/envs/fastcds_bench/bin/Rscript"
+    rscript = shutil.which("Rscript") or "Rscript"
 
     write_hdr = not args.out.exists() or args.out.stat().st_size == 0
     with open(args.out, "a") as out:

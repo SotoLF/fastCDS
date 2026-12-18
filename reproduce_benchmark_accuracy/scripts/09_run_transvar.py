@@ -191,11 +191,6 @@ def run_mode(
 def main() -> None:
     RESULTS.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
-    env["PATH"] = (
-        "/usersoftware/peerd/sotougl/.conda/envs/samtools_env/bin:"
-        "/usersoftware/peerd/sotougl/.conda/envs/fastcds_bench/bin:"
-        + env.get("PATH", "")
-    )
     tv_db = ensure_transvar_db(env)
     prot_seqs = load_fasta(WORK / "discordant_proteins.faa")
     tiles = list(csv.DictReader(gzip.open(WORK / "discordant_tiles.tsv.gz", "rt"), delimiter="\t"))

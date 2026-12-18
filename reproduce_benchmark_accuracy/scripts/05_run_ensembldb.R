@@ -23,7 +23,7 @@ suppressPackageStartupMessages({
 })
 
 cache_dir <- Sys.getenv("ANNOTATION_HUB_CACHE",
-                        unset = "/data1/peerd/sotougl/fastCDS/reproduce_benchmark_accuracy/data/ah_cache")
+                        unset = file.path(getwd(), "data", "ah_cache"))
 
 if (ensdb_src == "EnsDb.Hsapiens.v86") {
   sqlite_path <- system.file("extdata/EnsDb.Hsapiens.v86.sqlite", package = "EnsDb.Hsapiens.v86")

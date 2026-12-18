@@ -4,11 +4,10 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=16G
 #SBATCH --time=00:30:00
-#SBATCH --output=/data1/peerd/sotougl/fastCDS/reproduce_benchmark_accuracy/work/logs/gf.%j.log
+#SBATCH --output=work/logs/gf.%j.log
 
 set -euo pipefail
-ROOT=/data1/peerd/sotougl/fastCDS/reproduce_benchmark_accuracy
-export PATH="/usersoftware/peerd/sotougl/.conda/envs/fastcds_bench/bin:$PATH"
+ROOT="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 
 echo "== GenomicFeatures start $(date) on $(hostname) (CPUs=$SLURM_CPUS_PER_TASK) =="
 Rscript "$ROOT/scripts/04_run_genomicfeatures.R" \

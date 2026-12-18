@@ -19,11 +19,6 @@ def main() -> None:
 
     lines = [l for l in open(args.tv_tsv) if l.strip()][: args.n]
     env = os.environ.copy()
-    env["PATH"] = (
-        "/usersoftware/peerd/sotougl/.conda/envs/samtools_env/bin:"
-        "/usersoftware/peerd/sotougl/.conda/envs/fastcds_bench/bin:"
-        + env.get("PATH", "")
-    )
     # Run transvar panno directly on stdin (1 thread)
     cmd = [
         "transvar", "panno",

@@ -96,6 +96,15 @@ reproduce_benchmark_speed/
 
 Uses the same conda environment (`fastcds_bench`) created in [`../reproduce_benchmark_accuracy/environment.yml`](../reproduce_benchmark_accuracy/environment.yml).
 
+Before running, make sure the reference files are available (large files are excluded from git):
+- Ensembl 115 human GTF: defaults to `../reproduce_isoform_results/data/Homo_sapiens.GRCh38.115.gtf.gz` (override with `ENS115_GTF_GZ`).
+- Uncompressed `chr`-prefixed GRCh38 genome FASTA for TransVar (`data/GRCh38.primary_assembly.genome.fa`, or override with `GENOME_FA`):
+  ```bash
+  mkdir -p data
+  curl -L https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_49/GRCh38.primary_assembly.genome.fa.gz | gunzip > data/GRCh38.primary_assembly.genome.fa
+  ```
+- Activate `conda activate fastcds_bench` before submitting jobs from inside `reproduce_benchmark_speed/`.
+
 ```bash
 # 1. Build shared query ladders and tool indexes (SLURM)
 PREP_ID=$(sbatch --parsable scripts/slurm_prep.sbatch)

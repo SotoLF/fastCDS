@@ -5,11 +5,10 @@
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=12G
 #SBATCH --time=00:30:00
-#SBATCH --output=/data1/peerd/sotougl/fastCDS/reproduce_benchmark_accuracy/work/logs/edb.%A_%a.log
+#SBATCH --output=work/logs/edb.%A_%a.log
 
 set -euo pipefail
-ROOT=/data1/peerd/sotougl/fastCDS/reproduce_benchmark_accuracy
-export PATH="/usersoftware/peerd/sotougl/.conda/envs/fastcds_bench/bin:$PATH"
+ROOT="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 
 SHARD=$SLURM_ARRAY_TASK_ID
 NSHARDS=16
