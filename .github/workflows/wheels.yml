@@ -34,10 +34,8 @@ jobs:
           # so build once per platform with a single interpreter.
           CIBW_BUILD: "cp311-*"
           CIBW_SKIP: "pp* *-musllinux* *-win*"
-          # Modern pandas/matplotlib wheels on PyPI require manylinux_2_28+, so
-          # pip install inside the manylinux2014 test container fails; the
-          # repaired Linux wheel is smoke-tested directly on ubuntu-latest below.
-          CIBW_TEST_SKIP: "*-manylinux*"
+          CIBW_ARCHS_LINUX: "x86_64"
+          CIBW_MANYLINUX_X86_64_IMAGE: "manylinux_2_28"
           CIBW_ARCHS_MACOS: "native"
           # The wheels target macOS 11+ whatever runner builds them. OpenMP is
           # optional (CMakeLists.txt): without libomp on the runner the macOS
@@ -52,15 +50,6 @@ jobs:
           # manylinux tag; the C++/GCC runtime is statically linked in CMake.
           # If auditwheel ever chokes on the bundled executable, the fallback is
           # to build the wheel without OpenMP (single-threaded, fully portable).
-
-      - name: Smoke-test Linux wheel on ubuntu-latest
-        if: runner.os == 'Linux'
-        run: |
-          python3 -m venv /tmp/test_wheel
-          /tmp/test_wheel/bin/pip install wheelhouse/*.whl
-          /tmp/test_wheel/bin/fastCDS --version
-          /tmp/test_wheel/bin/fastCDS fetch list >/dev/null
-          /tmp/test_wheel/bin/python -c "import fastCDS; print('wheel OK:', fastCDS.__version__)"
 
       - uses: actions/upload-artifact@v4
         with:
