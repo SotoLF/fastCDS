@@ -25,17 +25,20 @@ fi
 
 if [[ "${1:-}" == "fetch" ]]; then
     shift
-    # `fetch` is stdlib-only, so invoke the file directly to avoid loading
-    # the package __init__.py (which imports pandas/matplotlib for the
-    # mapper / plotter — not needed here, and absent in the system Python
-    # used by this wrapper on dev machines).
-    exec python3 "$repo_root/python/fastCDS/fetch.py" "$@"
+    # `fetch` is stdlib-only: run the file directly in a source checkout to
+    # avoid importing pandas/matplotlib, or fall back to the installed package.
+    if [[ -f "$repo_root/python/fastCDS/fetch.py" ]]; then
+        exec python3 "$repo_root/python/fastCDS/fetch.py" "$@"
+    fi
+    exec python3 -m fastCDS.fetch "$@"
 fi
 
 if [[ "${1:-}" == "validate" ]]; then
     shift
-    # stdlib-only, same as fetch.
-    exec python3 "$repo_root/python/fastCDS/validate.py" "$@"
+    if [[ -f "$repo_root/python/fastCDS/validate.py" ]]; then
+        exec python3 "$repo_root/python/fastCDS/validate.py" "$@"
+    fi
+    exec python3 -m fastCDS.validate "$@"
 fi
 
 binary="${FASTCDS_BIN:-}"

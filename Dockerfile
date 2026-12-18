@@ -20,10 +20,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         git \
         ca-certificates \
         libomp-dev \
+        zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src
-COPY CMakeLists.txt ./
+COPY CMakeLists.txt VERSION ./
 COPY src/ ./src/
 COPY include/ ./include/
 
@@ -52,19 +53,18 @@ COPY --from=builder /src/build/fastCDS /usr/local/bin/fastCDS-core
 COPY bin/fastCDS /usr/local/bin/fastCDS
 RUN chmod +x /usr/local/bin/fastCDS /usr/local/bin/fastCDS-core
 
-# Install the Python wrapper (provides `fastCDS plot` + `fastCDS` Python module).
+# Install the Python wrapper (provides `fastCDS fetch`, `validate`, `plot` + Python API).
 RUN python3 -m venv /opt/fastCDS-venv
 ENV PATH="/opt/fastCDS-venv/bin:${PATH}"
-COPY README.md /opt/fastCDS/README.md
 COPY python/ /opt/fastCDS/python/
-RUN ln -sf /opt/fastCDS/README.md /opt/fastCDS/python/README.md \
-    && sed -i 's|readme = "../README.md"|readme = "README.md"|' /opt/fastCDS/python/pyproject.toml \
-    && pip install --no-cache-dir /opt/fastCDS/python
+RUN pip install --no-cache-dir /opt/fastCDS/python
 
 WORKDIR /data
 
-# Smoke-test the image. Fails the build if either path is broken.
-RUN fastCDS-core --help > /dev/null \
+# Smoke-test the image. Fails the build if any subcommand is broken.
+RUN fastCDS --version \
+    && fastCDS fetch list > /dev/null \
+    && fastCDS validate --help > /dev/null \
     && python3 -c "import fastCDS; print('fastCDS python OK', fastCDS.__version__)"
 
 LABEL org.opencontainers.image.title="fastCDS" \
