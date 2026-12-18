@@ -34,6 +34,7 @@ jobs:
           # so build once per platform with a single interpreter.
           CIBW_BUILD: "cp311-*"
           CIBW_SKIP: "pp* *-musllinux* *-win*"
+          CIBW_MANYLINUX_X86_64_IMAGE: "manylinux_2_28"
           CIBW_ARCHS_MACOS: "native"
           # The wheels target macOS 11+ whatever runner builds them. OpenMP is
           # optional (CMakeLists.txt): without libomp on the runner the macOS
