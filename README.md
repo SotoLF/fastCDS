@@ -9,10 +9,6 @@
 <p align="center">
   <a href="https://pypi.org/project/fastCDS/"><img alt="PyPI"
       src="https://img.shields.io/pypi/v/fastCDS?logo=pypi&logoColor=white&color=3775A9"></a>
-  <a href="https://bioconda.github.io/recipes/fastCDS/README.html"><img alt="Bioconda"
-      src="https://img.shields.io/conda/vn/bioconda/fastCDS?label=bioconda&logo=anaconda&logoColor=white&color=3C7E22"></a>
-  <a href="https://pixi.sh/"><img alt="pixi"
-      src="https://img.shields.io/badge/pixi-add%20fastCDS-yellow?logo=python&logoColor=white"></a>
   <a href="https://github.com/SotoLF/fastCDS/wiki"><img alt="Docs"
       src="https://img.shields.io/badge/docs-wiki-blueviolet?logo=gitbook&logoColor=white"></a>
   <a href="LICENSE"><img alt="License"
@@ -34,16 +30,14 @@ fastCDS maps amino-acid ranges of a protein (domains, sites, any feature) to the
 
 Outputs are TSV tables, BED tracks for IGV and UCSC, static figures (PDF, PNG, SVG) and interactive HTML viewers. The Python API returns pandas DataFrames. `fastCDS validate` checks a run against the genome and the protein and mRNA sequences, and corrects the coordinates where the mRNA differs from the genome.
 
-The mapper is written in C++17. Once the index is loaded, a query takes about 1 µs; total speed depends mostly on how much output is written (about 5,800 queries/s with `--output isoform` and 2,800 with `--output all`, measured before 2.5.0; its new output files add 3–5 %).
+The mapper is written in C++17. Once the binary index is loaded, mapping scales to 1,000,000 queries in **7.1 s** on 4 threads (**583 MB RAM**) and **4.7 s** on 16 threads (**616 MB RAM**).
 
 **[Full documentation](https://github.com/SotoLF/fastCDS/wiki)**
 
 ## Install
 
 ```bash
-pip install fastCDS                                 # pre-built wheel: binary + Python package (Linux, macOS)
-mamba install -c bioconda -c conda-forge fastCDS    # or with conda / mamba
-pixi add -c bioconda -c conda-forge fastCDS         # or with pixi
+pip install fastCDS     # pre-built wheel: C++ binary + Python package (Linux, macOS)
 ```
 
 To build from source (C++17 compiler, CMake ≥ 3.16, Python ≥ 3.9):

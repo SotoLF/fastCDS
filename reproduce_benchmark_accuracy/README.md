@@ -159,11 +159,11 @@ Below is the exact underlying command, R/Python call, or API request used for ev
 # Build binary CDS index from NCBI RefSeq GRCh38.p14 GTF
 fastCDS index \
   --gtf GCF_000001405.40_GRCh38.p14_genomic.gtf \
-  --out grch38_v5.idx
+  --out grch38.idx
 
 # Mode 1 — fastCDS map (GTF-only projection)
 fastCDS map \
-  --index grch38_v5.idx \
+  --index grch38.idx \
   --bed queries_discordant_w20_s10.tsv \
   --out-dir out_map \
   --output coding \
@@ -176,7 +176,7 @@ python validate_and_correct.py \
   --genome GCF_000001405.40_GRCh38.p14_genomic.fna \
   --transcripts GCF_000001405.40_GRCh38.p14_rna.fna \
   --proteins GCF_000001405.40_GRCh38.p14_protein.faa \
-  --index grch38_v5.idx \
+  --index grch38.idx \
   --out-dir out_internal \
   --no-placements
 
@@ -186,7 +186,7 @@ python validate_and_correct.py \
   --genome GCF_000001405.40_GRCh38.p14_genomic.fna \
   --transcripts GCF_000001405.40_GRCh38.p14_rna.fna \
   --proteins GCF_000001405.40_GRCh38.p14_protein.faa \
-  --index grch38_v5.idx \
+  --index grch38.idx \
   --alignments GCF_000001405.40_GRCh38.p14_knownrefseq_alns.bam \
   --out-dir out_bam \
   --no-placements
@@ -197,7 +197,7 @@ python validate_and_correct.py \
   --genome GCF_000001405.40_GRCh38.p14_genomic.fna \
   --transcripts GCF_000001405.40_GRCh38.p14_rna.fna \
   --proteins GCF_000001405.40_GRCh38.p14_protein.faa \
-  --index grch38_v5.idx \
+  --index grch38.idx \
   --alignments GCF_000001405.40_GRCh38.p14_knownrefseq_alns.bam \
   --out-dir out_bamplacements
 ```

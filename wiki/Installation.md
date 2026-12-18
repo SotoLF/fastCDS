@@ -17,21 +17,6 @@ fastCDS --version
 fastCDS fetch list
 ```
 
-## bioconda
-
-```bash
-conda install -c bioconda -c conda-forge fastCDS
-# or faster with mamba
-mamba install -c bioconda -c conda-forge fastCDS
-```
-
-## pixi
-
-```bash
-pixi add -c bioconda -c conda-forge fastCDS             # inside a project
-pixi global install -c bioconda -c conda-forge fastCDS  # global install
-```
-
 ## Build from source
 
 Requirements:

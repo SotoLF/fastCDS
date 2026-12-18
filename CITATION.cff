@@ -1,24 +1,37 @@
 cff-version: 1.2.0
 message: "If you use fastCDS in your research, please cite it as below."
-title: "fastCDS: map protein-domain amino-acid coordinates to genomic exon/intron structure at proteome scale"
+title: "fastCDS: proteome-scale mapping of protein domains to genomic coordinates with sequence-aware validation"
 abstract: >
   fastCDS is a C++17 + Python tool that converts protein-domain
   amino-acid ranges (from InterProScan, HMMER/Pfam, UniProt features,
-  or any BED-like input) into exact genomic coordinates, exon/intron
-  decomposition, and plot-ready isoform structure tables. It is
-  validated against ensembldb to 100 % exact match on a 5,000-query
-  stratified set and runs ~900× faster than ensembldb at proteome
-  scale.
+  or any BED-like input) into exact genomic CDS, exon, UTR, and intron
+  coordinates, BED12 tracks, and static or interactive isoform figures.
+  Its sequence-aware validation module checks and corrects coordinates
+  against reference genomes, transcripts, proteins, and spliced
+  alignments, achieving 99.999% exact accuracy on concordant human
+  RefSeq transcripts and up to 100.0% on resolvable discordant tiles
+  while mapping 1,000,000 queries in seconds.
 authors:
-  - family-names: "Soto Ugaldi"
-    given-names: "Luis F."
-    affiliation: "SeqLab"
-    alias: "SotoLF"
-  - family-names: "Muñoz Esquivel"
+  - family-names: "Muñoz-Esquivel"
     given-names: "George D."
     alias: "george123ya"
+  - family-names: "Carmen-Sifuentes"
+    given-names: "Sheyla"
+    alias: "Sheylagnar"
+  - family-names: "Fuxman Bass"
+    given-names: "Juan I."
+  - family-names: "Soto-Ugaldi"
+    given-names: "Luis F."
+    alias: "SotoLF"
 url: "https://github.com/SotoLF/fastCDS"
 repository-code: "https://github.com/SotoLF/fastCDS"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25391504"
+    description: "Archived software release, benchmark query sets, analysis scripts, and processed data"
+  - type: doi
+    value: "10.5281/zenodo.25389413"
+    description: "Pre-built format-v6 genome annotation indexes (8 model organisms)"
 license: MIT
 type: software
 version: "2.5.0"
@@ -30,6 +43,7 @@ keywords:
   - intron
   - mapping
   - GTF
+  - GFF3
   - Ensembl
   - GENCODE
   - RefSeq
@@ -38,11 +52,16 @@ keywords:
   - visualization
 preferred-citation:
   type: software
-  title: "fastCDS"
+  title: "fastCDS: proteome-scale mapping of protein domains to genomic coordinates with sequence-aware validation"
   authors:
-    - family-names: "Soto Ugaldi"
-      given-names: "Luis F."
-    - family-names: "Muñoz Esquivel"
+    - family-names: "Muñoz-Esquivel"
       given-names: "George D."
+    - family-names: "Carmen-Sifuentes"
+      given-names: "Sheyla"
+    - family-names: "Fuxman Bass"
+      given-names: "Juan I."
+    - family-names: "Soto-Ugaldi"
+      given-names: "Luis F."
   url: "https://github.com/SotoLF/fastCDS"
+  doi: "10.5281/zenodo.25391504"
   version: "2.5.0"
